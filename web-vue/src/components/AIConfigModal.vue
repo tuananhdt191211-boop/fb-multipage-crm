@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { KeyRound, Save, CheckCircle2, AlertCircle, Sparkles, X, Loader2 } from 'lucide-vue-next'
 import { api } from '@/lib/api'
 
 const emit = defineEmits<{ (e: 'close'): void }>()
 
+// Mỗi nhà cung cấp có key / model / URL riêng; ô bên dưới luôn hiện cấu hình của nhà đang chọn.
+type Profile = { base_url: string; api_keys: string; model: string }
+
+const provider = ref('gemini') // nhà cung cấp đang chọn trong hộp thoại
+const activeProvider = ref('') // nhà cung cấp hệ thống đang dùng thật (đã lưu)
+const drafts = ref<Record<string, Profile>>({}) // cấu hình từng nhà (đã lưu + đang gõ dở)
 const baseURL = ref('https://generativelanguage.googleapis.com/v1beta/openai')
 const apiKeys = ref('')
 const model = ref('gemini-3.5-flash-lite')
@@ -17,33 +23,61 @@ const errorMsg = ref('')
 
 const presets = [
   {
+    id: 'gemini',
     name: 'Google Gemini (Miễn phí - Khuyên dùng)',
     baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai',
     model: 'gemini-3.5-flash-lite',
     placeholder: 'Dán mã AIzaSy... từ aistudio.google.com/apikey (mỗi dòng 1 key để xoay vòng)'
   },
   {
+    id: 'groq',
     name: 'Groq Cloud (Miễn phí - Phản hồi < 1s)',
     baseURL: 'https://api.groq.com/openai/v1',
     model: 'llama-3.3-70b-versatile',
     placeholder: 'Dán mã gsk_... từ console.groq.com/keys'
   },
   {
+    id: 'openai',
     name: 'OpenAI (GPT-4o mini)',
     baseURL: 'https://api.openai.com/v1',
     model: 'gpt-4o-mini',
     placeholder: 'Dán mã sk-... từ platform.openai.com/api-keys'
+  },
+  {
+    // Nhà cung cấp khác tương thích OpenAI (OpenRouter, Ollama...): tự nhập URL và model
+    id: 'custom',
+    name: 'Khác',
+    baseURL: '',
+    model: '',
+    placeholder: 'Dán API Key của nhà cung cấp'
   }
 ]
 
-function applyPreset(p: typeof presets[0]) {
-  baseURL.value = p.baseURL
-  model.value = p.model
+const currentPreset = computed(() => presets.find(p => p.id === provider.value) ?? presets[0])
+
+// Nhớ lại những gì đang gõ cho nhà cung cấp hiện tại trước khi đổi sang nhà khác
+function stashCurrent() {
+  drafts.value[provider.value] = { base_url: baseURL.value, api_keys: apiKeys.value, model: model.value }
+}
+
+function selectProvider(p: typeof presets[0]) {
+  if (p.id === provider.value) return
+  stashCurrent()
+  provider.value = p.id
+  const d = drafts.value[p.id]
+  baseURL.value = d?.base_url || p.baseURL
+  model.value = d?.model || p.model
+  apiKeys.value = d?.api_keys || ''
+  statusMsg.value = ''
+  errorMsg.value = ''
 }
 
 async function fetchCurrentConfig() {
   try {
     const res = await api.get('/ai/config')
+    drafts.value = { ...(res.data.profiles || {}) }
+    activeProvider.value = res.data.provider || ''
+    if (res.data.provider) provider.value = res.data.provider
     if (res.data.base_url) baseURL.value = res.data.base_url
     if (res.data.api_keys) apiKeys.value = res.data.api_keys
     if (res.data.model) model.value = res.data.model
@@ -53,18 +87,27 @@ async function fetchCurrentConfig() {
   }
 }
 
+// Lưu cấu hình của nhà cung cấp đang chọn và đặt nó làm nhà đang dùng
+async function saveCurrent() {
+  const res = await api.post('/ai/config', {
+    provider: provider.value,
+    base_url: baseURL.value,
+    api_keys: apiKeys.value,
+    model: model.value
+  })
+  stashCurrent()
+  activeProvider.value = provider.value
+  keyCount.value = res.data.key_count || 0
+  return res
+}
+
 async function handleSave() {
   errorMsg.value = ''
   statusMsg.value = ''
   loading.value = true
   try {
-    const res = await api.post('/ai/config', {
-      base_url: baseURL.value,
-      api_keys: apiKeys.value,
-      model: model.value
-    })
+    const res = await saveCurrent()
     statusMsg.value = res.data.message || 'Đã lưu API Key thành công!'
-    keyCount.value = res.data.key_count || 0
   } catch (err: any) {
     errorMsg.value = err?.response?.data?.error || 'Lỗi khi lưu cấu hình API Key'
   } finally {
@@ -78,11 +121,7 @@ async function handleTest() {
   testing.value = true
   try {
     // Lưu trước rồi test ngay
-    await api.post('/ai/config', {
-      base_url: baseURL.value,
-      api_keys: apiKeys.value,
-      model: model.value
-    })
+    await saveCurrent()
     const res = await api.post('/ai/config/test')
     statusMsg.value = `${res.data.message} ("${res.data.reply}")`
   } catch (err: any) {
@@ -116,16 +155,22 @@ onMounted(fetchCurrentConfig)
       <!-- Chọn nhanh nhà cung cấp -->
       <div class="mb-4">
         <label class="mb-1.5 block text-xs font-semibold text-slate-600">Chọn nhanh nhà cung cấp AI:</label>
-        <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+        <div class="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
           <button
             v-for="p in presets"
-            :key="p.name"
+            :key="p.id"
             type="button"
-            @click="applyPreset(p)"
-            class="rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition"
-            :class="baseURL === p.baseURL ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-slate-200 hover:bg-slate-50 text-slate-700'"
+            @click="selectProvider(p)"
+            class="flex items-center justify-between gap-1 rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition"
+            :class="provider === p.id ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-slate-200 hover:bg-slate-50 text-slate-700'"
           >
-            {{ p.name.split(' (')[0] }}
+            <span class="truncate">{{ p.name.split(' (')[0] }}</span>
+            <!-- Chấm xanh: nhà cung cấp hệ thống đang dùng thật -->
+            <span
+              v-if="activeProvider === p.id"
+              title="Đang hoạt động"
+              class="h-2 w-2 shrink-0 rounded-full bg-emerald-500"
+            />
           </button>
         </div>
       </div>
@@ -138,7 +183,7 @@ onMounted(fetchCurrentConfig)
           <textarea
             v-model="apiKeys"
             rows="3"
-            placeholder="AIzaSyKey1..., AIzaSyKey2..."
+            :placeholder="currentPreset.placeholder"
             class="w-full rounded-xl border border-slate-300 p-2.5 font-mono text-xs focus:border-emerald-500 focus:outline-none"
           />
         </div>
