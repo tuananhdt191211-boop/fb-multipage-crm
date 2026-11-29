@@ -32,6 +32,7 @@ import {
 } from 'lucide-vue-next'
 import { safeHref as baseSafeHref, safeImg } from '../../lib/safeUrl'
 import { PAGE_LINK_RE } from '../../lib/pages'
+import { CATEGORY_LINK_RE, categorySlugById } from '../../lib/categories'
 import { menuById, type SiteMenu } from '../../lib/menus'
 import { money, priceLabel, t } from '../../lib/i18n'
 import { blockLabels } from '../../lib/blockFactory'
@@ -75,6 +76,13 @@ function safeHref(raw?: string, fallback = '#'): string {
     if (props.editable || !props.siteSlug) return '#'
     const slug = m[1]!.toLowerCase()
     return storePath(props.siteSlug, slug === 'home' ? '' : `/pages/${slug}`)
+  }
+  // "category:<id>" (liên kết tới danh mục sản phẩm) → /c/<đường-dẫn>; danh mục đã xoá / đang ẩn thì không dẫn đi đâu
+  const cm = CATEGORY_LINK_RE.exec(v)
+  if (cm) {
+    if (props.editable || !props.siteSlug) return '#'
+    const cslug = categorySlugById(props.siteSlug, Number(cm[1]))
+    return cslug ? storePath(props.siteSlug, `/c/${cslug}`) : '#'
   }
   if (v.length > 1 && v.startsWith('#') && props.anchorBase && !props.editable) return props.anchorBase + v
   return baseSafeHref(raw, fallback)

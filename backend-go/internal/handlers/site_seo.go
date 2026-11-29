@@ -242,7 +242,16 @@ func (h *StorefrontHandler) seoFor(sf *models.Storefront, path string) seoMeta {
 		m.Description = firstNonEmpty(cutWords(sum, 155), site.Description)
 		m.Image = firstNonEmpty(p.ImageURL, m.Image)
 		m.Product = &seoProduct{Name: p.Name, Description: cutWords(sum, 300), Image: p.ImageURL, SKU: p.SKU, Price: p.Price, Currency: "VND", InStock: p.Stock != 0}
-	default: // giỏ hàng, thanh toán, tài khoản, đơn hàng: không đưa lên công cụ tìm kiếm
+	case segs[0] == "c" && len(segs) == 2: // trang danh mục: tiêu đề "<tên danh mục> – <tên website>", mô tả = mô tả danh mục
+		cat, found := h.publicCategoryBySlug(sf.ID, segs[1])
+		if !found {
+			m.Title, m.NoIndex = sf.SiteTitle, true
+			break
+		}
+		m.Title = cat.Name + " – " + sf.SiteTitle
+		m.Description = firstNonEmpty(cutWords(oneLine(cat.Description, 400), 155), site.Description)
+		m.Image = firstNonEmpty(cat.ImageURL, m.Image)
+	default: // giỏ hàng (/cart), thanh toán, tài khoản, đơn hàng: không đưa lên công cụ tìm kiếm
 		m.Title, m.NoIndex = sf.SiteTitle, true
 	}
 	m.Title = oneLine(m.Title, 160)
@@ -304,6 +313,9 @@ func (h *StorefrontHandler) GetPublicSitemap(c *gin.Context) {
 			if !parseSettings(p.PublishedSettingsJSON).NoIndex {
 				add("/pages/"+p.PublishedSlug, p.UpdatedAt)
 			}
+		}
+		for _, cat := range h.sitemapCategories(sf.ID) {
+			add("/c/"+cat.Slug, cat.UpdatedAt)
 		}
 		var prods []models.Product
 		h.DB.Select("id, updated_at").Where("storefront_id = ? AND is_active = ?", sf.ID, true).Order("sort_order ASC, id ASC").Limit(2000).Find(&prods)

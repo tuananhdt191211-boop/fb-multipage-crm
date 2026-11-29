@@ -5,7 +5,7 @@ import { isCustomHost } from './lib/site.js'
 export function onRequestGet({ request, env }) {
   const url = new URL(request.url)
   const custom = isCustomHost(url.hostname, env)
-  const lines = ['User-agent: *', 'Disallow: /checkout', 'Disallow: /account', 'Disallow: /order/', 'Disallow: /s/*/checkout', 'Disallow: /s/*/account', 'Disallow: /s/*/order/']
+  const lines = ['User-agent: *', 'Disallow: /cart', 'Disallow: /checkout', 'Disallow: /account', 'Disallow: /order/', 'Disallow: /s/*/cart', 'Disallow: /s/*/checkout', 'Disallow: /s/*/account', 'Disallow: /s/*/order/']
   if (!custom) lines.push('Disallow: /login', 'Disallow: /register')
   lines.push('Allow: /')
   if (custom) lines.push('', `Sitemap: ${url.origin}/sitemap.xml`)

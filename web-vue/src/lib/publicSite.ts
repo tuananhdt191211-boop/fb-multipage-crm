@@ -6,7 +6,9 @@ import { startTracking } from './analytics'
 import { composeForSettings, parseBlockList, type PageKind, type PublicPageRef } from './pages'
 import { localizeMenus, parseMenus } from './menus'
 import { emptySettings, parsePageSettings, parseSiteSeo, type PageSettings } from './seo'
-import type { PublicProduct, PublicSiteData, StoreBlock } from '../types/store'
+import { localizeCategories, setSiteCategories } from './categories'
+import { localizeShop, parseShopPages } from './shopPages'
+import type { PublicCategory, PublicProduct, PublicSiteData, StoreBlock } from '../types/store'
 
 const cache = new Map<string, Promise<PublicSiteData>>()
 
@@ -31,6 +33,8 @@ export function loadPublicSite(params: { slug?: string; domain?: string }): Prom
       home_settings_json?: string
       menus_json?: string
       seo_json?: string
+      shop_json?: string
+      categories?: PublicCategory[]
     }>('/storefront/public', { params })
     .then(({ data }) => {
       let blocks: StoreBlock[] = []
@@ -58,12 +62,15 @@ export function loadPublicSite(params: { slug?: string; domain?: string }): Prom
         pages: Array.isArray(data.pages) ? data.pages : [],
         shared,
         menus: parseMenus(data.menus_json),
-        seo: parseSiteSeo(data.seo_json)
+        seo: parseSiteSeo(data.seo_json),
+        categories: Array.isArray(data.categories) ? data.categories : [],
+        shop: parseShopPages(data.shop_json)
       }
     })
     .then((site) => {
       // Chọn thị trường (ngôn ngữ + tiền tệ) cho khách
       initLocale(site.slug, site.i18n)
+      setSiteCategories(site.slug, site.categories) // để liên kết category:<id> đổi được thành /c/<slug>
       startTracking(site.slug) // thống kê: bắt đầu gửi sự kiện đã xếp hàng
       return site
     })
@@ -107,5 +114,13 @@ export function shellBlocks(blocks: StoreBlock[]) {
 
 // Bản đã dịch theo ngôn ngữ đang chọn (nội dung section + tên/mô tả sản phẩm)
 export function localizeSite(site: PublicSiteData): PublicSiteData {
-  return { ...site, blocks: localizeBlocks(site.blocks), shared: localizeBlocks(site.shared), menus: localizeMenus(site.menus), products: localizeProducts(site.products) }
+  return {
+    ...site,
+    blocks: localizeBlocks(site.blocks),
+    shared: localizeBlocks(site.shared),
+    menus: localizeMenus(site.menus),
+    products: localizeProducts(site.products),
+    categories: localizeCategories(site.categories),
+    shop: localizeShop(site.shop)
+  }
 }

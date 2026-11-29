@@ -21,6 +21,7 @@ Quy tắc ra tiêu đề / mô tả (máy chủ, `seoFor`):
 | Trang chủ | `seo_title` hoặc tên website | `seo_description` → mô tả mặc định của website → tự rút từ đoạn chữ đầu tiên đáng kể (phụ đề hero, văn bản…, ≤ 155 ký tự) |
 | Trang khác | `seo_title` hoặc `<tên trang> – <tên website>` | như trên |
 | Sản phẩm `/p/<id>` | `<tên sản phẩm> – <tên website>` | tóm tắt mô tả sản phẩm; kèm dữ liệu **Product** (giá, còn hàng, SKU, ảnh) cho JSON-LD |
+| Danh mục `/c/<đường-dẫn>` (giai đoạn 4, xem `site-shop-pages.md`) | `<tên danh mục> – <tên website>` | mô tả danh mục |
 | Giỏ hàng, thanh toán, tài khoản, đơn hàng, trang không có | tên website | — luôn `noindex` |
 
 Ảnh chia sẻ: ảnh của trang → ảnh mặc định của website → logo. Canonical dùng tên miền riêng khi đã kết nối xong, không thì nơi đang truy cập. Trang `noindex`, trang ẩn, website `noindex` không có trong sitemap.
@@ -58,7 +59,7 @@ Cài đặt trang: **ẩn dải thông báo + đầu trang** và / hoặc **ẩn
 
 ## Chưa làm
 
-SEO riêng cho từng sản phẩm (hiện tự lấy từ tên + mô tả), dịch tiêu đề / mô tả SEO sang ngôn ngữ khác và thẻ `hreflang`, trang danh mục, AI viết mô tả cho ảnh (alt), chuyển hướng 301 khi đổi đường dẫn trang, tự gửi sitemap cho Google.
+SEO riêng cho từng sản phẩm (hiện tự lấy từ tên + mô tả), dịch tiêu đề / mô tả SEO sang ngôn ngữ khác và thẻ `hreflang`, AI viết mô tả cho ảnh (alt), chuyển hướng 301 khi đổi đường dẫn trang, tự gửi sitemap cho Google.
 
 ## Kiểm thử
 

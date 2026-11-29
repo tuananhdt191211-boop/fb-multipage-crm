@@ -17,6 +17,7 @@ import {
   Monitor,
   Languages,
   Menu as MenuIcon,
+  ShoppingBag as ShopIcon,
   Palette,
   Plus,
   Redo2,
@@ -41,8 +42,11 @@ import LanguagePanel from '../components/store/LanguagePanel.vue'
 import ThemeTypography from '../components/store/ThemeTypography.vue'
 import PageManager from '../components/store/PageManager.vue'
 import MenuEditor from '../components/store/MenuEditor.vue'
+import ShopPagesPanel from '../components/store/ShopPagesPanel.vue'
 import SeoPanel from '../components/store/SeoPanel.vue'
 import { localizeMenus, menuPseudoBlocks, parseMenus, type SiteMenu } from '../lib/menus'
+import { categoryLinkOptions, categoryPseudoBlocks, type AdminCategory } from '../lib/categories'
+import { defaultShopPages, parseShopPages, shopPseudoBlocks, type ShopPages } from '../lib/shopPages'
 import { emptySettings, emptySiteSeo, pageText, parsePageSettings, parseSiteSeo, type PageSettings, type SiteSeo } from '../lib/seo'
 import {
   composeBlocks,
@@ -81,6 +85,9 @@ const currentPage = computed(() => pages.value.find((p) => p.id === currentPageI
 // Giai đoạn 2: menu điều hướng quản lý riêng, SEO mặc định của website, cài đặt từng trang (SEO + landing page: ẩn đầu / chân trang)
 const menus = ref<SiteMenu[]>([])
 const siteSeo = ref<SiteSeo>(emptySiteSeo())
+// Giai đoạn 4: cài đặt trang giỏ hàng / cảm ơn / danh mục (đi theo nháp → xuất bản) + danh sách danh mục (dữ liệu sống, chỉ đọc ở đây)
+const shop = ref<ShopPages>(defaultShopPages())
+const categories = ref<AdminCategory[]>([])
 const pageSettings = reactive<Record<number, PageSettings>>({})
 let savedSettings: Record<number, string> = {} // cài đặt từng trang ở lần lưu gần nhất
 const currentSettings = computed(() => pageSettings[currentPageId.value] ?? emptySettings())
@@ -89,7 +96,7 @@ const blocks = ref<StoreBlock[]>([])
 const theme = ref<SiteTheme>({})
 const products = ref<PublicProduct[]>([])
 const selectedId = ref<string | null>(null)
-const leftTab = ref<'add' | 'sections' | 'theme' | 'lang' | 'menu' | 'seo'>('sections')
+const leftTab = ref<'add' | 'sections' | 'theme' | 'lang' | 'menu' | 'seo' | 'shop'>('sections')
 
 // Bán hàng quốc tế: thị trường + bản dịch (không đưa vào hoàn tác vì có thể rất lớn)
 const i18n = ref<SiteI18n>({ markets: [], tr: {} })
@@ -99,7 +106,13 @@ const i18nDirty = ref(false)
 const otherPageBlocks = computed(() =>
   pages.value.filter((p) => p.id !== currentPageId.value).flatMap((p) => parseBlockList(pageJson[p.id]))
 )
-const i18nBlocks = computed(() => [...blocks.value, ...otherPageBlocks.value, ...menuPseudoBlocks(menus.value)])
+const i18nBlocks = computed(() => [
+  ...blocks.value,
+  ...otherPageBlocks.value,
+  ...menuPseudoBlocks(menus.value),
+  ...shopPseudoBlocks(shop.value),
+  ...categoryPseudoBlocks(categories.value.filter((c) => c.is_active)) // tên + mô tả danh mục đang hiện cũng cần bản dịch
+])
 const trRows = computed(() => (i18n.value.markets.length ? translationRows(i18nBlocks.value, products.value) : []))
 const trMissing = computed(() => (i18n.value.markets.length ? missingCount(i18n.value, trRows.value) : 0))
 const publishNote = ref('')
@@ -138,7 +151,7 @@ const publicUrl = computed(() => (site.value ? `${window.location.origin}/s/${si
 const pageUrl = computed(() => (currentPage.value ? publicUrl.value + pageSubPath(currentPage.value) : publicUrl.value))
 const pageLive = computed(() => !!site.value?.is_published && (!currentPage.value || currentPage.value.kind === 'home' || currentPage.value.published_visible))
 // Gợi ý trong ô liên kết: trang khác của website (page:<đường-dẫn>)
-const pageLinks = computed(() => pageLinkOptions(pages.value))
+const pageLinks = computed(() => [...pageLinkOptions(pages.value), ...categoryLinkOptions(categories.value)])
 
 const catalogGroups = computed(() => {
   const groups: { name: string; items: typeof blockCatalog }[] = []
@@ -182,6 +195,7 @@ function canonSnap(): string {
     th: theme.value,
     mn: menus.value,
     sx: siteSeo.value,
+    shp: shop.value,
     st: pages.value.map((p) => pageSettings[p.id] ?? null),
     sh: shared,
     pg: pages.value.map((p) => (p.id === currentPageId.value ? JSON.stringify(page) : (pageJson[p.id] ?? '[]')))
@@ -223,6 +237,7 @@ function applySite(s: Site, serverPages: ServerPage[], keepPageId = 0) {
   theme.value = parseTheme(s.draft_theme_json)
   menus.value = parseMenus(s.draft_menus_json)
   siteSeo.value = parseSiteSeo(s.draft_seo_json)
+  shop.value = parseShopPages(s.draft_shop_json)
   for (const k of Object.keys(pageSettings)) delete pageSettings[Number(k)]
   savedSettings = {}
   for (const p of serverPages) {
@@ -260,6 +275,16 @@ async function loadProducts() {
   }
 }
 
+// Danh mục: cho gợi ý liên kết category:<id> và bản dịch tên / mô tả (máy chủ cũ chưa có thì bỏ qua)
+async function loadCategories() {
+  try {
+    const { data } = await api.get<{ categories: AdminCategory[] }>(`/storefront/sites/${siteId.value}/categories`)
+    categories.value = data.categories || []
+  } catch {
+    categories.value = []
+  }
+}
+
 async function load() {
   loading.value = true
   errorMsg.value = ''
@@ -271,6 +296,7 @@ async function load() {
     applySite(data.site, data.pages)
     resetHistory()
     await loadProducts()
+    await loadCategories()
   } catch (err) {
     errorMsg.value = (err as Error)?.message === 'outdated-server' ? 'Máy chủ đang được cập nhật. Hãy tải lại trang sau ít phút.' : apiError(err, 'Không tải được website.')
   } finally {
@@ -320,6 +346,7 @@ async function saveDraft(silent = false): Promise<boolean> {
       draft_shared_json: JSON.stringify(shared),
       draft_menus_json: JSON.stringify(menus.value),
       draft_seo_json: JSON.stringify(siteSeo.value),
+      draft_shop_json: JSON.stringify(shop.value),
       pages: changed,
       draft_theme_json: JSON.stringify(theme.value),
       draft_i18n_json: JSON.stringify(i18n.value)
@@ -411,7 +438,7 @@ function restore(snap: string) {
 }
 
 watch(
-  [blocks, theme, menus, siteSeo, pageSettings, () => site.value?.site_title, () => site.value?.logo_url, () => site.value?.primary_color],
+  [blocks, theme, menus, siteSeo, shop, pageSettings, () => site.value?.site_title, () => site.value?.logo_url, () => site.value?.primary_color],
   () => {
     if (!site.value) return
     currentSnap.value = canonSnap()
@@ -844,7 +871,7 @@ watch(selectedId, (id) => {
         <aside class="flex max-h-[40vh] w-full shrink-0 flex-col border-b border-slate-200 bg-white lg:max-h-none lg:w-72 lg:border-b-0 lg:border-r">
           <div class="flex shrink-0 border-b border-slate-100 p-1.5">
             <button
-              v-for="t in [{ v: 'sections', i: LayoutList, t: 'Section' }, { v: 'add', i: Plus, t: 'Thêm' }, { v: 'theme', i: Palette, t: 'Giao diện' }, { v: 'menu', i: MenuIcon, t: 'Menu' }, { v: 'seo', i: SearchIcon, t: 'SEO' }, { v: 'lang', i: Languages, t: 'Ngôn ngữ' }] as const"
+              v-for="t in [{ v: 'sections', i: LayoutList, t: 'Section' }, { v: 'add', i: Plus, t: 'Thêm' }, { v: 'theme', i: Palette, t: 'Giao diện' }, { v: 'menu', i: MenuIcon, t: 'Menu' }, { v: 'shop', i: ShopIcon, t: 'Mua hàng' }, { v: 'seo', i: SearchIcon, t: 'SEO' }, { v: 'lang', i: Languages, t: 'Ngôn ngữ' }] as const"
               :key="t.v"
               class="relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-bold leading-none"
               :class="leftTab === t.v ? 'bg-indigo-50 text-indigo-700' : 'text-slate-500 hover:bg-slate-50'"
@@ -917,6 +944,10 @@ watch(selectedId, (id) => {
 
             <template v-else-if="leftTab === 'menu'">
               <MenuEditor :menus="menus" :pages="pages" />
+            </template>
+
+            <template v-else-if="leftTab === 'shop'">
+              <ShopPagesPanel :shop="shop" :category-count="categories.length" :manage-href="`/sites/${site.id}/products`" />
             </template>
 
             <template v-else-if="leftTab === 'seo'">

@@ -172,7 +172,31 @@ export const UI_VI = {
   st_cancelled: 'Đã huỷ',
   // Chọn thị trường
   choose_market: 'Quốc gia / ngôn ngữ',
-  rates_note: 'Tỉ giá cập nhật hằng ngày'
+  rates_note: 'Tỉ giá cập nhật hằng ngày',
+  // Trang giỏ hàng
+  view_cart: 'Xem giỏ hàng',
+  unit_price: 'Đơn giá',
+  line_total: 'Thành tiền',
+  free_ship_reached: 'Đơn hàng của bạn được miễn phí vận chuyển.',
+  // Trang danh mục
+  categories: 'Danh mục',
+  all_products: 'Tất cả sản phẩm',
+  sort_by: 'Sắp xếp',
+  sort_manual: 'Nổi bật',
+  sort_newest: 'Mới nhất',
+  sort_price_asc: 'Giá thấp đến cao',
+  sort_price_desc: 'Giá cao đến thấp',
+  category_empty: 'Danh mục này chưa có sản phẩm.',
+  category_not_found: 'Không tìm thấy danh mục này.',
+  // Trang cảm ơn
+  thanks_title: 'Cảm ơn bạn đã đặt hàng!',
+  thanks_default_message: 'Chúng tôi đã nhận được đơn hàng của bạn và sẽ xử lý ngay.',
+  what_next: 'Bước tiếp theo',
+  next_confirm: 'Cửa hàng xác nhận đơn hàng với bạn',
+  next_ship: 'Đơn hàng được đóng gói và giao đi',
+  next_receive: 'Bạn nhận hàng tại địa chỉ đã cung cấp',
+  keep_order_code: 'Hãy lưu lại mã đơn hàng để tra cứu khi cần.',
+  order_details: 'Chi tiết đơn hàng'
 } as const
 
 export type UiKey = keyof typeof UI_VI
@@ -403,6 +427,7 @@ const SKIP_KEYS = new Set([
   'phone', 'email', 'url', 'link', 'href', 'video', 'map', 'map_embed', 'logo_height', 'columns_count',
   'bg_focus', 'speed', // lựa chọn dạng chữ của banner nền ảnh / carousel: không dịch
   'tags', // thẻ lọc sản phẩm của section Sản phẩm: so khớp với thẻ gốc của sản phẩm nên không dịch
+  'default_sort', // kiểu sắp xếp mặc định của trang danh mục (manual / newest / price_asc / price_desc)
   // tên riêng / địa chỉ: giữ nguyên
   'brand_name', 'company', 'address'
 ])

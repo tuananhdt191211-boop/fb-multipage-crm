@@ -89,6 +89,7 @@ export interface Site {
   draft_menus_json?: string // menu điều hướng quản lý riêng
   published_menus_json?: string
   draft_seo_json?: string // SEO mặc định của cả website
+  draft_shop_json?: string // cài đặt trang giỏ hàng / cảm ơn / danh mục
   published_seo_json?: string
   draft_theme_json?: string
   published_theme_json?: string
@@ -207,6 +208,17 @@ export interface PublicProduct {
   options?: ProductOption[] // chỉ có ở trang chi tiết
   variants?: PublicVariant[] // chỉ có ở trang chi tiết
   tags?: string[] // thẻ của sản phẩm: section Sản phẩm có thể chỉ hiện sản phẩm theo thẻ
+  category_ids?: number[] // danh mục đang hiện mà sản phẩm thuộc về
+}
+
+// Danh mục sản phẩm đang hiện (trang /c/<slug>); count = số sản phẩm đang bán
+export interface PublicCategory {
+  id: number
+  slug: string
+  name: string
+  description: string
+  image_url: string
+  count: number
 }
 
 export interface PublicSiteData {
@@ -223,6 +235,8 @@ export interface PublicSiteData {
   shared: StoreBlock[] // dải thông báo + đầu trang + chân trang dùng chung (luôn đủ, kể cả khi trang chủ là landing page)
   menus: import('../lib/menus').SiteMenu[]
   seo: import('../lib/seo').SiteSeo
+  categories: PublicCategory[]
+  shop: import('../lib/shopPages').ShopPages // cài đặt trang giỏ hàng / cảm ơn / danh mục
 }
 
 export interface OrderItem {

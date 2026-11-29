@@ -28,7 +28,10 @@ type Storefront struct {
 	PublishedThemeJSON string    `gorm:"type:text" json:"published_theme_json"`
 	DraftI18nJSON      string    `gorm:"type:text" json:"draft_i18n_json"` // thị trường + bản dịch (nhiều ngôn ngữ)
 	PublishedI18nJSON  string    `gorm:"type:text" json:"published_i18n_json"`
-	IsPublished        bool      `gorm:"default:false" json:"is_published"`
+	// Cài đặt trang giỏ hàng / cảm ơn / danh mục (xem site_shop_pages.go)
+	DraftShopJSON     string `gorm:"type:text" json:"draft_shop_json"`
+	PublishedShopJSON string `gorm:"type:text" json:"published_shop_json"`
+	IsPublished       bool   `gorm:"default:false" json:"is_published"`
 	CreatedAt          time.Time `json:"created_at"`
 	UpdatedAt          time.Time `json:"updated_at"`
 }

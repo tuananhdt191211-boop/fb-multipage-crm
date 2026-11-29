@@ -24,6 +24,12 @@ function checkout() {
   cart.state.open = false
   router.push({ name: 'public-checkout', params: { slug: props.slug } })
 }
+
+// Xem giỏ hàng đầy đủ (trang riêng)
+function viewCart() {
+  cart.state.open = false
+  router.push({ name: 'public-cart', params: { slug: props.slug } })
+}
 </script>
 
 <template>
@@ -73,6 +79,9 @@ function checkout() {
             <p class="text-xs text-slate-400">{{ t('shipping_at_checkout') }}</p>
             <button class="w-full rounded-full py-3.5 text-sm font-bold text-white shadow-lg transition hover:brightness-110" :style="{ backgroundColor: accent }" @click="checkout">
               {{ t('checkout') }}
+            </button>
+            <button class="w-full rounded-full border border-slate-200 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50" data-testid="cart-view-page" @click="viewCart">
+              {{ t('view_cart') }}
             </button>
           </div>
         </template>
