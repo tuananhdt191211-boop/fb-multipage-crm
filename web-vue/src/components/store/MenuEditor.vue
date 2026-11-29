@@ -129,7 +129,7 @@ const inp = 'rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm focus
           <FileText class="h-3.5 w-3.5" />
           <select v-model="pick" data-testid="menu-add-page" class="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold" @change="addPage">
             <option value="">+ Thêm một trang vào menu…</option>
-            <option v-for="p in pages" :key="p.id" :value="String(p.id)">{{ p.title }}</option>
+            <option v-for="p in pages.filter((x) => x.kind !== 'product')" :key="p.id" :value="String(p.id)">{{ p.title }}</option>
           </select>
         </label>
         <button type="button" data-testid="menu-add-link" class="inline-flex items-center gap-1 text-xs font-bold text-indigo-700" @click="addLink"><Plus class="h-3.5 w-3.5" /> Thêm liên kết tuỳ ý</button>

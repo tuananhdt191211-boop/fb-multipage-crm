@@ -81,8 +81,23 @@ export function loadPublicSite(params: { slug?: string; domain?: string }): Prom
 
 // Chi tiết một sản phẩm: mô tả đầy đủ + bộ sưu tập ảnh / video (danh sách ở trang chủ chỉ có bản tóm tắt)
 export async function loadPublicProduct(slug: string, pid: string | number): Promise<PublicProduct> {
-  const { data } = await api.get<{ product: PublicProduct }>(`/storefront/public/products/${pid}`, { params: { slug } })
-  return data.product
+  return (await loadPublicProductPage(slug, pid)).product
+}
+
+// Mẫu trang sản phẩm đã xuất bản áp cho sản phẩm này (null = website chưa có mẫu: dùng bố cục dựng sẵn)
+export interface ProductTemplate {
+  id: number
+  blocks: StoreBlock[]
+  settings: PageSettings
+}
+
+export async function loadPublicProductPage(slug: string, pid: string | number): Promise<{ product: PublicProduct; template: ProductTemplate | null }> {
+  const { data } = await api.get<{ product: PublicProduct; template?: { id: number; blocks_json?: string; settings_json?: string } | null }>(`/storefront/public/products/${pid}`, { params: { slug } })
+  const tpl = data.template
+  return {
+    product: data.product,
+    template: tpl ? { id: tpl.id, blocks: parseBlockList(tpl.blocks_json), settings: parsePageSettings(tpl.settings_json) } : null
+  }
 }
 
 // Một trang của website (giới thiệu, liên hệ, chính sách...): chỉ có section riêng của trang,

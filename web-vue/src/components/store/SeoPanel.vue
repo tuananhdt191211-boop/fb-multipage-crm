@@ -28,6 +28,8 @@ const props = defineProps<{
 }>()
 
 const isHome = computed(() => props.page.kind === 'home')
+// Mẫu trang sản phẩm: SEO của từng sản phẩm lấy từ tên + mô tả sản phẩm, nên ở đây chỉ có phần landing (ẩn đầu / chân trang)
+const isTemplate = computed(() => props.page.kind === 'product')
 const title = computed(() => effectiveTitle(props.settings, props.page.title, props.siteTitle, isHome.value))
 const desc = computed(() => props.settings.seo_description.trim() || props.siteSeo.description.trim())
 const urlShown = computed(() => `${window.location.host} › s › ${props.siteSlug}${pageSubPath(props.page).replace(/\//g, ' › ')}`)
@@ -127,15 +129,17 @@ const counter = (n: number, max: number) => (n === 0 ? 'text-slate-400' : n > ma
 
 <template>
   <div class="space-y-5" data-testid="seo-panel">
+    <p v-if="isTemplate" class="rounded-xl bg-indigo-50 px-3 py-2.5 text-[11px] leading-relaxed text-indigo-800" data-testid="template-seo-note">Tiêu đề và mô tả trên Google của từng sản phẩm tự lấy từ tên và mô tả sản phẩm. Ở đây bạn chỉ chọn có ẩn đầu / chân trang cho mẫu này hay không.</p>
+
     <!-- Xem trước kết quả Google -->
-    <div class="space-y-1 rounded-xl border border-slate-200 bg-white p-3" data-testid="serp">
+    <div v-if="!isTemplate" class="space-y-1 rounded-xl border border-slate-200 bg-white p-3" data-testid="serp">
       <div class="truncate text-[11px] text-emerald-700">{{ urlShown }}</div>
       <div class="line-clamp-2 text-[15px] font-medium leading-snug text-blue-700" data-testid="serp-title">{{ title }}</div>
       <div class="line-clamp-3 text-xs leading-relaxed text-slate-600" data-testid="serp-desc">{{ desc || 'Chưa có mô tả — Google sẽ tự chọn một đoạn chữ trong trang.' }}</div>
     </div>
 
     <!-- Điểm SEO -->
-    <div class="space-y-2">
+    <div v-if="!isTemplate" class="space-y-2">
       <div class="flex items-center justify-between">
         <span :class="lbl">Điểm SEO của trang</span>
         <span class="text-lg font-extrabold" :class="scoreColor" data-testid="seo-score">{{ audit.score }}/100</span>
@@ -151,7 +155,7 @@ const counter = (n: number, max: number) => (n === 0 ? 'text-slate-400' : n > ma
     </div>
 
     <!-- Tiêu đề / mô tả -->
-    <div class="space-y-3">
+    <div v-if="!isTemplate" class="space-y-3">
       <label class="block space-y-1">
         <span class="flex items-center justify-between"><span :class="lbl">Tiêu đề SEO</span><span class="text-[11px] font-semibold" :class="counter([...settings.seo_title].length, TITLE_MAX)">{{ [...settings.seo_title].length }}/{{ TITLE_MAX }}</span></span>
         <input v-model="settings.seo_title" data-testid="seo-title" maxlength="120" :placeholder="title" :class="inp" />
@@ -168,7 +172,7 @@ const counter = (n: number, max: number) => (n === 0 ? 'text-slate-400' : n > ma
     </div>
 
     <!-- AI viết SEO -->
-    <div class="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
+    <div v-if="!isTemplate" class="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
       <div class="flex items-center gap-1.5 text-xs font-extrabold text-indigo-800"><Sparkles class="h-4 w-4" /> AI viết SEO</div>
       <input v-model="keywords" data-testid="seo-keywords" maxlength="200" placeholder="Từ khoá chính muốn nhắm tới (không bắt buộc)" :class="inp" />
       <button type="button" data-testid="seo-ai" class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50" :disabled="aiBusy || bulkBusy" @click="suggest">
@@ -197,7 +201,7 @@ const counter = (n: number, max: number) => (n === 0 ? 'text-slate-400' : n > ma
     </div>
 
     <!-- Landing page -->
-    <div class="space-y-2 border-t border-slate-100 pt-4">
+    <div class="space-y-2 pt-4" :class="isTemplate ? '' : 'border-t border-slate-100'">
       <span :class="lbl">Landing page</span>
       <label class="flex items-start gap-2 text-xs font-bold text-slate-600">
         <input v-model="settings.hide_header" data-testid="landing-hide-header" type="checkbox" class="mt-0.5" />
@@ -211,7 +215,7 @@ const counter = (n: number, max: number) => (n === 0 ? 'text-slate-400' : n > ma
     </div>
 
     <!-- SEO mặc định của cả website -->
-    <div class="space-y-3 border-t border-slate-100 pt-4">
+    <div v-if="!isTemplate" class="space-y-3 border-t border-slate-100 pt-4">
       <span :class="lbl">Cả website</span>
       <label class="block space-y-1">
         <span class="text-[11px] font-semibold text-slate-500">Mô tả mặc định (khi trang không có mô tả riêng)</span>

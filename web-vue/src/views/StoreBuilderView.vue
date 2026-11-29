@@ -30,6 +30,7 @@ import {
 } from 'lucide-vue-next'
 import { api } from '../lib/api'
 import { blockCatalog, blockLabels, newBlock } from '../lib/blockFactory'
+import { adminToPublicProduct, sampleProduct } from '../lib/productCtx'
 import StoreRenderer from '../components/store/StoreRenderer.vue'
 import SectionSettings from '../components/store/SectionSettings.vue'
 import TextStylePanel from '../components/store/TextStylePanel.vue'
@@ -81,7 +82,16 @@ const pageJson = reactive<Record<number, string>>({})
 let savedPage: Record<number, string> = {} // nội dung từng trang ở lần lưu gần nhất (để chỉ gửi trang có thay đổi)
 const pageTemplates = ref<PageTemplate[]>([])
 const maxPages = ref(30)
+const maxProductTemplates = ref(5)
 const currentPage = computed(() => pages.value.find((p) => p.id === currentPageId.value) || null)
+// Đang sửa MẪU TRANG SẢN PHẨM: canvas vẽ section sản phẩm bằng dữ liệu của một sản phẩm xem thử (thật hoặc mẫu)
+const isTemplatePage = computed(() => currentPage.value?.kind === 'product')
+const previewProductId = ref(0) // 0 = sản phẩm mẫu
+const previewProduct = ref<PublicProduct | null>(null)
+const previewProductShown = computed(() => {
+  const p = previewProduct.value || sampleProduct()
+  return previewing.value ? localizeProducts([p], previewLang.value, i18n.value)[0]! : p
+})
 // Giai đoạn 2: menu điều hướng quản lý riêng, SEO mặc định của website, cài đặt từng trang (SEO + landing page: ẩn đầu / chân trang)
 const menus = ref<SiteMenu[]>([])
 const siteSeo = ref<SiteSeo>(emptySiteSeo())
@@ -148,14 +158,17 @@ const deviceWidth = computed(() => (device.value === 'mobile' ? '390px' : device
 const selectedBlock = computed(() => blocks.value.find((b) => b.id === selectedId.value) || null)
 const publicUrl = computed(() => (site.value ? `${window.location.origin}/s/${site.value.slug}` : ''))
 // Địa chỉ của trang đang sửa; chỉ mở được khi bản đã xuất bản của trang đó đang hiện
-const pageUrl = computed(() => (currentPage.value ? publicUrl.value + pageSubPath(currentPage.value) : publicUrl.value))
-const pageLive = computed(() => !!site.value?.is_published && (!currentPage.value || currentPage.value.kind === 'home' || currentPage.value.published_visible))
+// Mẫu sản phẩm không có địa chỉ riêng: "Xem trang" mở trang của sản phẩm đang xem thử (khi là sản phẩm thật)
+const pageUrl = computed(() => (isTemplatePage.value ? `${publicUrl.value}/p/${previewProductId.value}` : currentPage.value ? publicUrl.value + pageSubPath(currentPage.value) : publicUrl.value))
+const pageLive = computed(() => !!site.value?.is_published && (isTemplatePage.value ? !!currentPage.value?.published_visible && previewProductId.value > 0 : !currentPage.value || currentPage.value.kind === 'home' || currentPage.value.published_visible))
 // Gợi ý trong ô liên kết: trang khác của website (page:<đường-dẫn>)
 const pageLinks = computed(() => [...pageLinkOptions(pages.value), ...categoryLinkOptions(categories.value)])
 
+// Section chỉ dùng trong mẫu trang sản phẩm (Thông tin sản phẩm, Mô tả, Sản phẩm liên quan) chỉ hiện khi đang sửa mẫu đó
+const catalogItems = computed(() => blockCatalog.filter((m) => !m.scope || isTemplatePage.value))
 const catalogGroups = computed(() => {
   const groups: { name: string; items: typeof blockCatalog }[] = []
-  for (const m of blockCatalog) {
+  for (const m of catalogItems.value) {
     let g = groups.find((x) => x.name === m.group)
     if (!g) groups.push((g = { name: m.group, items: [] }))
     g.items.push(m)
@@ -251,6 +264,30 @@ function applySite(s: Site, serverPages: ServerPage[], keepPageId = 0) {
   currentSnap.value = snap
 }
 
+// Tải sản phẩm xem thử cho mẫu trang sản phẩm (đủ ảnh / video / Màu / Size như khách thấy)
+async function loadPreviewProduct(id: number) {
+  previewProductId.value = id
+  if (!id) {
+    previewProduct.value = sampleProduct()
+    return
+  }
+  try {
+    const { data } = await api.get<{ product: AdminProduct }>(`/storefront/sites/${siteId.value}/products/${id}`)
+    previewProduct.value = adminToPublicProduct(data.product)
+  } catch {
+    previewProductId.value = 0
+    previewProduct.value = sampleProduct()
+  }
+}
+// Vào mẫu sản phẩm lần đầu: chọn sản phẩm thật đầu tiên (không có thì dùng sản phẩm mẫu)
+watch(
+  [isTemplatePage, products],
+  () => {
+    if (isTemplatePage.value && !previewProduct.value) void loadPreviewProduct(products.value[0]?.id || 0)
+  },
+  { immediate: true }
+)
+
 async function loadProducts() {
   try {
     const { data } = await api.get<{ products: AdminProduct[] }>(`/storefront/sites/${siteId.value}/products`)
@@ -293,6 +330,7 @@ async function load() {
     if (!data.pages?.length) throw new Error('outdated-server') // máy chủ chưa hỗ trợ nhiều trang: không mở để tránh ghi đè nhầm
     pageTemplates.value = data.page_templates || []
     maxPages.value = data.max_pages || 30
+    maxProductTemplates.value = (data as any).max_product_templates || 5
     applySite(data.site, data.pages)
     resetHistory()
     await loadProducts()
@@ -550,6 +588,13 @@ function normalizeLayout(announce = false) {
 
 // ---------------------------------------------------------------- Thao tác section
 function insertBlock(type: BlockType, index: number) {
+  if (type === 'product_main' && blocks.value.some((x) => x.type === 'product_main')) {
+    const ex = blocks.value.find((x) => x.type === 'product_main')!
+    showToast('Mẫu chỉ có một section Thông tin sản phẩm. Đã chọn mục hiện có.')
+    selectedId.value = ex.id
+    nextTick(() => scrollToBlock(ex.id))
+    return
+  }
   if (isSharedType(type)) {
     const existing = blocks.value.find((x) => x.type === type)
     if (existing) {
@@ -613,6 +658,10 @@ function onSectionAction(kind: 'up' | 'down' | 'duplicate' | 'hide' | 'delete', 
       break
     }
     case 'duplicate': {
+      if (b.type === 'product_main') {
+        showToast('Mẫu chỉ có một section Thông tin sản phẩm.')
+        return
+      }
       if (isSharedType(b.type)) {
         showToast('Đầu trang, chân trang và dải thông báo chỉ có một bản, dùng chung cho mọi trang.')
         return
@@ -628,6 +677,10 @@ function onSectionAction(kind: 'up' | 'down' | 'duplicate' | 'hide' | 'delete', 
       showToast(b.enabled ? 'Đã hiện section' : 'Đã ẩn section (khách sẽ không thấy)')
       break
     case 'delete':
+      if (b.type === 'product_main') {
+        showToast('Mẫu trang sản phẩm cần có section Thông tin sản phẩm (ảnh, giá, nút mua). Bạn có thể ẩn hoặc đổi cài đặt của nó.')
+        return
+      }
       arr.splice(index, 1)
       if (selectedId.value === b.id) selectedId.value = null
       if (isSharedType(b.type)) showToast('Đã xoá khỏi tất cả các trang', true)
@@ -805,6 +858,7 @@ watch(selectedId, (id) => {
             :current-id="currentPageId"
             :templates="pageTemplates"
             :max-pages="maxPages"
+            :max-product-templates="maxProductTemplates"
             :ensure-saved="ensureSaved"
             @select="switchPage"
             @changed="onPagesChanged"
@@ -1054,6 +1108,15 @@ watch(selectedId, (id) => {
               <span>Đang xem trước bản dịch — trang chỉ xem, không sửa trực tiếp. Sửa câu dịch ở tab Ngôn ngữ.</span>
               <button type="button" class="shrink-0 rounded-md bg-white/20 px-2 py-1 hover:bg-white/30" @click="previewLang = 'vi'">Về tiếng Việt</button>
             </div>
+            <!-- Mẫu sản phẩm: chọn sản phẩm để xem thử bố cục với ảnh / biến thể thật -->
+            <div v-if="isTemplatePage" class="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs" data-testid="preview-bar">
+              <span class="font-bold text-slate-600">Xem thử với:</span>
+              <select :value="previewProductId" data-testid="preview-product" class="min-w-0 max-w-[16rem] rounded-lg border border-slate-200 bg-white px-2 py-1 font-semibold" @change="loadPreviewProduct(Number(($event.target as HTMLSelectElement).value))">
+                <option :value="0">Sản phẩm mẫu</option>
+                <option v-for="p in products" :key="p.id" :value="p.id">{{ p.name }}</option>
+              </select>
+              <span class="text-slate-400">Bấm chọn Màu / Size để xem thử. Nút mua chỉ hoạt động trên website thật.</span>
+            </div>
             <StoreRenderer
               :site-title="site.site_title"
               :primary-color="site.primary_color"
@@ -1061,6 +1124,7 @@ watch(selectedId, (id) => {
               :logo-url="site.logo_url"
               :blocks="canvasBlocks"
               :products="canvasProducts"
+              :product="isTemplatePage ? previewProductShown : null"
               :editable="!previewing"
               :selected-id="selectedId"
               :drag-active="dragActive"
@@ -1126,7 +1190,7 @@ watch(selectedId, (id) => {
         </div>
         <div class="grid max-h-[60vh] grid-cols-1 gap-2.5 overflow-auto sm:grid-cols-2">
           <button
-            v-for="m in blockCatalog"
+            v-for="m in catalogItems"
             :key="m.type"
             class="rounded-xl border border-slate-200 p-3 text-left hover:border-indigo-500 hover:bg-indigo-50"
             @click="pickType(m.type)"

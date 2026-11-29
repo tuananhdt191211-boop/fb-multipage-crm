@@ -103,9 +103,10 @@ export function renderSeoHead(t: SeoTags): string {
 
 // Chèn vào HTML của ứng dụng: thay <title>, bỏ <meta name="description"> / robots cũ, thêm thẻ SEO trước </head>
 export function injectSeoIntoHtml(html: string, t: SeoTags): string {
+  // Dùng hàm thay thế (không dùng chuỗi): tiêu đề / mô tả có thể chứa "$&", "$'"... (vd. giá "US$5") mà String.replace hiểu là mẫu đặc biệt
   let out = html
   const titleTag = `<title>${esc(t.title)}</title>`
-  out = /<title[^>]*>[\s\S]*?<\/title>/i.test(out) ? out.replace(/<title[^>]*>[\s\S]*?<\/title>/i, titleTag) : out.replace(/<\/head>/i, titleTag + '\n</head>')
+  out = /<title[^>]*>[\s\S]*?<\/title>/i.test(out) ? out.replace(/<title[^>]*>[\s\S]*?<\/title>/i, () => titleTag) : out.replace(/<\/head>/i, () => titleTag + '\n</head>')
   out = out.replace(/<meta\s+name=["'](description|robots)["'][^>]*>\s*/gi, '')
-  return out.replace(/<\/head>/i, renderSeoHead(t) + '\n</head>')
+  return out.replace(/<\/head>/i, () => renderSeoHead(t) + '\n</head>')
 }

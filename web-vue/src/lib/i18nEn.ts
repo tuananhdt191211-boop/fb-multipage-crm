@@ -11,6 +11,7 @@ export const UI_EN: Record<UiKey, string> = {
   store_not_found: 'No published store found.',
   shop_not_found: 'Store not found.',
   page_not_found: 'Page not found.',
+  size_guide: 'Size guide',
   home: 'Home',
   back_home: 'Back to home',
   continue_shopping: 'Continue shopping',

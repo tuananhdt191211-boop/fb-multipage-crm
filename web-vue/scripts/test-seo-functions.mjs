@@ -40,6 +40,13 @@ ok('trang chủ: Organization + WebSite; sản phẩm: Product + Offer; noindex:
   assert.equal(no.jsonld.length, 0)
   assert.equal(Object.fromEntries(no.metas.map((x) => [x.name, x.content])).robots, 'noindex, follow')
 })
+ok('injectSeoIntoHtml: tiêu đề / mô tả chứa $& $\' $1 không làm hỏng HTML', () => {
+  const html = injectSeoIntoHtml(INDEX, buildSeoTags({ ...META, title: "Chỉ từ US$5 $& $' $1", description: "Giá $& rẻ $' lắm" }, { origin: 'https://x.com', prefix: '' }))
+  assert.ok(html.includes("<title>Chỉ từ US$5 $&amp; $&#39; $1</title>") || html.includes("<title>Chỉ từ US$5 $&amp; $' $1</title>"), html.slice(0, 260))
+  assert.equal((html.match(/<\/head>/g) || []).length, 1)
+  assert.equal((html.match(/<body>/g) || []).length, 1)
+  assert.ok(html.endsWith('</html>'))
+})
 ok('injectSeoIntoHtml: thay title, bỏ meta cũ, escape ký tự nguy hiểm, không chèn script từ dữ liệu', () => {
   const html = injectSeoIntoHtml(INDEX, buildSeoTags(META, { origin: 'https://x.com', prefix: '' }))
   assert.match(html, /<title>Giới thiệu &quot;thương hiệu&quot; &lt;b&gt;<\/title>/)

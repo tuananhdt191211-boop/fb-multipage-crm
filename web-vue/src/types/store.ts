@@ -18,6 +18,9 @@ export type BlockType =
   | 'newsletter'
   | 'footer'
   | 'html'
+  | 'product_main' // chỉ trong mẫu trang sản phẩm
+  | 'product_description'
+  | 'product_related'
 
 export interface BlockStyle {
   bg?: string
@@ -164,6 +167,7 @@ export interface AdminProduct {
   cost_price?: number // giá nhập — chỉ chủ shop thấy
   source_url?: string
   tags?: string
+  page_template_id?: number // mẫu trang sản phẩm dùng cho sản phẩm này (0 = mẫu mặc định)
   summary?: string // tóm tắt chữ thuần của mô tả (máy chủ tính)
   options?: ProductOption[]
   variants?: AdminVariantRow[]

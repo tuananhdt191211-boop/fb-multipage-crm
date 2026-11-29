@@ -219,7 +219,7 @@ func (h *StorefrontHandler) seoFor(sf *models.Storefront, path string) seoMeta {
 		m.NoIndex = m.NoIndex || st.NoIndex
 	case segs[0] == "pages" && len(segs) == 2:
 		var p models.StorefrontPage
-		if h.DB.Where("storefront_id = ? AND published_slug = ? AND published_visible = ? AND kind <> ?", sf.ID, segs[1], true, models.PageKindHome).
+		if h.DB.Where("storefront_id = ? AND published_slug = ? AND published_visible = ? AND kind IN ?", sf.ID, segs[1], true, routablePageKinds).
 			Limit(1).Find(&p).RowsAffected == 0 {
 			m.Title, m.NoIndex = sf.SiteTitle, true
 			break
@@ -307,7 +307,7 @@ func (h *StorefrontHandler) GetPublicSitemap(c *gin.Context) {
 		}
 		var pages []models.StorefrontPage
 		h.DB.Select("id, published_slug, published_settings_json, updated_at").
-			Where("storefront_id = ? AND published_visible = ? AND kind <> ?", sf.ID, true, models.PageKindHome).
+			Where("storefront_id = ? AND published_visible = ? AND kind IN ?", sf.ID, true, routablePageKinds).
 			Order("position ASC, id ASC").Find(&pages)
 		for _, p := range pages {
 			if !parseSettings(p.PublishedSettingsJSON).NoIndex {

@@ -39,6 +39,8 @@ var (
 		"faq": true, "contact": true, "html": true,
 		"announcement": true, "banner": true, "image_text": true,
 		"collections": true, "icon_strip": true, "newsletter": true, "footer": true,
+		// chỉ dùng trong mẫu trang sản phẩm (cần ngữ cảnh sản phẩm để hiển thị)
+		"product_main": true, "product_description": true, "product_related": true,
 	}
 )
 

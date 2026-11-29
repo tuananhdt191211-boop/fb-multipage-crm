@@ -261,7 +261,7 @@ func (h *StorefrontHandler) applyDraftContent(sf *models.Storefront, req *saveSt
 		}
 		return h.applyLegacyDraft(sf, req.BlocksJSON)
 	}
-	if len(req.Pages) > maxPagesPerSite {
+	if len(req.Pages) > maxPagesPerSite+maxProductTemplates {
 		return fmt.Errorf("Mỗi website tối đa %d trang.", maxPagesPerSite)
 	}
 	pages := h.pagesOf(sf)
@@ -367,7 +367,7 @@ func (h *StorefrontHandler) publishAllPages(sf *models.Storefront) error {
 	}
 	return h.DB.Transaction(func(tx *gorm.DB) error {
 		for i, p := range pages {
-			visible := p.IsVisible || p.Kind == models.PageKindHome
+			visible := p.IsVisible || p.Kind == models.PageKindHome || isProductKind(p.Kind) // trang chủ và mẫu sản phẩm luôn "hiện"
 			if err := tx.Model(&models.StorefrontPage{}).Where("id = ?", p.ID).Updates(map[string]any{
 				"published_blocks_json": cleaned[i], "published_title": p.Title, "published_slug": p.Slug, "published_visible": visible,
 				"published_settings_json": settings[i],
@@ -402,13 +402,13 @@ func (h *StorefrontHandler) adminPages(sf *models.Storefront) []adminPage {
 	pages := h.pagesOf(sf)
 	out := make([]adminPage, 0, len(pages))
 	for _, p := range pages {
-		out = append(out, adminPage{p.ID, p.Slug, p.Title, p.Kind, p.Position, p.IsVisible || p.Kind == models.PageKindHome, p.PublishedVisible, p.DraftBlocksJSON, p.DraftSettingsJSON, p.PublishedSettingsJSON})
+		out = append(out, adminPage{p.ID, p.Slug, p.Title, p.Kind, p.Position, p.IsVisible || p.Kind == models.PageKindHome || isProductKind(p.Kind), p.PublishedVisible, p.DraftBlocksJSON, p.DraftSettingsJSON, p.PublishedSettingsJSON})
 	}
 	return out
 }
 
 func (h *StorefrontHandler) siteWithPages(sf *models.Storefront) gin.H {
-	return gin.H{"site": sf, "pages": h.adminPages(sf), "page_templates": pageTemplateList(), "max_pages": maxPagesPerSite}
+	return gin.H{"site": sf, "pages": h.adminPages(sf), "page_templates": pageTemplateList(), "max_pages": maxPagesPerSite, "max_product_templates": maxProductTemplates}
 }
 
 // ----------------------------------------------------------------- API chủ shop
@@ -429,7 +429,7 @@ func (h *StorefrontHandler) ListPages(c *gin.Context) {
 	if !ok {
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"pages": h.adminPages(sf), "page_templates": pageTemplateList(), "max_pages": maxPagesPerSite})
+	c.JSON(http.StatusOK, gin.H{"pages": h.adminPages(sf), "page_templates": pageTemplateList(), "max_pages": maxPagesPerSite, "max_product_templates": maxProductTemplates})
 }
 
 type createPageReq struct {
@@ -463,7 +463,12 @@ func (h *StorefrontHandler) CreatePage(c *gin.Context) {
 		title = tpl.Title
 	}
 	existing := h.pagesOf(sf)
-	if len(existing) >= maxPagesPerSite {
+	if isProductKind(tpl.Kind) {
+		if countPages(existing, true) >= maxProductTemplates {
+			c.JSON(http.StatusForbidden, gin.H{"error": fmt.Sprintf("Mỗi website tối đa %d mẫu trang sản phẩm.", maxProductTemplates), "code": "limit_reached"})
+			return
+		}
+	} else if countPages(existing, false) >= maxPagesPerSite {
 		c.JSON(http.StatusForbidden, gin.H{"error": fmt.Sprintf("Mỗi website tối đa %d trang.", maxPagesPerSite), "code": "limit_reached"})
 		return
 	}
@@ -509,7 +514,7 @@ func (h *StorefrontHandler) CreatePage(c *gin.Context) {
 }
 
 func adminPageOf(p models.StorefrontPage) adminPage {
-	return adminPage{p.ID, p.Slug, p.Title, p.Kind, p.Position, p.IsVisible || p.Kind == models.PageKindHome, p.PublishedVisible, p.DraftBlocksJSON, p.DraftSettingsJSON, p.PublishedSettingsJSON}
+	return adminPage{p.ID, p.Slug, p.Title, p.Kind, p.Position, p.IsVisible || p.Kind == models.PageKindHome || isProductKind(p.Kind), p.PublishedVisible, p.DraftBlocksJSON, p.DraftSettingsJSON, p.PublishedSettingsJSON}
 }
 
 type updatePageReq struct {
@@ -556,7 +561,7 @@ func (h *StorefrontHandler) UpdatePage(c *gin.Context) {
 		}
 		updates["slug"] = slug
 	}
-	if req.IsVisible != nil && p.Kind != models.PageKindHome {
+	if req.IsVisible != nil && p.Kind != models.PageKindHome && !isProductKind(p.Kind) {
 		updates["is_visible"] = *req.IsVisible
 	}
 	if len(updates) == 0 {
@@ -599,7 +604,12 @@ func (h *StorefrontHandler) DuplicatePage(c *gin.Context) {
 		return
 	}
 	pages := h.pagesOf(sf)
-	if len(pages) >= maxPagesPerSite {
+	if isProductKind(p.Kind) {
+		if countPages(pages, true) >= maxProductTemplates {
+			c.JSON(http.StatusForbidden, gin.H{"error": fmt.Sprintf("Mỗi website tối đa %d mẫu trang sản phẩm.", maxProductTemplates), "code": "limit_reached"})
+			return
+		}
+	} else if countPages(pages, false) >= maxPagesPerSite {
 		c.JSON(http.StatusForbidden, gin.H{"error": fmt.Sprintf("Mỗi website tối đa %d trang.", maxPagesPerSite), "code": "limit_reached"})
 		return
 	}
@@ -690,7 +700,7 @@ func (h *StorefrontHandler) GetPublicPage(c *gin.Context) {
 	}
 	pslug := strings.ToLower(strings.TrimSpace(c.Param("pslug")))
 	var p models.StorefrontPage
-	if pslug == "" || h.DB.Where("storefront_id = ? AND published_slug = ? AND published_visible = ? AND kind <> ?", sfp.ID, pslug, true, models.PageKindHome).
+	if pslug == "" || h.DB.Where("storefront_id = ? AND published_slug = ? AND published_visible = ? AND kind IN ?", sfp.ID, pslug, true, routablePageKinds).
 		Limit(1).Find(&p).RowsAffected == 0 {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy trang này."})
 		return
@@ -703,7 +713,7 @@ func (h *StorefrontHandler) GetPublicPage(c *gin.Context) {
 func (h *StorefrontHandler) publicPageList(siteID uint) []gin.H {
 	var pages []models.StorefrontPage
 	h.DB.Select("id, published_slug, published_title, kind, position").
-		Where("storefront_id = ? AND published_visible = ? AND kind <> ?", siteID, true, models.PageKindHome).
+		Where("storefront_id = ? AND published_visible = ? AND kind IN ?", siteID, true, routablePageKinds).
 		Order("position ASC, id ASC").Find(&pages)
 	out := make([]gin.H, 0, len(pages))
 	for _, p := range pages {

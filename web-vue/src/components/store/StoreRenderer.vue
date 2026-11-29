@@ -47,6 +47,9 @@ import { readableOn } from '../../lib/color'
 import { trackSearch } from '../../lib/analytics'
 import MarketSwitcher from './MarketSwitcher.vue'
 import StoreIcon from './StoreIcon.vue'
+import ProductMain from './ProductMain.vue'
+import ProductDescription from './ProductDescription.vue'
+import ProductRelated from './ProductRelated.vue'
 import { pathKey, scopedSectionCss } from '../../lib/textStyle'
 import { themeCss, usedFonts } from '../../lib/theme'
 import { ensureFonts } from '../../lib/fonts'
@@ -63,6 +66,8 @@ const props = defineProps<{
   selectedId?: string | null
   dragActive?: boolean
   theme?: SiteTheme | null
+  product?: PublicProduct | null // mẫu trang sản phẩm: sản phẩm đang hiển thị (đã dịch); các section product_* dùng dữ liệu này
+  rawProduct?: PublicProduct | null // bản chưa dịch của sản phẩm (giỏ hàng lưu chữ gốc)
   menus?: SiteMenu[] // menu điều hướng của website (đầu trang chọn bằng data.menu_id, cột chân trang bằng col.menu_id)
   anchorBase?: string // trang con: liên kết neo (#products) đưa về đường dẫn này (trang chủ) rồi cuộn tới đúng phần
 }>()
@@ -1281,6 +1286,24 @@ const inner = 'mx-auto w-full max-w-6xl px-5 @3xl:px-8'
             <EditableText :fx="fx(blk, ['copyright'])" :class="inner" tag="p" :model-value="blk.data.copyright" :editable="editable" placeholder="Dòng bản quyền" class="block py-5 text-center text-xs opacity-60" @update:model-value="set(blk, ['copyright'], $event)" />
           </div>
         </footer>
+
+        <!-- ===================== MẪU TRANG SẢN PHẨM ===================== -->
+        <section v-else-if="blk.type === 'product_main'" id="product-main">
+          <div :class="inner" class="py-8 @3xl:py-12">
+            <ProductMain v-if="product" :blk="blk" :product="product" :raw-product="rawProduct" :accent="accent" :site-slug="siteSlug" :editable="editable" />
+            <p v-else-if="editable" class="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">Section này chỉ hiện trong mẫu trang sản phẩm.</p>
+          </div>
+        </section>
+        <section v-else-if="blk.type === 'product_description'">
+          <div :class="inner" class="py-6 @3xl:py-8">
+            <ProductDescription v-if="product" :blk="blk" :product="product" :editable="editable" />
+          </div>
+        </section>
+        <section v-else-if="blk.type === 'product_related'">
+          <div :class="inner" class="py-8 @3xl:py-12">
+            <ProductRelated v-if="product" :blk="blk" :product="product" :products="products" :accent="accent" :site-slug="siteSlug" :editable="editable" />
+          </div>
+        </section>
 
         <!-- ===================== HTML TỰ VIẾT ===================== -->
         <section v-else-if="blk.type === 'html'">

@@ -38,9 +38,10 @@ type Storefront struct {
 
 // Các loại trang
 const (
-	PageKindHome   = "home"   // trang chủ (mỗi website đúng một trang, không xoá được)
-	PageKindPage   = "page"   // trang thường (giới thiệu, liên hệ...)
-	PageKindPolicy = "policy" // trang chính sách (đổi trả, vận chuyển, bảo mật, điều khoản...)
+	PageKindHome    = "home"    // trang chủ (mỗi website đúng một trang, không xoá được)
+	PageKindPage    = "page"    // trang thường (giới thiệu, liên hệ...)
+	PageKindPolicy  = "policy"  // trang chính sách (đổi trả, vận chuyển, bảo mật, điều khoản...)
+	PageKindProduct = "product" // MẪU trang sản phẩm (không có địa chỉ riêng: áp cho mọi sản phẩm dùng mẫu đó, xem site_product_templates.go)
 )
 
 // StorefrontPage là một trang của website. Nội dung chỉ gồm các section của riêng trang đó;

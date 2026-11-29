@@ -17,6 +17,7 @@ export const UI_VI = {
   store_not_found: 'Không tìm thấy trang bán hàng đã xuất bản.',
   shop_not_found: 'Không tìm thấy cửa hàng.',
   page_not_found: 'Không tìm thấy trang này.',
+  size_guide: 'Bảng size',
   home: 'Trang chủ',
   back_home: 'Về trang chủ',
   continue_shopping: 'Tiếp tục mua sắm',

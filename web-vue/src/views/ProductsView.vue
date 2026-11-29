@@ -61,12 +61,13 @@ interface ProductForm {
   source_url: string
   tags: string[]
   category_ids: number[] // danh mục chứa sản phẩm (lưu bằng API riêng sau khi lưu sản phẩm)
+  page_template_id: number // mẫu trang sản phẩm (0 = mẫu mặc định của website)
   options: ProductOption[] // nhóm phân loại (Màu, Size...)
   variants: AdminVariant[] // thẳng hàng với options
 }
 const emptyForm = (): ProductForm => ({
   name: '', description: '', price: 0, compare_price: 0, cost_price: 0, media: [], stock: 0, unlimited: true, is_active: true,
-  sort_order: 0, sku: '', barcode: '', source_url: '', tags: [], category_ids: [], options: [], variants: []
+  sort_order: 0, sku: '', barcode: '', source_url: '', tags: [], category_ids: [], page_template_id: 0, options: [], variants: []
 })
 const form = ref<ProductForm>(emptyForm())
 const tagInput = ref('')
@@ -138,7 +139,8 @@ function formFrom(p: AdminProduct): ProductForm {
     barcode: p.barcode || '',
     source_url: p.source_url || '',
     tags: (p.tags || '').split(',').map((t) => t.trim()).filter(Boolean),
-    category_ids: categories.value.filter((c) => c.product_ids.includes(p.id)).map((c) => c.id)
+    category_ids: categories.value.filter((c) => c.product_ids.includes(p.id)).map((c) => c.id),
+    page_template_id: p.page_template_id || 0
   }
 }
 
@@ -279,7 +281,8 @@ async function save() {
     sku: f.sku,
     barcode: f.barcode,
     source_url: f.source_url,
-    tags: f.tags.join(', ')
+    tags: f.tags.join(', '),
+    page_template_id: f.page_template_id
   }
   try {
     let savedId = editingId.value
@@ -345,11 +348,25 @@ const discount = computed(() => (form.value.compare_price > form.value.price && 
 const profit = computed(() => (Number(form.value.price) || 0) - (Number(form.value.cost_price) || 0))
 const margin = computed(() => (form.value.price > 0 && form.value.cost_price > 0 ? Math.round((profit.value / form.value.price) * 100) : null))
 
+// Các mẫu trang sản phẩm của website (để chọn mẫu riêng cho từng sản phẩm)
+const productTemplates = ref<{ id: number; title: string }[]>([])
+async function loadTemplates() {
+  try {
+    const { data } = await api.get<{ pages: { id: number; title: string; kind: string }[] }>(`/storefront/sites/${siteId.value}/pages`)
+    productTemplates.value = (data.pages || []).filter((p) => p.kind === 'product').map((p) => ({ id: p.id, title: p.title }))
+  } catch {
+    productTemplates.value = []
+  }
+}
+
 function viewOnSite(p: AdminProductLite) {
   if (site.value) window.open(window.location.origin + storePath(site.value.slug, `/p/${p.id}`), '_blank', 'noopener')
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  void loadTemplates()
+})
 </script>
 
 <template>
@@ -570,6 +587,15 @@ onMounted(load)
                 @keydown="onTagKey"
               />
               <p class="text-[11px] leading-relaxed text-slate-400">Ở trình chỉnh sửa website, section “Sản phẩm” có thể chọn chỉ hiện các sản phẩm theo thẻ (vd. “bán chạy”, “khuyến mãi”). Thẻ nằm trong dữ liệu công khai của website.</p>
+            </section>
+
+            <section class="space-y-2 rounded-2xl border border-slate-200 bg-white p-5" data-testid="product-template">
+              <h3 class="text-sm font-extrabold">Mẫu trang sản phẩm</h3>
+              <select v-model.number="form.page_template_id" data-testid="product-template-select" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+                <option :value="0">Mẫu mặc định của website</option>
+                <option v-for="tp in productTemplates" :key="tp.id" :value="tp.id">{{ tp.title }}</option>
+              </select>
+              <p class="text-[11px] leading-relaxed text-slate-400">Chọn bố cục trang cho riêng sản phẩm này (vd. trang bán hàng dài). Thiết kế mẫu ở trình chỉnh sửa website → chọn trang → "Thêm trang" → Mẫu trang sản phẩm.</p>
             </section>
 
             <section class="space-y-2 rounded-2xl border border-slate-200 bg-white p-5" data-testid="product-categories">

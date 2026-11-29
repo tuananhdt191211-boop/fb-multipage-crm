@@ -4,7 +4,7 @@
 // - Liên kết tới trang khác viết dạng "page:<đường-dẫn>" (vd. page:chinh-sach-doi-tra, page:home) — đổi thành đường dẫn thật khi hiển thị.
 import type { StoreBlock } from '../types/store'
 
-export type PageKind = 'home' | 'page' | 'policy'
+export type PageKind = 'home' | 'page' | 'policy' | 'product' // product = MẪU trang sản phẩm (không có địa chỉ riêng)
 
 // Thông tin một trang trong trình chỉnh sửa (không kèm nội dung)
 export interface SitePage {
@@ -54,7 +54,9 @@ export const templateText: Record<string, { title: string; desc: string }> = {
   shipping: { title: 'Chính sách vận chuyển', desc: 'Khu vực giao, thời gian và phí vận chuyển.' },
   privacy: { title: 'Chính sách bảo mật', desc: 'Thu thập, sử dụng và bảo vệ thông tin khách hàng.' },
   terms: { title: 'Điều khoản sử dụng', desc: 'Quy định khi mua hàng và sử dụng website.' },
-  payment: { title: 'Chính sách thanh toán', desc: 'Các hình thức thanh toán được chấp nhận.' }
+  payment: { title: 'Chính sách thanh toán', desc: 'Các hình thức thanh toán được chấp nhận.' },
+  'product-default': { title: 'Mẫu sản phẩm', desc: 'Ảnh + thông tin + biến thể + nút mua, mô tả bên dưới và sản phẩm liên quan.' },
+  'product-landing': { title: 'Mẫu sản phẩm bán hàng dài', desc: 'Trang bán hàng một sản phẩm: ảnh xếp dọc, lợi ích, đánh giá, hỏi đáp, thanh mua cố định trên điện thoại.' }
 }
 
 export function templateLabel(t: PageTemplate): { title: string; desc: string } {
@@ -120,7 +122,7 @@ export function resolvePageLinks<T>(blocks: T, resolve: (slug: string) => string
 
 // Gợi ý liên kết trang trong ô nhập link của trình chỉnh sửa
 export function pageLinkOptions(pages: Pick<SitePage, 'slug' | 'title' | 'kind'>[]): { value: string; label: string }[] {
-  return pages.map((p) => ({ value: p.kind === 'home' ? 'page:home' : `page:${p.slug}`, label: p.title }))
+  return pages.filter((p) => p.kind !== 'product').map((p) => ({ value: p.kind === 'home' ? 'page:home' : `page:${p.slug}`, label: p.title }))
 }
 
 // Đường dẫn công khai của một trang (không gồm tên miền): '' = trang chủ
