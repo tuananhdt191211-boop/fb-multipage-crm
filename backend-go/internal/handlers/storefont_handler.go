@@ -32,6 +32,7 @@ func NewStorefrontHandler(db *gorm.DB, cfg *config.Config) *StorefrontHandler {
 	migrateTranslationCache(db)
 	migrateAnalytics(db)
 	migrateStorefrontPages(db) // website cũ (một mảng section) → trang chủ + phần dùng chung
+	migrateCategories(db)      // danh mục sản phẩm
 	return &StorefrontHandler{
 		DB:  db,
 		Cfg: cfg,
@@ -227,8 +228,11 @@ type saveStorefrontDraftReq struct {
 	BlocksJSON   string `json:"draft_blocks_json"`
 	ThemeJSON    *string `json:"draft_theme_json"` // nil = không đổi
 	I18nJSON     *string `json:"draft_i18n_json"`  // nil = không đổi
+	ShopJSON     *string `json:"draft_shop_json"`  // cài đặt trang giỏ hàng / cảm ơn / danh mục; nil = không đổi
 	// Nhiều trang: phần dùng chung (thông báo / đầu / chân trang) và nội dung riêng của các trang có thay đổi
 	SharedJSON *string        `json:"draft_shared_json"` // nil = không đổi
+	MenusJSON  *string        `json:"draft_menus_json"`  // menu điều hướng; nil = không đổi
+	SEOJSON    *string        `json:"draft_seo_json"`    // SEO mặc định của website; nil = không đổi
 	Pages      []draftPageReq `json:"pages"`
 }
 
@@ -351,13 +355,33 @@ func (h *StorefrontHandler) GetPublicStorefront(c *gin.Context) {
 	// Mô tả đầy đủ + bộ sưu tập ảnh/video lấy riêng ở GET /storefront/public/products/:pid khi khách mở trang sản phẩm.
 	prods := h.publishedProducts(sf.ID)
 	stats := h.variantStats(sf.ID)
+	active := make(map[uint]bool, len(prods))
+	for _, p := range prods {
+		active[p.ID] = true
+	}
+	categories, catsOf := h.publicCategories(sf.ID, active) // danh mục đang hiện + danh mục của từng sản phẩm
 	pub := make([]gin.H, 0, len(prods))
 	for _, p := range prods {
-		pub = append(pub, publicProductCard(p, stats[p.ID]))
+		card := publicProductCard(p, stats[p.ID])
+		ids := catsOf[p.ID]
+		if ids == nil {
+			ids = []uint{}
+		}
+		card["category_ids"] = ids
+		pub = append(pub, card)
 	}
 
+	// Giao diện mới ghép trang chủ từ phần dùng chung + nội dung riêng + cài đặt landing; bản cũ chỉ đọc blocks_json (đã ghép sẵn)
+	home, homeSet := h.homeSettings(&sf)
 	c.Header("Cache-Control", "public, max-age=30")
 	c.JSON(http.StatusOK, gin.H{
+		"shared_json":        sf.PublishedSharedJSON,
+		"home_blocks_json":   home.PublishedBlocksJSON,
+		"home_settings_json": settingsJSON(homeSet),
+		"menus_json":         firstNonEmpty(sf.PublishedMenusJSON, "[]"),
+		"seo_json":           firstNonEmpty(sf.PublishedSEOJSON, "{}"),
+		"shop_json":          firstNonEmpty(sf.PublishedShopJSON, "{}"), // cài đặt trang giỏ hàng / cảm ơn / danh mục
+		"categories":         categories,
 		"id":            sf.ID,
 		"slug":          sf.Slug,
 		"site_title":    sf.SiteTitle,

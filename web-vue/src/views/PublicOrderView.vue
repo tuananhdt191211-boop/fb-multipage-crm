@@ -1,11 +1,14 @@
 <script setup lang="ts">
-// Trang kết quả đặt hàng (cũng là trang VNPay chuyển khách về sau khi thanh toán)
+// Trang kết quả đặt hàng = trang cảm ơn khi đặt thành công (cũng là trang VNPay / PayPal / Stripe chuyển khách về sau khi thanh toán).
+// Lời cảm ơn, nút phụ và gợi ý sản phẩm do chủ shop chỉnh ở tab "Mua hàng" (site.shop.thanks); địa chỉ: /order/<mã>?t=<token>.
 import { currentSlug, storePath } from '../lib/storeHost'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { CheckCircle2, Clock, Loader2, XCircle } from 'lucide-vue-next'
+import { CheckCircle2, Clock, Loader2, Package, PhoneCall, Truck, XCircle } from 'lucide-vue-next'
 import PublicShell from '../components/store/PublicShell.vue'
+import ProductGrid from '../components/store/ProductGrid.vue'
 import { api } from '../lib/api'
+import { isExternalLink, resolveSiteLink } from '../lib/siteLinks'
 import { loadPublicSite, localizeSite } from '../lib/publicSite'
 import { locale, money, t, variantLabel } from '../lib/i18n'
 import { useCart } from '../lib/cart'
@@ -117,6 +120,21 @@ const state = computed<'ok' | 'pending' | 'failed'>(() => {
   return 'pending'
 })
 
+// ----- Trang cảm ơn: nút phụ + gợi ý sản phẩm (chỉ khi đặt hàng thành công) -----
+const thanks = computed(() => site.value?.shop.thanks)
+const ctaHref = computed(() => (site.value && thanks.value?.cta_label ? resolveSiteLink(site.value.slug, thanks.value.cta_link) : ''))
+const suggestions = computed(() => {
+  const s = site.value
+  if (!s || !order.value || state.value !== 'ok' || s.shop.thanks.hide_related) return []
+  const bought = new Set(order.value.items.map((i) => i.product_id))
+  const boughtProducts = s.products.filter((p) => bought.has(p.id))
+  const tags = new Set(boughtProducts.flatMap((p) => (p.tags || []).map((x) => x.toLowerCase())))
+  const cats = new Set(boughtProducts.flatMap((p) => p.category_ids || []))
+  const others = s.products.filter((p) => !bought.has(p.id) && p.in_stock)
+  const near = others.filter((p) => (p.category_ids || []).some((c) => cats.has(c)) || (p.tags || []).some((x) => tags.has(x.toLowerCase())))
+  return [...near, ...others.filter((p) => !near.includes(p))].slice(0, 4)
+})
+
 onMounted(load)
 onBeforeUnmount(() => pollTimer && clearTimeout(pollTimer))
 </script>
@@ -132,17 +150,20 @@ onBeforeUnmount(() => pollTimer && clearTimeout(pollTimer))
           <CheckCircle2 v-if="state === 'ok'" class="mx-auto h-16 w-16" :style="{ color: accent }" />
           <XCircle v-else-if="state === 'failed'" class="mx-auto h-16 w-16 text-rose-500" />
           <Clock v-else class="mx-auto h-16 w-16 text-amber-500" />
-          <h1 class="text-2xl font-extrabold text-slate-900 sm:text-3xl">
-            {{ state === 'ok' ? t('order_success') : state === 'failed' ? t('payment_failed') : t('payment_pending') }}
+          <h1 class="text-2xl font-extrabold text-slate-900 sm:text-3xl" data-testid="thanks-title">
+            {{ state === 'ok' ? thanks?.title || t('thanks_title') : state === 'failed' ? t('payment_failed') : t('payment_pending') }}
           </h1>
+          <p v-if="state === 'ok'" class="font-semibold" :style="{ color: accent }">{{ t('order_success') }}</p>
           <p class="text-slate-600">
             {{ t('order_code') }} <b class="text-slate-900">{{ order.code }}</b>
           </p>
+          <p v-if="state === 'ok'" class="mx-auto max-w-lg whitespace-pre-line text-slate-600" data-testid="thanks-message">{{ thanks?.message || t('thanks_default_message') }}</p>
           <p class="text-sm text-slate-500">
             <template v-if="state === 'ok'">{{ t('will_call', { phone: order.phone }) }}</template>
             <template v-else-if="state === 'failed'">{{ t('order_kept') }}</template>
             <template v-else>{{ t('auto_update') }}</template>
           </p>
+          <p v-if="state === 'ok'" class="text-xs text-slate-400">{{ t('keep_order_code') }}</p>
           <button
             v-if="state !== 'ok' && order.payment_method !== 'cod' && !confirming"
             :disabled="retrying"
@@ -154,7 +175,18 @@ onBeforeUnmount(() => pollTimer && clearTimeout(pollTimer))
           </button>
         </div>
 
-        <div class="mt-10 space-y-3 rounded-3xl bg-slate-50 p-5 sm:p-6">
+        <!-- Bước tiếp theo (chỉ khi đặt hàng thành công) -->
+        <div v-if="state === 'ok'" class="mt-10 rounded-3xl border border-slate-200 p-5 sm:p-6" data-testid="thanks-steps">
+          <h2 class="mb-4 text-base font-bold text-slate-900">{{ t('what_next') }}</h2>
+          <ol class="space-y-3 text-sm text-slate-700">
+            <li class="flex items-center gap-3"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white" :style="{ backgroundColor: accent }"><PhoneCall class="h-4 w-4" /></span>{{ t('next_confirm') }}</li>
+            <li class="flex items-center gap-3"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white" :style="{ backgroundColor: accent }"><Package class="h-4 w-4" /></span>{{ t('next_ship') }}</li>
+            <li class="flex items-center gap-3"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white" :style="{ backgroundColor: accent }"><Truck class="h-4 w-4" /></span>{{ t('next_receive') }}</li>
+          </ol>
+        </div>
+
+        <div class="mt-6 space-y-3 rounded-3xl bg-slate-50 p-5 sm:p-6">
+          <h2 v-if="state === 'ok'" class="text-base font-bold text-slate-900">{{ t('order_details') }}</h2>
           <div v-for="it in order.items" :key="`${it.product_id}:${it.variant_id || 0}`" class="flex justify-between gap-3 text-sm" data-testid="order-line">
             <span class="text-slate-700">{{ nameOf(it) }}<span v-if="it.variant_title" class="text-slate-500"> ({{ variantLabel(it.product_id, it.variant_title) }})</span> <span class="text-slate-400">× {{ it.qty }}</span></span>
             <span class="font-semibold">{{ money(it.line_total) }}</span>
@@ -171,9 +203,18 @@ onBeforeUnmount(() => pollTimer && clearTimeout(pollTimer))
           </div>
         </div>
 
-        <div class="mt-8 text-center">
+        <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
           <router-link :to="storePath(site.slug)" class="inline-block rounded-full border-2 px-6 py-3 text-sm font-bold" :style="{ borderColor: accent, color: accent }">{{ t('continue_shopping') }}</router-link>
+          <template v-if="state === 'ok' && ctaHref">
+            <a v-if="isExternalLink(ctaHref)" :href="ctaHref" target="_blank" rel="noopener noreferrer" class="inline-block rounded-full px-6 py-3 text-sm font-bold text-white" :style="{ backgroundColor: accent }" data-testid="thanks-cta">{{ thanks?.cta_label }}</a>
+            <router-link v-else :to="ctaHref" class="inline-block rounded-full px-6 py-3 text-sm font-bold text-white" :style="{ backgroundColor: accent }" data-testid="thanks-cta">{{ thanks?.cta_label }}</router-link>
+          </template>
         </div>
+
+        <section v-if="suggestions.length" class="mt-12 space-y-5" data-testid="thanks-related">
+          <h2 class="text-xl font-extrabold text-slate-900">{{ t('related') }}</h2>
+          <ProductGrid :products="suggestions" :slug="site.slug" :accent="accent" />
+        </section>
       </template>
     </div>
   </PublicShell>

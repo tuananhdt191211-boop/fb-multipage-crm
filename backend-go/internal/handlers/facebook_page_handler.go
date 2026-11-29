@@ -170,35 +170,39 @@ func (h *FacebookPageHandler) ConnectPage(c *gin.Context) {
 
 type syncGraphPagesReq struct {
 	UserAccessToken string `json:"user_access_token" binding:"required"`
+	// PageIDs: các Fanpage khách đã tick chọn. nil (không gửi) = gộp tất cả (tương thích cũ);
+	// mảng rỗng = chưa chọn Page nào → từ chối, không được ngầm gộp hết.
+	PageIDs []string `json:"page_ids"`
 }
 
-func (h *FacebookPageHandler) SyncFromFacebook(c *gin.Context) {
-	ws := wsID(c)
-	tn := tenantOf(c)
-	var req syncGraphPagesReq
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Vui lòng nhập User Access Token"})
-		return
-	}
+// fbUserPage: một Fanpage mà User Token đang quản lý (kèm Page Token riêng của nó)
+type fbUserPage struct {
+	ID          string
+	Name        string
+	Category    string
+	AccessToken string
+	AvatarURL   string
+}
 
-	userToken := h.exchangeToLongLivedUserToken(strings.TrimSpace(req.UserAccessToken))
+type fbFetchError struct {
+	Status  int
+	Message string
+}
+
+// fetchUserPages lấy toàn bộ Fanpage của User Token (đi hết các trang paging.next).
+// Nếu đã lấy được một phần rồi mới lỗi thì trả phần đã có, không báo lỗi.
+func (h *FacebookPageHandler) fetchUserPages(userToken string) ([]fbUserPage, *fbFetchError) {
 	nextURL := fmt.Sprintf(
 		"https://graph.facebook.com/v21.0/me/accounts?fields=id,name,category,access_token,picture.type(large)&limit=100&access_token=%s",
 		userToken,
 	)
+	out := []fbUserPage{}
 
-	syncedCount := 0
-	skippedNoToken := 0
-	skippedTaken := 0
-	skippedLimit := 0
-
-	// Lặp qua toàn bộ các trang paging.next để lấy sạch 100% Fanpage trong Via
 	for nextURL != "" {
 		resp, err := h.HTTPClient.Get(nextURL)
 		if err != nil {
-			if syncedCount == 0 {
-				c.JSON(http.StatusBadGateway, gin.H{"error": "Không kết nối được tới Facebook Graph API"})
-				return
+			if len(out) == 0 {
+				return nil, &fbFetchError{http.StatusBadGateway, "Không kết nối được tới Facebook Graph API"}
 			}
 			break
 		}
@@ -226,16 +230,14 @@ func (h *FacebookPageHandler) SyncFromFacebook(c *gin.Context) {
 		}
 
 		if err := json.Unmarshal(body, &fbResp); err != nil {
-			if syncedCount == 0 {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "Lỗi đọc phản hồi từ Facebook"})
-				return
+			if len(out) == 0 {
+				return nil, &fbFetchError{http.StatusInternalServerError, "Lỗi đọc phản hồi từ Facebook"}
 			}
 			break
 		}
 		if fbResp.Error != nil {
-			if syncedCount == 0 {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "Facebook báo lỗi: " + fbResp.Error.Message})
-				return
+			if len(out) == 0 {
+				return nil, &fbFetchError{http.StatusBadRequest, "Facebook báo lỗi: " + fbResp.Error.Message}
 			}
 			break
 		}
@@ -244,45 +246,13 @@ func (h *FacebookPageHandler) SyncFromFacebook(c *gin.Context) {
 			if item.ID == "" {
 				continue
 			}
-			if item.AccessToken == "" {
-				skippedNoToken++
-				continue
-			}
-			encToken, err := security.EncryptSecret(item.AccessToken, h.encKey())
-			if err != nil {
-				continue
-			}
-			avatar := strings.TrimSpace(item.Picture.Data.URL)
-
-			var page models.FacebookPage
-			if h.DB.Where("page_id = ?", item.ID).First(&page).Error == nil {
-				if page.WorkspaceID != 0 && int64(page.WorkspaceID) != ws {
-					skippedTaken++ // Fanpage đang thuộc về tài khoản khác
-					continue
-				}
-				page.WorkspaceID = uint(ws)
-				page.Name = item.Name
-				page.Category = item.Category
-				page.AvatarURL = avatar
-				page.EncryptedPageToken = encToken
-				page.IsConnected = true
-				_ = h.DB.Save(&page).Error
-			} else {
-				if h.pageLimitReached(ws, tn.MaxPages, 1) {
-					skippedLimit++
-					continue
-				}
-				_ = h.DB.Create(&models.FacebookPage{
-					WorkspaceID:        uint(ws),
-					PageID:             item.ID,
-					Name:               item.Name,
-					Category:           item.Category,
-					AvatarURL:          avatar,
-					EncryptedPageToken: encToken,
-					IsConnected:        true,
-				}).Error
-			}
-			syncedCount++
+			out = append(out, fbUserPage{
+				ID:          item.ID,
+				Name:        item.Name,
+				Category:    item.Category,
+				AccessToken: item.AccessToken,
+				AvatarURL:   strings.TrimSpace(item.Picture.Data.URL),
+			})
 		}
 
 		if fbResp.Paging != nil && fbResp.Paging.Next != "" {
@@ -290,6 +260,152 @@ func (h *FacebookPageHandler) SyncFromFacebook(c *gin.Context) {
 		} else {
 			nextURL = ""
 		}
+	}
+	return out, nil
+}
+
+// PreviewFromFacebook: bước 1 của "Đồng bộ từ FB" — chỉ LIỆT KÊ các Fanpage trong User Token để khách tự chọn,
+// chưa lưu gì. Không trả Page Token về trình duyệt (bước 2 sẽ tự lấy lại bằng User Token).
+func (h *FacebookPageHandler) PreviewFromFacebook(c *gin.Context) {
+	ws := wsID(c)
+	tn := tenantOf(c)
+	var req syncGraphPagesReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Vui lòng nhập User Access Token"})
+		return
+	}
+
+	fbPages, ferr := h.fetchUserPages(strings.TrimSpace(req.UserAccessToken))
+	if ferr != nil {
+		c.JSON(ferr.Status, gin.H{"error": ferr.Message})
+		return
+	}
+
+	ids := make([]string, 0, len(fbPages))
+	for _, p := range fbPages {
+		ids = append(ids, p.ID)
+	}
+	owner := map[string]uint{} // page_id → workspace đang sở hữu
+	if len(ids) > 0 {
+		var existing []models.FacebookPage
+		h.DB.Select("page_id", "workspace_id").Where("page_id IN ?", ids).Find(&existing)
+		for _, e := range existing {
+			owner[e.PageID] = e.WorkspaceID
+		}
+	}
+
+	type previewItem struct {
+		PageID    string `json:"page_id"`
+		Name      string `json:"name"`
+		Category  string `json:"category"`
+		AvatarURL string `json:"avatar_url"`
+		// new = chưa gộp · connected = đã gộp trong tài khoản này (chọn lại để làm mới token)
+		// taken = tài khoản khác đã gộp · no_token = Via không có quyền quản lý Page này
+		Status string `json:"status"`
+	}
+	items := make([]previewItem, 0, len(fbPages))
+	for _, p := range fbPages {
+		status := "new"
+		if w, ok := owner[p.ID]; ok && w != 0 {
+			if int64(w) == ws {
+				status = "connected"
+			} else {
+				status = "taken"
+			}
+		}
+		if p.AccessToken == "" && status != "taken" {
+			status = "no_token"
+		}
+		items = append(items, previewItem{PageID: p.ID, Name: p.Name, Category: p.Category, AvatarURL: p.AvatarURL, Status: status})
+	}
+
+	var current int64
+	h.DB.Model(&models.FacebookPage{}).Where("workspace_id = ?", ws).Count(&current)
+	c.JSON(http.StatusOK, gin.H{
+		"pages":         items,
+		"max_pages":     tn.MaxPages, // 0 = không giới hạn
+		"current_pages": current,
+	})
+}
+
+func (h *FacebookPageHandler) SyncFromFacebook(c *gin.Context) {
+	ws := wsID(c)
+	tn := tenantOf(c)
+	var req syncGraphPagesReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Vui lòng nhập User Access Token"})
+		return
+	}
+
+	// Khách đã chọn Page nào thì chỉ gộp đúng các Page đó
+	var selected map[string]bool
+	if req.PageIDs != nil {
+		selected = make(map[string]bool, len(req.PageIDs))
+		for _, id := range req.PageIDs {
+			if id = strings.TrimSpace(id); id != "" {
+				selected[id] = true
+			}
+		}
+		if len(selected) == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Hãy chọn ít nhất một Fanpage để gộp"})
+			return
+		}
+	}
+
+	userToken := h.exchangeToLongLivedUserToken(strings.TrimSpace(req.UserAccessToken))
+	fbPages, ferr := h.fetchUserPages(userToken)
+	if ferr != nil {
+		c.JSON(ferr.Status, gin.H{"error": ferr.Message})
+		return
+	}
+
+	syncedCount := 0
+	skippedNoToken := 0
+	skippedTaken := 0
+	skippedLimit := 0
+
+	for _, item := range fbPages {
+		if selected != nil && !selected[item.ID] {
+			continue
+		}
+		if item.AccessToken == "" {
+			skippedNoToken++
+			continue
+		}
+		encToken, err := security.EncryptSecret(item.AccessToken, h.encKey())
+		if err != nil {
+			continue
+		}
+
+		var page models.FacebookPage
+		if h.DB.Where("page_id = ?", item.ID).First(&page).Error == nil {
+			if page.WorkspaceID != 0 && int64(page.WorkspaceID) != ws {
+				skippedTaken++ // Fanpage đang thuộc về tài khoản khác
+				continue
+			}
+			page.WorkspaceID = uint(ws)
+			page.Name = item.Name
+			page.Category = item.Category
+			page.AvatarURL = item.AvatarURL
+			page.EncryptedPageToken = encToken
+			page.IsConnected = true
+			_ = h.DB.Save(&page).Error
+		} else {
+			if h.pageLimitReached(ws, tn.MaxPages, 1) {
+				skippedLimit++
+				continue
+			}
+			_ = h.DB.Create(&models.FacebookPage{
+				WorkspaceID:        uint(ws),
+				PageID:             item.ID,
+				Name:               item.Name,
+				Category:           item.Category,
+				AvatarURL:          item.AvatarURL,
+				EncryptedPageToken: encToken,
+				IsConnected:        true,
+			}).Error
+		}
+		syncedCount++
 	}
 
 	msg := fmt.Sprintf("Đã đồng bộ %d Fanpage từ Facebook!", syncedCount)

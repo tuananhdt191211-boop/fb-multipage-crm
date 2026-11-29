@@ -11,6 +11,7 @@ export const UI_EN: Record<UiKey, string> = {
   store_not_found: 'No published store found.',
   shop_not_found: 'Store not found.',
   page_not_found: 'Page not found.',
+  size_guide: 'Size guide',
   home: 'Home',
   back_home: 'Back to home',
   continue_shopping: 'Continue shopping',
@@ -160,5 +161,29 @@ export const UI_EN: Record<UiKey, string> = {
   st_completed: 'Completed',
   st_cancelled: 'Cancelled',
   choose_market: 'Country / language',
-  rates_note: 'Exchange rates updated daily'
+  rates_note: 'Exchange rates updated daily',
+  // Cart page
+  view_cart: 'View cart',
+  unit_price: 'Unit price',
+  line_total: 'Amount',
+  free_ship_reached: 'Your order qualifies for free shipping.',
+  // Category page
+  categories: 'Categories',
+  all_products: 'All products',
+  sort_by: 'Sort by',
+  sort_manual: 'Featured',
+  sort_newest: 'Newest',
+  sort_price_asc: 'Price: low to high',
+  sort_price_desc: 'Price: high to low',
+  category_empty: 'No products in this category yet.',
+  category_not_found: 'Category not found.',
+  // Thank-you page
+  thanks_title: 'Thank you for your order!',
+  thanks_default_message: 'We have received your order and will start processing it right away.',
+  what_next: 'What happens next',
+  next_confirm: 'The store confirms your order with you',
+  next_ship: 'Your order is packed and shipped',
+  next_receive: 'You receive it at the address you provided',
+  keep_order_code: 'Keep your order code in case you need to look it up.',
+  order_details: 'Order details'
 }

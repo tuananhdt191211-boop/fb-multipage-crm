@@ -35,6 +35,8 @@ type productReq struct {
 	CostPrice    int64                 `json:"cost_price"`
 	SourceURL    string                `json:"source_url"`
 	Tags         string                `json:"tags"`
+	// Mẫu trang sản phẩm dùng cho sản phẩm này. Con trỏ: client cũ không gửi thì GIỮ NGUYÊN; 0 = mẫu mặc định
+	PageTemplateID *uint `json:"page_template_id"`
 
 	// Biến thể. Con trỏ: client cũ không gửi hai trường này thì GIỮ NGUYÊN biến thể hiện có (không xoá nhầm);
 	// gửi options = [] nghĩa là chủ shop chủ động bỏ hết biến thể.
@@ -410,6 +412,9 @@ func (h *StorefrontHandler) CreateProduct(c *gin.Context) {
 	}
 	p := models.Product{StorefrontID: sf.ID, UserID: sf.UserID, IsActive: active}
 	req.apply(&p)
+	if req.PageTemplateID != nil {
+		p.PageTemplateID = h.validTemplateID(sf, *req.PageTemplateID)
+	}
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&p).Error; err != nil {
 			return err
@@ -451,6 +456,9 @@ func (h *StorefrontHandler) UpdateProduct(c *gin.Context) {
 		return
 	}
 	req.apply(&p)
+	if req.PageTemplateID != nil {
+		p.PageTemplateID = h.validTemplateID(sf, *req.PageTemplateID)
+	}
 	if req.IsActive != nil {
 		p.IsActive = *req.IsActive
 	}
@@ -619,5 +627,5 @@ func (h *StorefrontHandler) GetPublicProduct(c *gin.Context) {
 		"in_stock":      p.Stock != 0,
 		"options":       opts,
 		"variants":      publicVariants(vars, len(opts)),
-	}})
+	}, "template": templateOut(h.productTemplateFor(sf, p.PageTemplateID))})
 }

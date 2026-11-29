@@ -3,7 +3,7 @@
 // SKU, thẻ, nguồn hàng), nhân bản, nhập từ AliExpress / 1688 / link bất kỳ.
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Copy, ExternalLink, Film, Loader2, PackageSearch, Pencil, Plus, Search, Trash2, X } from 'lucide-vue-next'
+import { ArrowLeft, Copy, ExternalLink, Film, Loader2, PackageSearch, Pencil, Plus, Search, Tags, Trash2, X } from 'lucide-vue-next'
 import { api } from '../lib/api'
 import { adminMoney, adminMoneyTitle } from '../lib/uiI18n'
 import { formatVnd } from '../lib/format'
@@ -15,6 +15,8 @@ import RichTextEditor from '../components/store/RichTextEditor.vue'
 import ProductMediaManager from '../components/store/ProductMediaManager.vue'
 import ProductImportDialog, { type ImportResult } from '../components/store/ProductImportDialog.vue'
 import ProductVariantsEditor from '../components/store/ProductVariantsEditor.vue'
+import CategoryManager from '../components/store/CategoryManager.vue'
+import type { AdminCategory } from '../lib/categories'
 import { fromRows, rebuildVariants, toPayload, validateVariants, type VariantDefaults } from '../lib/variants'
 import type { AdminProduct, AdminProductLite, AdminVariant, ProductOption, Site } from '../types/store'
 
@@ -33,6 +35,10 @@ const mediaCfg = ref<MediaConfig | null>(null)
 
 const search = ref('')
 const statusFilter = ref<'all' | 'active' | 'hidden'>('all')
+// Danh mục sản phẩm (quản lý ở CategoryManager); categoryFilter 0 = mọi danh mục
+const categories = ref<AdminCategory[]>([])
+const showCategories = ref(false)
+const categoryFilter = ref(0)
 
 const showForm = ref(false)
 const showImport = ref(false)
@@ -54,12 +60,14 @@ interface ProductForm {
   barcode: string
   source_url: string
   tags: string[]
+  category_ids: number[] // danh mục chứa sản phẩm (lưu bằng API riêng sau khi lưu sản phẩm)
+  page_template_id: number // mẫu trang sản phẩm (0 = mẫu mặc định của website)
   options: ProductOption[] // nhóm phân loại (Màu, Size...)
   variants: AdminVariant[] // thẳng hàng với options
 }
 const emptyForm = (): ProductForm => ({
   name: '', description: '', price: 0, compare_price: 0, cost_price: 0, media: [], stock: 0, unlimited: true, is_active: true,
-  sort_order: 0, sku: '', barcode: '', source_url: '', tags: [], options: [], variants: []
+  sort_order: 0, sku: '', barcode: '', source_url: '', tags: [], category_ids: [], page_template_id: 0, options: [], variants: []
 })
 const form = ref<ProductForm>(emptyForm())
 const tagInput = ref('')
@@ -85,13 +93,15 @@ async function load() {
   loading.value = true
   errorMsg.value = ''
   try {
-    const [siteRes, prodRes] = await Promise.all([
+    const [siteRes, prodRes, catRes] = await Promise.all([
       api.get<{ site: Site }>(`/storefront/sites/${siteId.value}`),
-      api.get<{ products: AdminProductLite[]; max_products: number }>(`/storefront/sites/${siteId.value}/products`, { params: { lite: 1 } })
+      api.get<{ products: AdminProductLite[]; max_products: number }>(`/storefront/sites/${siteId.value}/products`, { params: { lite: 1 } }),
+      api.get<{ categories: AdminCategory[] }>(`/storefront/sites/${siteId.value}/categories`).catch(() => null) // máy chủ cũ chưa có danh mục: bỏ qua
     ])
     site.value = siteRes.data.site
     products.value = prodRes.data.products || []
     maxProducts.value = prodRes.data.max_products || 200
+    categories.value = catRes?.data.categories || []
   } catch (err) {
     errorMsg.value = apiError(err, 'Không tải được dữ liệu.')
   } finally {
@@ -105,6 +115,7 @@ const filtered = computed(() => {
   return products.value.filter((p) => {
     if (statusFilter.value === 'active' && !p.is_active) return false
     if (statusFilter.value === 'hidden' && p.is_active) return false
+    if (categoryFilter.value && !categories.value.find((c) => c.id === categoryFilter.value)?.product_ids.includes(p.id)) return false
     return !q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q) || p.tags.toLowerCase().includes(q)
   })
 })
@@ -127,8 +138,15 @@ function formFrom(p: AdminProduct): ProductForm {
     sku: p.sku || '',
     barcode: p.barcode || '',
     source_url: p.source_url || '',
-    tags: (p.tags || '').split(',').map((t) => t.trim()).filter(Boolean)
+    tags: (p.tags || '').split(',').map((t) => t.trim()).filter(Boolean),
+    category_ids: categories.value.filter((c) => c.product_ids.includes(p.id)).map((c) => c.id),
+    page_template_id: p.page_template_id || 0
   }
+}
+
+function toggleFormCategory(id: number) {
+  const ids = form.value.category_ids
+  form.value.category_ids = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]
 }
 
 function openForm(f: ProductForm, id: number | null, note = '') {
@@ -220,6 +238,21 @@ function onTagKey(e: KeyboardEvent) {
   }
 }
 
+// Đặt danh mục của sản phẩm (chỉ gọi máy chủ khi có thay đổi). Trả về false nếu lưu lỗi.
+async function syncCategories(pid: number, ids: number[]): Promise<boolean> {
+  const cur = categories.value.filter((c) => c.product_ids.includes(pid)).map((c) => c.id).sort()
+  const want = [...ids].sort()
+  if (cur.length === want.length && cur.every((v, i) => v === want[i])) return true
+  try {
+    const { data } = await api.put<{ categories: AdminCategory[] }>(`/storefront/sites/${siteId.value}/products/${pid}/categories`, { category_ids: ids })
+    categories.value = data.categories
+    return true
+  } catch (err) {
+    errorMsg.value = apiError(err, 'Đã lưu sản phẩm nhưng chưa lưu được danh mục. Bấm Lưu lại để thử lần nữa.')
+    return false
+  }
+}
+
 async function save() {
   if (!form.value.name.trim()) {
     errorMsg.value = 'Hãy nhập tên sản phẩm.'
@@ -248,16 +281,24 @@ async function save() {
     sku: f.sku,
     barcode: f.barcode,
     source_url: f.source_url,
-    tags: f.tags.join(', ')
+    tags: f.tags.join(', '),
+    page_template_id: f.page_template_id
   }
   try {
-    if (editingId.value) {
-      const { data } = await api.put<{ product: AdminProduct }>(`/storefront/sites/${siteId.value}/products/${editingId.value}`, payload)
-      const idx = products.value.findIndex((x) => x.id === editingId.value)
+    let savedId = editingId.value
+    if (savedId) {
+      const { data } = await api.put<{ product: AdminProduct }>(`/storefront/sites/${siteId.value}/products/${savedId}`, payload)
+      const idx = products.value.findIndex((x) => x.id === savedId)
       if (idx >= 0) products.value[idx] = toLite(data.product)
     } else {
       const { data } = await api.post<{ product: AdminProduct }>(`/storefront/sites/${siteId.value}/products`, payload)
       products.value.push(toLite(data.product))
+      savedId = data.product.id
+    }
+    // Danh mục lưu bằng API riêng; lỗi thì giữ form mở (và coi là đang sửa sản phẩm vừa tạo để bấm Lưu lại không tạo trùng)
+    if (!(await syncCategories(savedId, f.category_ids))) {
+      editingId.value = savedId
+      return
     }
     snapshot = JSON.stringify(form.value)
     showForm.value = false
@@ -307,11 +348,25 @@ const discount = computed(() => (form.value.compare_price > form.value.price && 
 const profit = computed(() => (Number(form.value.price) || 0) - (Number(form.value.cost_price) || 0))
 const margin = computed(() => (form.value.price > 0 && form.value.cost_price > 0 ? Math.round((profit.value / form.value.price) * 100) : null))
 
+// Các mẫu trang sản phẩm của website (để chọn mẫu riêng cho từng sản phẩm)
+const productTemplates = ref<{ id: number; title: string }[]>([])
+async function loadTemplates() {
+  try {
+    const { data } = await api.get<{ pages: { id: number; title: string; kind: string }[] }>(`/storefront/sites/${siteId.value}/pages`)
+    productTemplates.value = (data.pages || []).filter((p) => p.kind === 'product').map((p) => ({ id: p.id, title: p.title }))
+  } catch {
+    productTemplates.value = []
+  }
+}
+
 function viewOnSite(p: AdminProductLite) {
   if (site.value) window.open(window.location.origin + storePath(site.value.slug, `/p/${p.id}`), '_blank', 'noopener')
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  void loadTemplates()
+})
 </script>
 
 <template>
@@ -328,6 +383,13 @@ onMounted(load)
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+          <button
+            class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50"
+            data-testid="open-categories"
+            @click="showCategories = true"
+          >
+            <Tags class="h-4 w-4" /> Danh mục<span v-if="categories.length" class="text-slate-400">({{ categories.length }})</span>
+          </button>
           <button
             class="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-white px-4 py-2 text-sm font-bold text-emerald-700 hover:bg-emerald-50"
             @click="showImport = true"
@@ -347,6 +409,10 @@ onMounted(load)
           <Search class="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <input v-model="search" class="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm" placeholder="Tìm theo tên, SKU, thẻ..." />
         </div>
+        <select v-if="categories.length" v-model="categoryFilter" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600" data-testid="category-filter">
+          <option :value="0">Mọi danh mục</option>
+          <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
+        </select>
         <div class="inline-flex rounded-xl bg-white p-1 text-xs font-bold ring-1 ring-slate-200">
           <button v-for="o in [['all', 'Tất cả'], ['active', 'Đang bán'], ['hidden', 'Đã ẩn']]" :key="o[0]" class="rounded-lg px-3 py-1.5" :class="statusFilter === o[0] ? 'bg-emerald-600 text-white' : 'text-slate-500'" @click="statusFilter = o[0] as any">{{ o[1] }}</button>
         </div>
@@ -413,6 +479,8 @@ onMounted(load)
     </div>
 
     <div v-if="opening" class="fixed inset-0 z-40 flex items-center justify-center bg-black/20"><Loader2 class="h-7 w-7 animate-spin text-emerald-600" /></div>
+
+    <CategoryManager v-if="showCategories && site" v-model="categories" :site-id="site.id" :site-slug="site.slug" :products="products" @close="showCategories = false" />
 
     <!-- Trình sửa sản phẩm -->
     <div v-if="showForm" class="fixed inset-0 z-50 overflow-auto bg-black/40 p-4" @click.self="closeForm">
@@ -519,6 +587,35 @@ onMounted(load)
                 @keydown="onTagKey"
               />
               <p class="text-[11px] leading-relaxed text-slate-400">Ở trình chỉnh sửa website, section “Sản phẩm” có thể chọn chỉ hiện các sản phẩm theo thẻ (vd. “bán chạy”, “khuyến mãi”). Thẻ nằm trong dữ liệu công khai của website.</p>
+            </section>
+
+            <section class="space-y-2 rounded-2xl border border-slate-200 bg-white p-5" data-testid="product-template">
+              <h3 class="text-sm font-extrabold">Mẫu trang sản phẩm</h3>
+              <select v-model.number="form.page_template_id" data-testid="product-template-select" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+                <option :value="0">Mẫu mặc định của website</option>
+                <option v-for="tp in productTemplates" :key="tp.id" :value="tp.id">{{ tp.title }}</option>
+              </select>
+              <p class="text-[11px] leading-relaxed text-slate-400">Chọn bố cục trang cho riêng sản phẩm này (vd. trang bán hàng dài). Thiết kế mẫu ở trình chỉnh sửa website → chọn trang → "Thêm trang" → Mẫu trang sản phẩm.</p>
+            </section>
+
+            <section class="space-y-2 rounded-2xl border border-slate-200 bg-white p-5" data-testid="product-categories">
+              <div class="flex items-center justify-between">
+                <h3 class="text-sm font-extrabold">Danh mục</h3>
+                <button type="button" class="text-xs font-bold text-emerald-700 hover:underline" @click="showCategories = true">Quản lý danh mục</button>
+              </div>
+              <p v-if="!categories.length" class="text-xs text-slate-500">Chưa có danh mục. Bấm “Quản lý danh mục” để tạo (vd. Giường ngủ, Tủ quần áo).</p>
+              <div v-else class="flex flex-wrap gap-1.5">
+                <label
+                  v-for="c in categories"
+                  :key="c.id"
+                  class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition"
+                  :class="form.category_ids.includes(c.id) ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-slate-200 text-slate-600 hover:bg-slate-50'"
+                >
+                  <input type="checkbox" class="hidden" :checked="form.category_ids.includes(c.id)" @change="toggleFormCategory(c.id)" />
+                  {{ c.name }}<span v-if="!c.is_active" class="text-slate-400">(ẩn)</span>
+                </label>
+              </div>
+              <p class="text-[11px] leading-relaxed text-slate-400">Một sản phẩm có thể thuộc nhiều danh mục. Danh mục có trang riêng trên website (/c/…).</p>
             </section>
 
             <section class="space-y-2 rounded-2xl border border-slate-200 bg-white p-5">

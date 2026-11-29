@@ -26,7 +26,74 @@ type SystemAIConfig struct {
 	BaseURL   string    `gorm:"type:text" json:"base_url"`
 	APIKeys   string    `gorm:"type:text" json:"api_keys"`
 	Model     string    `gorm:"type:varchar(150)" json:"model"`
+	// Provider là nhà cung cấp đang được dùng (gemini/groq/openai/custom); BaseURL/APIKeys/Model ở trên
+	// luôn là bản sao cấu hình của nhà cung cấp này nên mọi chỗ gọi AI vẫn đọc như cũ.
+	Provider string `gorm:"type:varchar(40)" json:"provider"`
+	// Profiles là JSON {nhà cung cấp -> aiProfile}: mỗi nhà cung cấp giữ key/model/URL riêng,
+	// để bấm đổi giữa Gemini / Groq / OpenAI không làm lẫn key của nhau.
+	Profiles  string    `gorm:"type:text" json:"-"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// aiProfile là cấu hình riêng của một nhà cung cấp AI.
+type aiProfile struct {
+	BaseURL string `json:"base_url"`
+	APIKeys string `json:"api_keys"`
+	Model   string `json:"model"`
+}
+
+type aiProviderDefault struct{ baseURL, model string }
+
+// aiProviderDefaults: URL và model mặc định của từng nhà cung cấp có sẵn nút chọn nhanh.
+var aiProviderDefaults = map[string]aiProviderDefault{
+	"gemini": {"https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite"},
+	"groq":   {"https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"},
+	"openai": {"https://api.openai.com/v1", "gpt-4o-mini"},
+}
+
+// aiProviderOf đoán nhà cung cấp từ Base URL; URL lạ (OpenRouter, Ollama...) thuộc "custom".
+func aiProviderOf(baseURL string) string {
+	u := strings.ToLower(baseURL)
+	switch {
+	case strings.Contains(u, "generativelanguage.googleapis.com"):
+		return "gemini"
+	case strings.Contains(u, "api.groq.com"):
+		return "groq"
+	case strings.Contains(u, "api.openai.com"):
+		return "openai"
+	}
+	return "custom"
+}
+
+// splitAIKeys tách danh sách key (chấp nhận dấu phẩy, xuống dòng) và bỏ phần trống.
+func splitAIKeys(raw string) []string {
+	raw = strings.NewReplacer("\r", ",", "\n", ",").Replace(raw)
+	var keys []string
+	for _, k := range strings.Split(raw, ",") {
+		if t := strings.TrimSpace(k); t != "" {
+			keys = append(keys, t)
+		}
+	}
+	return keys
+}
+
+// profileMap đọc cấu hình theo từng nhà cung cấp. Bản cũ chỉ có một cấu hình chung (chưa có Profiles)
+// thì được xếp vào đúng ô nhà cung cấp của nó, để người dùng cũ không mất key.
+func (c *SystemAIConfig) profileMap() map[string]aiProfile {
+	m := map[string]aiProfile{}
+	if strings.TrimSpace(c.Profiles) != "" {
+		_ = json.Unmarshal([]byte(c.Profiles), &m)
+	}
+	if strings.TrimSpace(c.APIKeys) != "" {
+		p := c.Provider
+		if p == "" {
+			p = aiProviderOf(c.BaseURL)
+		}
+		if _, ok := m[p]; !ok {
+			m[p] = aiProfile{BaseURL: c.BaseURL, APIKeys: c.APIKeys, Model: c.Model}
+		}
+	}
+	return m
 }
 
 type AIHandler struct {
@@ -47,19 +114,19 @@ func NewAIHandler(db *gorm.DB, cfg *config.Config) *AIHandler {
 	}
 }
 
-var aiURLPattern = regexp.MustCompile(`https?://[^\s\[\]()<>"']+`)
+// markdownLinkRe khớp liên kết markdown dạng [chữ](url) — hay bị dán nhầm vào ô Base URL
+// khi copy từ chat/tài liệu, khiến URL gọi AI thành "[https://...](https://...)/chat/completions".
+var markdownLinkRe = regexp.MustCompile(`\[[^\]]*\]\(\s*([^)\s]+)\s*\)`)
 
-// cleanAIBaseURL lấy đúng địa chỉ API từ chuỗi người dùng dán vào.
-// Hay gặp: dán từ khung chat bị dính dạng Markdown "[https://x](https://x)", dấu ngoặc,
-// khoảng trắng hoặc dư "/chat/completions" ở cuối.
-func cleanAIBaseURL(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if m := aiURLPattern.FindString(raw); m != "" {
-		raw = m
+// normalizeAIBaseURL làm sạch Base URL của nhà cung cấp AI: bóc liên kết markdown,
+// bỏ dấu ngoặc/nháy bao quanh, khoảng trắng và dấu "/" ở cuối.
+func normalizeAIBaseURL(raw string) string {
+	s := strings.TrimSpace(raw)
+	if m := markdownLinkRe.FindStringSubmatch(s); m != nil {
+		s = m[1]
 	}
-	raw = strings.TrimRight(raw, "/.,;")
-	raw = strings.TrimSuffix(raw, "/chat/completions")
-	return strings.TrimRight(raw, "/")
+	s = strings.Trim(s, " \t\r\n<>\"'`")
+	return strings.TrimRight(s, "/")
 }
 
 func (h *AIHandler) resolveAIConfig() (baseURL string, apiKeys []string, model string) {
@@ -67,7 +134,7 @@ func (h *AIHandler) resolveAIConfig() (baseURL string, apiKeys []string, model s
 	var dbCfg SystemAIConfig
 	if h.DB != nil {
 		if err := h.DB.First(&dbCfg, 1).Error; err == nil && strings.TrimSpace(dbCfg.APIKeys) != "" {
-			baseURL = cleanAIBaseURL(dbCfg.BaseURL)
+			baseURL = normalizeAIBaseURL(dbCfg.BaseURL)
 			model = strings.TrimSpace(dbCfg.Model)
 			for _, k := range strings.Split(dbCfg.APIKeys, ",") {
 				if trimmed := strings.TrimSpace(k); trimmed != "" {
@@ -80,7 +147,7 @@ func (h *AIHandler) resolveAIConfig() (baseURL string, apiKeys []string, model s
 	// 2. Nếu Database chưa cấu hình thì đọc từ file .env
 	if len(apiKeys) == 0 {
 		if baseURL == "" {
-			baseURL = cleanAIBaseURL(os.Getenv("AI_BASE_URL"))
+			baseURL = normalizeAIBaseURL(os.Getenv("AI_BASE_URL"))
 		}
 		if model == "" {
 			model = strings.TrimSpace(os.Getenv("AI_MODEL"))
@@ -125,20 +192,43 @@ func (h *AIHandler) GetGlobalAIConfig(c *gin.Context) {
 	if rawKeys == "ollama-local" {
 		rawKeys = ""
 	}
+
+	// Cấu hình riêng của từng nhà cung cấp + nhà cung cấp đang dùng
+	var dbCfg SystemAIConfig
+	profiles := map[string]aiProfile{}
+	active := ""
+	if h.DB != nil && h.DB.First(&dbCfg, 1).Error == nil {
+		profiles = dbCfg.profileMap()
+		active = dbCfg.Provider
+	}
+	if active == "" {
+		active = aiProviderOf(baseURL)
+	}
+	if _, ok := profiles[active]; !ok && len(apiKeys) > 0 { // cấu hình lấy từ .env
+		profiles[active] = aiProfile{BaseURL: baseURL, APIKeys: rawKeys, Model: model}
+	}
+	for id, p := range profiles {
+		p.APIKeys = strings.Join(splitAIKeys(p.APIKeys), ", ")
+		profiles[id] = p
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"base_url":  baseURL,
 		"api_keys":  rawKeys,
 		"model":     model,
 		"key_count": len(apiKeys),
+		"provider":  active,
+		"profiles":  profiles,
 	})
 }
 
 // SaveGlobalAIConfig lưu API Key mới từ giao diện vào Database (áp dụng ngay lập tức)
 func (h *AIHandler) SaveGlobalAIConfig(c *gin.Context) {
 	var req struct {
-		BaseURL string `json:"base_url"`
-		APIKeys string `json:"api_keys"`
-		Model   string `json:"model"`
+		Provider string `json:"provider"`
+		BaseURL  string `json:"base_url"`
+		APIKeys  string `json:"api_keys"`
+		Model    string `json:"model"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Dữ liệu cấu hình không hợp lệ"})
@@ -146,34 +236,51 @@ func (h *AIHandler) SaveGlobalAIConfig(c *gin.Context) {
 	}
 
 	// Chuẩn hóa danh sách key (chấp nhận cả xuống dòng hoặc dấu phẩy)
-	normalized := strings.ReplaceAll(req.APIKeys, "\n", ",")
-	normalized = strings.ReplaceAll(normalized, "\r", ",")
-	var cleanKeys []string
-	for _, k := range strings.Split(normalized, ",") {
-		if t := strings.TrimSpace(k); t != "" {
-			cleanKeys = append(cleanKeys, t)
-		}
-	}
-
+	cleanKeys := splitAIKeys(req.APIKeys)
 	if len(cleanKeys) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Vui lòng nhập ít nhất 1 mã API Key hợp lệ"})
 		return
 	}
 
-	baseURL := cleanAIBaseURL(req.BaseURL)
-	if baseURL == "" {
-		baseURL = "https://generativelanguage.googleapis.com/v1beta/openai"
+	// Nhà cung cấp: giao diện gửi lên; bản cũ không gửi thì đoán theo Base URL
+	baseURL := normalizeAIBaseURL(req.BaseURL)
+	provider := strings.ToLower(strings.TrimSpace(req.Provider))
+	if provider == "" {
+		provider = aiProviderOf(baseURL)
+	}
+	def, known := aiProviderDefaults[provider]
+	if !known {
+		provider = "custom"
+	}
+	if baseURL == "" && known {
+		baseURL = def.baseURL
+	}
+	if !strings.HasPrefix(baseURL, "http://") && !strings.HasPrefix(baseURL, "https://") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Base URL phải bắt đầu bằng http:// hoặc https:// (ví dụ: https://api.openai.com/v1)"})
+		return
 	}
 	model := strings.TrimSpace(req.Model)
 	if model == "" {
-		model = "gemini-3.5-flash-lite"
+		model = def.model
+	}
+	if model == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Vui lòng nhập tên Model AI"})
+		return
 	}
 
-	cfg := SystemAIConfig{
-		ID:      1,
-		BaseURL: baseURL,
-		APIKeys: strings.Join(cleanKeys, ","),
-		Model:   model,
+	// Ghi cấu hình vào ô của nhà cung cấp này (giữ nguyên key của các nhà khác) và đặt làm nhà đang dùng
+	var cfg SystemAIConfig
+	_ = h.DB.First(&cfg, 1)
+	profiles := cfg.profileMap()
+	profiles[provider] = aiProfile{BaseURL: baseURL, APIKeys: strings.Join(cleanKeys, ","), Model: model}
+	profilesJSON, _ := json.Marshal(profiles)
+	cfg = SystemAIConfig{
+		ID:       1,
+		BaseURL:  baseURL,
+		APIKeys:  strings.Join(cleanKeys, ","),
+		Model:    model,
+		Provider: provider,
+		Profiles: string(profilesJSON),
 	}
 	if err := h.DB.Save(&cfg).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể lưu cấu hình vào Database"})

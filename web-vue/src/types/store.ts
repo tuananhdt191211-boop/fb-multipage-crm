@@ -18,6 +18,9 @@ export type BlockType =
   | 'newsletter'
   | 'footer'
   | 'html'
+  | 'product_main' // chỉ trong mẫu trang sản phẩm
+  | 'product_description'
+  | 'product_related'
 
 export interface BlockStyle {
   bg?: string
@@ -86,6 +89,11 @@ export interface Site {
   published_blocks_json: string
   draft_shared_json?: string // dải thông báo / đầu trang / chân trang dùng chung cho mọi trang
   published_shared_json?: string
+  draft_menus_json?: string // menu điều hướng quản lý riêng
+  published_menus_json?: string
+  draft_seo_json?: string // SEO mặc định của cả website
+  draft_shop_json?: string // cài đặt trang giỏ hàng / cảm ơn / danh mục
+  published_seo_json?: string
   draft_theme_json?: string
   published_theme_json?: string
   draft_i18n_json?: string
@@ -159,6 +167,7 @@ export interface AdminProduct {
   cost_price?: number // giá nhập — chỉ chủ shop thấy
   source_url?: string
   tags?: string
+  page_template_id?: number // mẫu trang sản phẩm dùng cho sản phẩm này (0 = mẫu mặc định)
   summary?: string // tóm tắt chữ thuần của mô tả (máy chủ tính)
   options?: ProductOption[]
   variants?: AdminVariantRow[]
@@ -203,6 +212,17 @@ export interface PublicProduct {
   options?: ProductOption[] // chỉ có ở trang chi tiết
   variants?: PublicVariant[] // chỉ có ở trang chi tiết
   tags?: string[] // thẻ của sản phẩm: section Sản phẩm có thể chỉ hiện sản phẩm theo thẻ
+  category_ids?: number[] // danh mục đang hiện mà sản phẩm thuộc về
+}
+
+// Danh mục sản phẩm đang hiện (trang /c/<slug>); count = số sản phẩm đang bán
+export interface PublicCategory {
+  id: number
+  slug: string
+  name: string
+  description: string
+  image_url: string
+  count: number
 }
 
 export interface PublicSiteData {
@@ -216,6 +236,11 @@ export interface PublicSiteData {
   theme: SiteTheme
   i18n: import('../lib/i18n').SiteI18n
   pages: import('../lib/pages').PublicPageRef[] // các trang khác trang chủ đang hiện
+  shared: StoreBlock[] // dải thông báo + đầu trang + chân trang dùng chung (luôn đủ, kể cả khi trang chủ là landing page)
+  menus: import('../lib/menus').SiteMenu[]
+  seo: import('../lib/seo').SiteSeo
+  categories: PublicCategory[]
+  shop: import('../lib/shopPages').ShopPages // cài đặt trang giỏ hàng / cảm ơn / danh mục
 }
 
 export interface OrderItem {

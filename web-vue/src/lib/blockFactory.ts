@@ -4,7 +4,8 @@ export interface BlockMeta {
   type: BlockType
   label: string
   desc: string
-  group: 'Đầu & chân trang' | 'Nội dung' | 'Bán hàng' | 'Khác'
+  group: 'Đầu & chân trang' | 'Nội dung' | 'Bán hàng' | 'Khác' | 'Trang sản phẩm'
+  scope?: 'product' // chỉ thêm được vào mẫu trang sản phẩm
 }
 
 export const blockLabels: Record<string, string> = {
@@ -26,7 +27,10 @@ export const blockLabels: Record<string, string> = {
   contact: 'Liên hệ',
   newsletter: 'Đăng ký email',
   footer: 'Chân trang',
-  html: 'HTML tự viết'
+  html: 'HTML tự viết',
+  product_main: 'Thông tin sản phẩm',
+  product_description: 'Mô tả sản phẩm',
+  product_related: 'Sản phẩm liên quan'
 }
 
 // Danh sách hiện trong thư viện "Thêm section"
@@ -49,8 +53,14 @@ export const blockCatalog: BlockMeta[] = [
   { type: 'faq', label: 'Câu hỏi thường gặp', desc: 'Hỏi đáp, bấm để mở ra', group: 'Khác' },
   { type: 'contact', label: 'Liên hệ', desc: 'Số điện thoại, email, địa chỉ, Zalo', group: 'Khác' },
   { type: 'newsletter', label: 'Đăng ký email', desc: 'Ô nhập email nhận ưu đãi', group: 'Khác' },
-  { type: 'html', label: 'HTML tự viết', desc: 'Nhúng mã HTML/JS (khung cách ly an toàn)', group: 'Khác' }
+  { type: 'html', label: 'HTML tự viết', desc: 'Nhúng mã HTML/JS (khung cách ly an toàn)', group: 'Khác' },
+  { type: 'product_main', label: 'Thông tin sản phẩm', desc: 'Ảnh, tên, giá, chọn Màu / Size, nút mua', group: 'Trang sản phẩm', scope: 'product' },
+  { type: 'product_description', label: 'Mô tả sản phẩm', desc: 'Mô tả đầy đủ của sản phẩm', group: 'Trang sản phẩm', scope: 'product' },
+  { type: 'product_related', label: 'Sản phẩm liên quan', desc: 'Gợi ý các sản phẩm khác của cửa hàng', group: 'Trang sản phẩm', scope: 'product' }
 ]
+
+// Section chỉ dùng trong mẫu trang sản phẩm (cần ngữ cảnh sản phẩm)
+export const productOnlyTypes: BlockType[] = ['product_main', 'product_description', 'product_related']
 
 export const iconChoices: { key: string; label: string }[] = [
   { key: 'truck', label: 'Xe giao hàng' },
@@ -167,7 +177,27 @@ const defaults: Record<BlockType, () => Record<string, any>> = {
     socials: { facebook_link: '', instagram_link: '', tiktok_link: '', youtube_link: '', zalo_link: '' },
     copyright: '© Bản quyền thuộc về cửa hàng.'
   }),
-  html: () => ({ html: '<p style="font-family:sans-serif">Nhập mã HTML tại đây</p>', height: 300 })
+  html: () => ({ html: '<p style="font-family:sans-serif">Nhập mã HTML tại đây</p>', height: 300 }),
+  product_main: () => ({
+    layout: 'gallery_left',
+    gallery_style: 'thumbs_bottom',
+    gallery_ratio: 'square',
+    gallery_zoom: true,
+    show_breadcrumb: true,
+    show_badge: true,
+    show_summary: false,
+    show_description: false,
+    show_sku: true,
+    show_stock: true,
+    show_quantity: true,
+    show_buy_now: true,
+    option_style: 'buttons',
+    color_swatches: true,
+    trust_mode: 'default',
+    sticky_mobile: false
+  }),
+  product_description: () => ({ heading: '', layout: 'plain', show_heading: true }),
+  product_related: () => ({ heading: '', count: 4 })
 }
 
 export function newBlock(type: BlockType): StoreBlock {

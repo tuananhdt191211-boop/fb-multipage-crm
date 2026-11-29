@@ -39,6 +39,8 @@ var (
 		"faq": true, "contact": true, "html": true,
 		"announcement": true, "banner": true, "image_text": true,
 		"collections": true, "icon_strip": true, "newsletter": true, "footer": true,
+		// chỉ dùng trong mẫu trang sản phẩm (cần ngữ cảnh sản phẩm để hiển thị)
+		"product_main": true, "product_description": true, "product_related": true,
 	}
 )
 
@@ -123,6 +125,10 @@ func safeLink(raw string) string {
 			return "page:" + slug
 		}
 		return ""
+	}
+	// category:<id> — liên kết tới danh mục sản phẩm của cùng website (xem site_categories.go)
+	if len(v) > 9 && strings.EqualFold(v[:9], "category:") {
+		return safeCategoryLink(v)
 	}
 	u, err := url.Parse(v)
 	if err != nil {
@@ -471,6 +477,9 @@ func (h *StorefrontHandler) SaveSiteDraft(c *gin.Context) {
 	if req.I18nJSON != nil {
 		sf.DraftI18nJSON = sanitizeI18nJSON(*req.I18nJSON)
 	}
+	if req.ShopJSON != nil {
+		sf.DraftShopJSON = sanitizeShopJSON(*req.ShopJSON)
+	}
 	if err := h.DB.Save(sf).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Lưu bản nháp thất bại."})
 		return
@@ -493,6 +502,7 @@ func (h *StorefrontHandler) PublishSite(c *gin.Context) {
 	}
 	sf.PublishedThemeJSON = sanitizeThemeJSON(sf.DraftThemeJSON)
 	sf.PublishedI18nJSON = sanitizeI18nJSON(sf.DraftI18nJSON)
+	sf.PublishedShopJSON = sanitizeShopJSON(sf.DraftShopJSON)
 	sf.IsPublished = true
 	if err := h.DB.Save(sf).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Xuất bản thất bại."})
@@ -527,6 +537,7 @@ func (h *StorefrontHandler) DeleteSite(c *gin.Context) {
 	h.releaseDomainOnDelete(sf)
 	h.DB.Where("storefront_id = ?", sf.ID).Delete(&StoreEvent{})
 	h.DB.Where("storefront_id = ?", sf.ID).Delete(&StoreSession{})
+	h.deleteSiteCategories(sf.ID)
 	h.DB.Where("storefront_id = ?", sf.ID).Delete(&models.ProductVariant{})
 	h.DB.Where("storefront_id = ?", sf.ID).Delete(&models.Product{})
 	h.DB.Where("storefront_id = ?", sf.ID).Delete(&models.StorefrontPage{})

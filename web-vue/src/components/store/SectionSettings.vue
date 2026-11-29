@@ -4,9 +4,35 @@ import { computed, ref } from 'vue'
 import { GripVertical, Plus, Trash2 } from 'lucide-vue-next'
 import ImageField from './ImageField.vue'
 import { iconChoices } from '../../lib/blockFactory'
+import { menuById, newMenuId, type SiteMenu } from '../../lib/menus'
 import type { PublicProduct, StoreBlock } from '../../types/store'
 
-const props = defineProps<{ block: StoreBlock; siteId: number | string; siteLogo?: string; siteColor?: string; products?: PublicProduct[] }>()
+const props = defineProps<{ block: StoreBlock; siteId: number | string; siteLogo?: string; siteColor?: string; products?: PublicProduct[]; menus?: SiteMenu[] }>()
+
+// ----- Menu quản lý riêng: đầu trang / cột chân trang chọn menu thay vì tự nhập danh sách -----
+const menuOf = (id: unknown) => menuById(props.menus, id)
+function uniqueMenuName(base: string) {
+  let name = base
+  for (let i = 2; (props.menus || []).some((m) => m.name === name); i++) name = base + ' ' + i
+  return name
+}
+// Tạo menu từ danh sách tự nhập hiện có rồi chuyển section sang dùng menu đó
+function navToMenu() {
+  if (!props.menus) return
+  const items = (Array.isArray(d().nav_items) ? d().nav_items : [])
+    .map((n: any) => ({ label: String(n?.label ?? n ?? '').trim(), link: String(n?.link || '') }))
+    .filter((n: { label: string }) => n.label)
+  const id = newMenuId()
+  props.menus.push({ id, name: uniqueMenuName('Menu chính'), items })
+  d().menu_id = id
+}
+function colToMenu(col: any) {
+  if (!props.menus) return
+  const items = (col.links || []).map((l: any) => ({ label: String(l?.label || '').trim(), link: String(l?.link || '') })).filter((l: { label: string }) => l.label)
+  const id = newMenuId()
+  props.menus.push({ id, name: uniqueMenuName(String(col.title || 'Menu chân trang')), items })
+  col.menu_id = id
+}
 
 // ----- Sản phẩm: chọn thẻ để chỉ hiện các sản phẩm có thẻ đó trong section -----
 const tagKey = (s: string) => s.trim().toLowerCase()
@@ -56,6 +82,21 @@ function setBrandMode(m: BrandMode) {
   d().show_brand = m !== 'logo'
 }
 
+// ----- Mẫu trang sản phẩm: các công tắc của section "Thông tin sản phẩm" (mặc định bật trừ khi ghi khác) -----
+const flag = (k: string, def = true) => (d()[k] === undefined ? def : d()[k] !== false)
+const setFlag = (k: string, e: Event) => (d()[k] = (e.target as HTMLInputElement).checked)
+const productMainFlags: { k: string; t: string; def: boolean }[] = [
+  { k: 'show_breadcrumb', t: 'Đường dẫn "Trang chủ › Sản phẩm" phía trên', def: true },
+  { k: 'gallery_zoom', t: 'Bấm ảnh để phóng to', def: true },
+  { k: 'show_badge', t: 'Nhãn giảm giá (-%) trên ảnh', def: true },
+  { k: 'show_summary', t: 'Dòng tóm tắt dưới giá', def: false },
+  { k: 'show_stock', t: 'Báo còn hàng / hết hàng', def: true },
+  { k: 'show_quantity', t: 'Ô chọn số lượng', def: true },
+  { k: 'show_buy_now', t: 'Nút "Mua ngay"', def: true },
+  { k: 'show_sku', t: 'Mã SKU', def: true },
+  { k: 'show_description', t: 'Hiện mô tả ngay trong cột thông tin (không cần section Mô tả riêng)', def: false },
+  { k: 'sticky_mobile', t: 'Thanh mua cố định ở đáy màn hình điện thoại', def: false }
+]
 function list(key: string): any[] {
   if (!Array.isArray(d()[key])) d()[key] = []
   return d()[key]
@@ -280,7 +321,17 @@ function setStyle(key: 'bg' | 'pad' | 'css', val: string) {
         </select>
       </label>
 
-      <div class="space-y-2">
+      <div class="space-y-1.5">
+        <span :class="lbl">Menu điều hướng</span>
+        <select :value="block.data.menu_id || ''" data-testid="header-menu-select" class="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm" @change="block.data.menu_id = ($event.target as HTMLSelectElement).value">
+          <option value="">Tự nhập (danh sách bên dưới)</option>
+          <option v-for="m in menus || []" :key="m.id" :value="m.id">{{ m.name }}</option>
+        </select>
+        <p v-if="menuOf(block.data.menu_id)" class="rounded-lg bg-indigo-50 px-2.5 py-1.5 text-[11px] text-indigo-800" data-testid="header-menu-note">Đang dùng menu "{{ menuOf(block.data.menu_id)?.name }}" — sửa mục menu ở tab <b>Menu</b>.</p>
+        <button v-else-if="list('nav_items').length" type="button" data-testid="header-nav-to-menu" class="text-[11px] font-bold text-indigo-700 hover:underline" @click="navToMenu">Tạo menu từ danh sách này (dùng lại được ở chân trang)</button>
+      </div>
+
+      <div v-if="!menuOf(block.data.menu_id)" class="space-y-2">
         <span :class="lbl">Menu (kéo để đổi thứ tự)</span>
         <div
           v-for="(n, ni) in list('nav_items')"
@@ -962,6 +1013,108 @@ function setStyle(key: 'bg' | 'pad' | 'css', val: string) {
       <p class="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">Email khách đăng ký xem ở trang <b>Đơn hàng → Email đăng ký</b>.</p>
     </template>
 
+    <!-- ===== Mẫu trang sản phẩm: Thông tin sản phẩm ===== -->
+    <template v-else-if="block.type === 'product_main'">
+      <p class="rounded-lg bg-indigo-50 px-3 py-2 text-[11px] leading-relaxed text-indigo-800">Ảnh, tên, giá, chọn Màu / Size, số lượng và nút mua của sản phẩm. Section này luôn có trong mẫu trang sản phẩm.</p>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="space-y-1">
+          <span :class="lbl">Vị trí ảnh</span>
+          <select :value="block.data.layout || 'gallery_left'" data-testid="pm-layout" :class="inp" @change="block.data.layout = ($event.target as HTMLSelectElement).value">
+            <option value="gallery_left">Ảnh bên trái</option>
+            <option value="gallery_right">Ảnh bên phải</option>
+          </select>
+        </label>
+        <label class="space-y-1">
+          <span :class="lbl">Tỉ lệ khung ảnh</span>
+          <select :value="block.data.gallery_ratio || 'square'" data-testid="pm-ratio" :class="inp" @change="block.data.gallery_ratio = ($event.target as HTMLSelectElement).value">
+            <option value="square">Vuông</option>
+            <option value="portrait">Dọc (4:5)</option>
+            <option value="landscape">Ngang (4:3)</option>
+          </select>
+        </label>
+      </div>
+      <label class="space-y-1">
+        <span :class="lbl">Kiểu bộ sưu tập ảnh</span>
+        <select :value="block.data.gallery_style || 'thumbs_bottom'" data-testid="pm-gallery" :class="inp" @change="block.data.gallery_style = ($event.target as HTMLSelectElement).value">
+          <option value="thumbs_bottom">Ảnh lớn + dải ảnh nhỏ bên dưới</option>
+          <option value="thumbs_left">Ảnh lớn + dải ảnh nhỏ bên trái</option>
+          <option value="stack">Xếp dọc tất cả ảnh (trang bán hàng dài)</option>
+        </select>
+      </label>
+      <label class="space-y-1">
+        <span :class="lbl">Cách chọn phân loại (Màu, Size...)</span>
+        <select :value="block.data.option_style || 'buttons'" data-testid="pm-option-style" :class="inp" @change="block.data.option_style = ($event.target as HTMLSelectElement).value">
+          <option value="buttons">Nút bấm</option>
+          <option value="dropdown">Danh sách thả xuống</option>
+        </select>
+      </label>
+      <label class="flex items-start gap-2 text-xs font-bold text-slate-600">
+        <input type="checkbox" data-testid="pm-swatches" class="mt-0.5" :checked="flag('color_swatches')" @change="setFlag('color_swatches', $event)" />
+        <span>Hiện ô màu cho nhóm Màu<br /><span class="font-normal text-slate-400">Nhóm tên "Màu" / "Color" hiện ô tròn theo ảnh của biến thể hoặc theo tên màu (Đen, Trắng, Đỏ...); không nhận ra màu thì hiện nút chữ.</span></span>
+      </label>
+      <div class="space-y-1.5 rounded-xl border border-slate-100 p-2.5">
+        <label v-for="f in productMainFlags" :key="f.k" class="flex items-start gap-2 text-xs font-bold text-slate-600">
+          <input type="checkbox" class="mt-0.5" :data-testid="'pm-flag-' + f.k" :checked="flag(f.k, f.def)" @change="setFlag(f.k, $event)" />
+          <span>{{ f.t }}</span>
+        </label>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="space-y-1"><span :class="lbl">Chữ nút thêm giỏ</span><input v-model="block.data.buy_label" placeholder="Thêm vào giỏ" :class="inp" /></label>
+        <label class="space-y-1"><span :class="lbl">Chữ nút mua ngay</span><input v-model="block.data.buy_now_label" placeholder="Mua ngay" :class="inp" /></label>
+      </div>
+
+      <label class="space-y-1">
+        <span :class="lbl">Dòng cam kết dưới nút mua</span>
+        <select :value="block.data.trust_mode || 'default'" data-testid="pm-trust" :class="inp" @change="block.data.trust_mode = ($event.target as HTMLSelectElement).value">
+          <option value="default">Mặc định (giao toàn quốc, kiểm tra hàng khi nhận)</option>
+          <option value="custom">Tự viết</option>
+          <option value="none">Không hiện</option>
+        </select>
+      </label>
+      <div v-if="block.data.trust_mode === 'custom'" class="space-y-1.5">
+        <div v-for="(it, ti) in list('trust_items')" :key="ti" class="flex items-center gap-1">
+          <select v-model="it.icon" class="w-24 rounded-lg border border-slate-200 px-1.5 py-1 text-xs"><option v-for="ic in iconChoices" :key="ic.key" :value="ic.key">{{ ic.label }}</option></select>
+          <input v-model="it.text" placeholder="Nội dung" class="min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1 text-sm" />
+          <button type="button" class="rounded p-1 text-rose-600 hover:bg-rose-50" @click="removeFrom('trust_items', ti)"><Trash2 class="h-3.5 w-3.5" /></button>
+        </div>
+        <button type="button" class="inline-flex items-center gap-1 text-xs font-bold text-indigo-700" @click="addTo('trust_items', { icon: 'truck', text: 'Giao hàng toàn quốc' })"><Plus class="h-3.5 w-3.5" /> Thêm dòng</button>
+      </div>
+
+      <span :class="lbl">Bảng size / hướng dẫn chọn size</span>
+      <input v-model="block.data.size_guide_title" placeholder="Tiêu đề (mặc định: Bảng size)" :class="inp" />
+      <textarea v-model="block.data.size_guide_body" data-testid="pm-size-body" rows="5" placeholder="Nội dung bảng size. Để trống thì không hiện nút. Nút hiện cạnh nhóm phân loại cuối cùng (không phải nhóm Màu)." :class="inp" />
+    </template>
+
+    <!-- ===== Mẫu trang sản phẩm: Mô tả sản phẩm ===== -->
+    <template v-else-if="block.type === 'product_description'">
+      <label class="space-y-1"><span :class="lbl">Tiêu đề (để trống = "Mô tả sản phẩm")</span><input v-model="block.data.heading" :class="inp" /></label>
+      <label class="space-y-1">
+        <span :class="lbl">Kiểu hiển thị</span>
+        <select :value="block.data.layout || 'plain'" :class="inp" @change="block.data.layout = ($event.target as HTMLSelectElement).value">
+          <option value="plain">Văn bản liền</option>
+          <option value="accordion">Khung thu gọn / mở ra</option>
+        </select>
+      </label>
+      <label class="flex items-center gap-2 text-xs font-bold text-slate-600">
+        <input type="checkbox" :checked="flag('show_heading')" @change="setFlag('show_heading', $event)" /> Hiện tiêu đề
+      </label>
+      <p class="rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-500">Nội dung lấy từ mô tả của từng sản phẩm (sửa ở trang <b>Quản lý sản phẩm</b>).</p>
+    </template>
+
+    <!-- ===== Mẫu trang sản phẩm: Sản phẩm liên quan ===== -->
+    <template v-else-if="block.type === 'product_related'">
+      <label class="space-y-1"><span :class="lbl">Tiêu đề (để trống = "Có thể bạn cũng thích")</span><input v-model="block.data.heading" :class="inp" /></label>
+      <label class="space-y-1">
+        <span :class="lbl">Số sản phẩm hiện</span>
+        <select :value="block.data.count || 4" :class="inp" @change="block.data.count = Number(($event.target as HTMLSelectElement).value)">
+          <option :value="4">4</option>
+          <option :value="6">6</option>
+          <option :value="8">8</option>
+        </select>
+      </label>
+      <p class="rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-500">Ưu tiên sản phẩm cùng thẻ (tag), sau đó đến các sản phẩm khác của cửa hàng.</p>
+    </template>
+
     <!-- ===== Chân trang ===== -->
     <template v-else-if="block.type === 'footer'">
       <label class="space-y-1"><span :class="lbl">Tên công ty / cửa hàng</span><input v-model="block.data.company" :class="inp" /></label>
@@ -977,12 +1130,22 @@ function setStyle(key: 'bg' | 'pad' | 'css', val: string) {
           <input v-model="col.title" placeholder="Tiêu đề cột" class="min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1 text-sm font-semibold" />
           <button type="button" class="rounded p-1 text-rose-600 hover:bg-rose-50" @click="removeFrom('columns', ci)"><Trash2 class="h-3.5 w-3.5" /></button>
         </div>
-        <div v-for="(lnk, li) in col.links || []" :key="li" class="flex items-center gap-1">
-          <input v-model="lnk.label" placeholder="Chữ" class="w-2/5 rounded-lg border border-slate-200 px-2 py-1 text-xs" />
-          <input v-model="lnk.link" list="pp-page-links" placeholder="Liên kết" class="min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1 text-xs" />
-          <button type="button" class="rounded p-1 text-rose-600 hover:bg-rose-50" @click="col.links.splice(li, 1)"><Trash2 class="h-3 w-3" /></button>
-        </div>
-        <button type="button" class="text-[11px] font-bold text-indigo-700" @click="(col.links = col.links || []).push({ label: '', link: '' })">+ Thêm liên kết</button>
+        <select :value="col.menu_id || ''" :data-testid="'footer-menu-select-' + ci" class="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs" @change="col.menu_id = ($event.target as HTMLSelectElement).value">
+          <option value="">Tự nhập liên kết</option>
+          <option v-for="m in menus || []" :key="m.id" :value="m.id">Menu: {{ m.name }}</option>
+        </select>
+        <template v-if="menuOf(col.menu_id)">
+          <p class="rounded-lg bg-indigo-50 px-2 py-1 text-[11px] text-indigo-800">Dùng menu "{{ menuOf(col.menu_id)?.name }}" — sửa ở tab <b>Menu</b>.</p>
+        </template>
+        <template v-else>
+          <div v-for="(lnk, li) in col.links || []" :key="li" class="flex items-center gap-1">
+            <input v-model="lnk.label" placeholder="Chữ" class="w-2/5 rounded-lg border border-slate-200 px-2 py-1 text-xs" />
+            <input v-model="lnk.link" list="pp-page-links" placeholder="Liên kết" class="min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1 text-xs" />
+            <button type="button" class="rounded p-1 text-rose-600 hover:bg-rose-50" @click="col.links.splice(li, 1)"><Trash2 class="h-3 w-3" /></button>
+          </div>
+          <button type="button" class="text-[11px] font-bold text-indigo-700" @click="(col.links = col.links || []).push({ label: '', link: '' })">+ Thêm liên kết</button>
+          <button v-if="(col.links || []).length" type="button" class="block text-[11px] font-bold text-slate-500 hover:text-indigo-700" @click="colToMenu(col)">Chuyển thành menu dùng chung</button>
+        </template>
       </div>
       <button type="button" class="inline-flex items-center gap-1 text-xs font-bold text-indigo-700" @click="addTo('columns', { title: 'Cột mới', links: [] })">
         <Plus class="h-3.5 w-3.5" /> Thêm cột
