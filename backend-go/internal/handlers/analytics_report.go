@@ -336,6 +336,51 @@ type searchRow struct {
 	Results float64 `json:"avg_results"`
 }
 
+type seriesPoint struct {
+	Date     string `json:"date"`
+	Sessions int64  `json:"sessions"`
+	Visitors int64  `json:"visitors"`
+	Orders   int64  `json:"orders"`
+	Revenue  int64  `json:"revenue"`
+}
+
+type pageRow struct {
+	Path  string `json:"path"`
+	Views int64  `json:"views"`
+}
+
+type methodRow struct {
+	Method  string `json:"method"`
+	Orders  int64  `json:"orders"`
+	Paid    int64  `json:"paid"`
+	Revenue int64  `json:"revenue"`
+}
+
+// analyticsOverview là toàn bộ số liệu trang Thống kê (cũng là đầu vào cho AI phân tích).
+type analyticsOverview struct {
+	Range     gin.H            `json:"range"`
+	Totals    analyticsTotals  `json:"totals"`
+	Prev      analyticsTotals  `json:"prev"`
+	Series    []seriesPoint    `json:"series"`
+	Funnel    []funnelRow      `json:"funnel"`
+	Hours     []int64          `json:"hours"`
+	Sources   []breakdownRow   `json:"sources"`
+	Devices   []breakdownRow   `json:"devices"`
+	Browsers  []breakdownRow   `json:"browsers"`
+	Countries []breakdownRow   `json:"countries"`
+	Landing   []breakdownRow   `json:"landing"`
+	Ads       adsReport        `json:"ads"` // quảng cáo / chiến dịch (utm) ghép với chi phí chủ shop đã nhập
+	Pages     []pageRow        `json:"pages"`
+	Products  []topProduct     `json:"products"`
+	Clicks    []clickRow       `json:"clicks"`
+	Searches  []searchRow      `json:"searches"`
+	Events    map[string]int64 `json:"events"`
+	Methods   []methodRow      `json:"methods"`
+	// Cảnh báo bất thường (analytics_alerts.go); AlertsCompared = có đủ điều kiện so với kỳ trước
+	Alerts         []analyticsAlert `json:"alerts"`
+	AlertsCompared bool             `json:"alerts_compared"`
+}
+
 // AnalyticsOverview GET /api/v1/storefront/sites/:id/analytics
 func (h *StorefrontHandler) AnalyticsOverview(c *gin.Context) {
 	sf, ok := h.loadOwned(c)
@@ -346,8 +391,13 @@ func (h *StorefrontHandler) AnalyticsOverview(c *gin.Context) {
 	if !ok {
 		return
 	}
-	totals, sa, ost := h.totalsFor(sf.ID, rg.From, rg.To, rg.Tzo)
-	prev, _, _ := h.totalsFor(sf.ID, rg.Prev, rg.PrevTo, rg.Tzo)
+	c.JSON(http.StatusOK, h.overviewData(sf.ID, rg))
+}
+
+// overviewData gom số liệu của một khoảng ngày (và kỳ liền trước để so sánh).
+func (h *StorefrontHandler) overviewData(siteID uint, rg analyticsRange) analyticsOverview {
+	totals, sa, ost := h.totalsFor(siteID, rg.From, rg.To, rg.Tzo)
+	prev, _, _ := h.totalsFor(siteID, rg.Prev, rg.PrevTo, rg.Tzo)
 
 	// Đơn theo phiên (để gắn doanh thu với nguồn / thiết bị / nước)
 	ordersBySID := ost.CountBySID
@@ -360,19 +410,12 @@ func (h *StorefrontHandler) AnalyticsOverview(c *gin.Context) {
 	}
 	var days []dayRow
 	h.DB.Raw(`SELECT to_char(started_at + make_interval(mins => ?::int), 'YYYY-MM-DD') AS d, COUNT(*) AS sessions, COUNT(DISTINCT visitor_id) AS visitors
-FROM store_sessions WHERE storefront_id = ? AND started_at >= ? AND started_at < ? GROUP BY 1`, rg.Tzo, sf.ID, rg.From, rg.To).Scan(&days)
+FROM store_sessions WHERE storefront_id = ? AND started_at >= ? AND started_at < ? GROUP BY 1`, rg.Tzo, siteID, rg.From, rg.To).Scan(&days)
 	sessByDay := map[string]dayRow{}
 	for _, d := range days {
 		sessByDay[d.D] = d
 	}
 	loc := time.FixedZone("u", rg.Tzo*60)
-	type seriesPoint struct {
-		Date     string `json:"date"`
-		Sessions int64  `json:"sessions"`
-		Visitors int64  `json:"visitors"`
-		Orders   int64  `json:"orders"`
-		Revenue  int64  `json:"revenue"`
-	}
 	series := make([]seriesPoint, 0, rg.Days)
 	for i := 0; i < rg.Days; i++ {
 		d := rg.From.In(loc).AddDate(0, 0, i).Format("2006-01-02")
@@ -390,7 +433,7 @@ FROM store_sessions WHERE storefront_id = ? AND started_at >= ? AND started_at <
 	}
 	var hrs []hourRow
 	h.DB.Raw(`SELECT EXTRACT(HOUR FROM started_at + make_interval(mins => ?::int))::int AS h, COUNT(*) AS n
-FROM store_sessions WHERE storefront_id = ? AND started_at >= ? AND started_at < ? GROUP BY 1`, rg.Tzo, sf.ID, rg.From, rg.To).Scan(&hrs)
+FROM store_sessions WHERE storefront_id = ? AND started_at >= ? AND started_at < ? GROUP BY 1`, rg.Tzo, siteID, rg.From, rg.To).Scan(&hrs)
 	hours := make([]int64, 24)
 	for _, r := range hrs {
 		if r.H >= 0 && r.H < 24 {
@@ -409,7 +452,7 @@ FROM store_sessions WHERE storefront_id = ? AND started_at >= ? AND started_at <
   COUNT(*) FILTER (WHERE type = 'product_view') AS views,
   COUNT(*) FILTER (WHERE type = 'add_to_cart') AS adds
 FROM store_events WHERE storefront_id = ? AND created_at >= ? AND created_at < ? AND product_id > 0 AND type IN ('product_view','add_to_cart')
-GROUP BY product_id ORDER BY views DESC LIMIT 200`, sf.ID, rg.From, rg.To).Scan(&pes)
+GROUP BY product_id ORDER BY views DESC LIMIT 200`, siteID, rg.From, rg.To).Scan(&pes)
 	prod := map[uint]*topProduct{}
 	for _, p := range pes {
 		prod[p.ProductID] = &topProduct{ProductID: p.ProductID, Views: p.Views, Adds: p.Adds}
@@ -431,7 +474,7 @@ GROUP BY product_id ORDER BY views DESC LIMIT 200`, sf.ID, rg.From, rg.To).Scan(
 			ID   uint
 			Name string
 		}
-		h.DB.Model(&models.Product{}).Select("id, name").Where("storefront_id = ? AND id IN ?", sf.ID, ids).Scan(&names)
+		h.DB.Model(&models.Product{}).Select("id, name").Where("storefront_id = ? AND id IN ?", siteID, ids).Scan(&names)
 		for _, n := range names {
 			prod[n.ID].Name = n.Name
 		}
@@ -460,58 +503,63 @@ GROUP BY product_id ORDER BY views DESC LIMIT 200`, sf.ID, rg.From, rg.To).Scan(
 	clicks := []clickRow{} // luôn là mảng (không phải null) để giao diện không lỗi khi trống
 	h.DB.Raw(`SELECT COALESCE(section, '') AS section, label, COALESCE(target, '') AS target, COUNT(*) AS count
 FROM store_events WHERE storefront_id = ? AND type = 'click' AND created_at >= ? AND created_at < ? AND label <> ''
-GROUP BY section, label, target ORDER BY count DESC, label LIMIT 20`, sf.ID, rg.From, rg.To).Scan(&clicks)
+GROUP BY section, label, target ORDER BY count DESC, label LIMIT 20`, siteID, rg.From, rg.To).Scan(&clicks)
 	searches := []searchRow{}
 	h.DB.Raw(`SELECT LOWER(label) AS term, COUNT(*) AS count, COALESCE(AVG(value), 0) AS results
 FROM store_events WHERE storefront_id = ? AND type = 'search' AND created_at >= ? AND created_at < ? AND label <> ''
-GROUP BY 1 ORDER BY count DESC, term LIMIT 15`, sf.ID, rg.From, rg.To).Scan(&searches)
+GROUP BY 1 ORDER BY count DESC, term LIMIT 15`, siteID, rg.From, rg.To).Scan(&searches)
 	var evCounts []struct {
 		Type string
 		N    int64
 	}
 	h.DB.Raw(`SELECT type, COUNT(*) AS n FROM store_events WHERE storefront_id = ? AND created_at >= ? AND created_at < ?
-AND type IN ('add_to_cart','remove_from_cart','cart_open','checkout_error','click','search') GROUP BY type`, sf.ID, rg.From, rg.To).Scan(&evCounts)
+AND type IN ('add_to_cart','remove_from_cart','cart_open','checkout_error','click','search') GROUP BY type`, siteID, rg.From, rg.To).Scan(&evCounts)
 	events := map[string]int64{}
 	for _, e := range evCounts {
 		events[e.Type] = e.N
 	}
-	perPage := []struct {
-		Path  string `json:"path"`
-		Views int64  `json:"views"`
-	}{}
+	// Lỗi thanh toán do hệ thống (khác với "điền thiếu ô" là lỗi nhập liệu bình thường của khách)
+	var orderFailed int64
+	h.DB.Raw(`SELECT COUNT(*) FROM store_events WHERE storefront_id = ? AND type = 'checkout_error' AND label = 'order_failed' AND created_at >= ? AND created_at < ?`,
+		siteID, rg.From, rg.To).Scan(&orderFailed)
+	events["checkout_order_failed"] = orderFailed
+	perPage := []pageRow{}
 	h.DB.Raw(`SELECT path, COUNT(*) AS views FROM store_events WHERE storefront_id = ? AND type = 'page_view' AND created_at >= ? AND created_at < ?
-GROUP BY path ORDER BY views DESC, path LIMIT 12`, sf.ID, rg.From, rg.To).Scan(&perPage)
+GROUP BY path ORDER BY views DESC, path LIMIT 12`, siteID, rg.From, rg.To).Scan(&perPage)
 
-	methods := make([]gin.H, 0, len(ost.Methods))
+	methods := make([]methodRow, 0, len(ost.Methods))
 	for m, s := range ost.Methods {
-		methods = append(methods, gin.H{"method": m, "orders": s.Orders, "paid": s.Paid, "revenue": s.Revenue})
+		methods = append(methods, methodRow{Method: m, Orders: s.Orders, Paid: s.Paid, Revenue: s.Revenue})
 	}
-	sort.Slice(methods, func(i, j int) bool { return methods[i]["orders"].(int64) > methods[j]["orders"].(int64) })
+	sort.Slice(methods, func(i, j int) bool { return methods[i].Orders > methods[j].Orders })
 
 	funnel := []funnelRow{
 		{"sessions", sa.Sessions}, {"product_view", sa.Product}, {"add_to_cart", sa.AddToCart}, {"checkout", sa.Checkout},
 		{"info", sa.Info}, {"info_done", sa.InfoDone}, {"payment", sa.Payment}, {"submit", sa.Submit}, {"ordered", sa.Ordered},
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"range":     gin.H{"from": rg.From, "to": rg.To, "days": rg.Days, "tzo": rg.Tzo},
-		"totals":    totals,
-		"prev":      prev,
-		"series":    series,
-		"funnel":    funnel,
-		"hours":     hours,
-		"sources":   h.breakdown(sf.ID, "source", rg.From, rg.To, 12, ost.BySID, ordersBySID),
-		"devices":   h.breakdown(sf.ID, "device", rg.From, rg.To, 5, ost.BySID, ordersBySID),
-		"browsers":  h.breakdown(sf.ID, "browser", rg.From, rg.To, 8, ost.BySID, ordersBySID),
-		"countries": h.breakdown(sf.ID, "country", rg.From, rg.To, 12, ost.BySID, ordersBySID),
-		"landing":   h.breakdown(sf.ID, "landing", rg.From, rg.To, 10, ost.BySID, ordersBySID),
-		"pages":     perPage,
-		"products":  products,
-		"clicks":    clicks,
-		"searches":  searches,
-		"events":    events,
-		"methods":   methods,
-	})
+	ov := analyticsOverview{
+		Range:     gin.H{"from": rg.From, "to": rg.To, "days": rg.Days, "tzo": rg.Tzo},
+		Totals:    totals,
+		Prev:      prev,
+		Series:    series,
+		Funnel:    funnel,
+		Hours:     hours,
+		Sources:   h.breakdown(siteID, "source", rg.From, rg.To, 12, ost.BySID, ordersBySID),
+		Devices:   h.breakdown(siteID, "device", rg.From, rg.To, 5, ost.BySID, ordersBySID),
+		Browsers:  h.breakdown(siteID, "browser", rg.From, rg.To, 8, ost.BySID, ordersBySID),
+		Countries: h.breakdown(siteID, "country", rg.From, rg.To, 12, ost.BySID, ordersBySID),
+		Landing:   h.breakdown(siteID, "landing", rg.From, rg.To, 10, ost.BySID, ordersBySID),
+		Ads:       h.adsReport(siteID, rg, ost.BySID, ordersBySID),
+		Pages:     perPage,
+		Products:  products,
+		Clicks:    clicks,
+		Searches:  searches,
+		Events:    events,
+		Methods:   methods,
+	}
+	ov.Alerts, ov.AlertsCompared = detectAlerts(ov, rg, time.Now())
+	return ov
 }
 
 // ----------------------------------------------------------------- Xem trực tiếp

@@ -537,6 +537,7 @@ func (h *StorefrontHandler) DeleteSite(c *gin.Context) {
 	h.releaseDomainOnDelete(sf)
 	h.DB.Where("storefront_id = ?", sf.ID).Delete(&StoreEvent{})
 	h.DB.Where("storefront_id = ?", sf.ID).Delete(&StoreSession{})
+	h.DB.Where("storefront_id = ?", sf.ID).Delete(&AdSpend{})
 	h.deleteSiteCategories(sf.ID)
 	h.DB.Where("storefront_id = ?", sf.ID).Delete(&models.ProductVariant{})
 	h.DB.Where("storefront_id = ?", sf.ID).Delete(&models.Product{})

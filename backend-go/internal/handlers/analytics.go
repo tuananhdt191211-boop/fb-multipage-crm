@@ -85,7 +85,7 @@ type StoreEvent struct {
 }
 
 func migrateAnalytics(db *gorm.DB) {
-	_ = db.AutoMigrate(&StoreSession{}, &StoreEvent{})
+	_ = db.AutoMigrate(&StoreSession{}, &StoreEvent{}, &AdSpend{})
 }
 
 type trackEventDef struct {

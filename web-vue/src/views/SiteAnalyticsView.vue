@@ -3,10 +3,11 @@
 // doanh thu, đơn hàng, chuyển đổi, phễu thanh toán, giỏ hàng bỏ dở, nguồn truy cập, thiết bị, sản phẩm, click...
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Activity, ArrowDown, ArrowLeft, ArrowUp, Loader2, RefreshCw, ShoppingCart } from 'lucide-vue-next'
+import { Activity, AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, CheckCircle2, Loader2, RefreshCw, ShoppingCart, Sparkles, Wallet } from 'lucide-vue-next'
 import { api } from '../lib/api'
-import { adminMoney, adminMoneyTitle, uiLocaleTag } from '../lib/uiI18n'
+import { adminMoney, adminMoneyTitle, ui, uiLocaleTag } from '../lib/uiI18n'
 import { blockLabels } from '../lib/blockFactory'
+import AdSpendDialog from '../components/store/AdSpendDialog.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -95,6 +96,39 @@ interface Overview {
   searches: { term: string; count: number; avg_results: number }[]
   events: Record<string, number>
   methods: { method: string; orders: number; paid: number; revenue: number }[]
+  ads: Ads
+  alerts: AlertItem[]
+  alerts_compared: boolean
+}
+interface AdRow {
+  source: string
+  campaign: string
+  medium: string
+  sessions: number
+  carts: number
+  orders: number
+  revenue: number
+  spend: number
+  conversion_rate: number
+  cpa: number
+  cost_per_visit: number
+  roas: number
+  has_spend: boolean
+}
+interface Ads {
+  rows: AdRow[]
+  spend: number
+  prev_spend: number
+  revenue: number
+  orders: number
+  roas: number
+  cpa: number
+  has_spend: boolean
+}
+interface AlertItem {
+  code: string
+  severity: 'critical' | 'warning'
+  params: Record<string, any>
 }
 interface CartLine {
   p: number
@@ -162,6 +196,9 @@ async function load() {
     const d = o.data as Overview
     for (const k of ['series', 'funnel', 'hours', 'sources', 'devices', 'browsers', 'countries', 'landing', 'pages', 'products', 'clicks', 'searches', 'methods'] as const) (d as any)[k] = d[k] || []
     d.events = d.events || {}
+    d.alerts = d.alerts || []
+    d.ads = d.ads || { rows: [], spend: 0, prev_spend: 0, revenue: 0, orders: 0, roas: 0, cpa: 0, has_spend: false }
+    d.ads.rows = d.ads.rows || []
     data.value = d
     abandoned.value = a.data.abandoned || []
   } catch (e: any) {
@@ -203,8 +240,70 @@ onMounted(async () => {
 })
 onBeforeUnmount(stopLive)
 watch([preset, customFrom, customTo], () => {
+  insights.value = null // nhận xét của AI gắn với một khoảng ngày cụ thể
+  insightsError.value = ''
   if (preset.value !== 'custom' || (customFrom.value && customTo.value && customFrom.value <= customTo.value)) void load()
 })
+
+// ------------------------------------------------------------------ AI nhận xét & đề xuất
+interface InsightFinding {
+  title: string
+  detail: string
+  severity: 'positive' | 'info' | 'warning' | 'critical'
+}
+interface InsightAction {
+  title: string
+  why: string
+  priority: 'high' | 'medium' | 'low'
+}
+interface Insights {
+  headline: string
+  health: 'good' | 'watch' | 'bad'
+  findings: InsightFinding[]
+  actions: InsightAction[]
+}
+const insights = ref<Insights | null>(null)
+const insightsInfo = ref<{ at: string; cached: boolean; small: boolean; from: string; to: string } | null>(null)
+const insightsLoading = ref(false)
+const insightsError = ref('')
+
+async function runInsights(refresh = false) {
+  if (insightsLoading.value) return
+  insightsLoading.value = true
+  insightsError.value = ''
+  const { from, to } = range.value
+  try {
+    const { data: d } = await api.post(`/storefront/sites/${siteId.value}/analytics/insights`, null, {
+      params: { from, to, tzo, lang: ui.lang, ...(refresh ? { refresh: 1 } : {}) }
+    })
+    const r = d.insights as Insights
+    r.findings = r.findings || []
+    r.actions = r.actions || []
+    insights.value = r
+    insightsInfo.value = { at: d.generated_at, cached: !!d.cached, small: !!d.small_sample, from, to }
+  } catch (e: any) {
+    insightsError.value = e?.response?.data?.error || 'Không phân tích được lúc này. Hãy thử lại sau.'
+  } finally {
+    insightsLoading.value = false
+  }
+}
+
+const healthMeta: Record<string, { l: string; c: string }> = {
+  good: { l: 'Đang tốt', c: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
+  watch: { l: 'Cần theo dõi', c: 'bg-amber-50 text-amber-700 ring-amber-200' },
+  bad: { l: 'Cần xử lý', c: 'bg-rose-50 text-rose-700 ring-rose-200' }
+}
+const severityMeta: Record<string, { l: string; dot: string; c: string }> = {
+  positive: { l: 'Tích cực', dot: 'bg-emerald-500', c: 'text-emerald-700' },
+  info: { l: 'Thông tin', dot: 'bg-sky-500', c: 'text-sky-700' },
+  warning: { l: 'Cần chú ý', dot: 'bg-amber-500', c: 'text-amber-700' },
+  critical: { l: 'Nghiêm trọng', dot: 'bg-rose-500', c: 'text-rose-700' }
+}
+const priorityMeta: Record<string, { l: string; c: string }> = {
+  high: { l: 'Ưu tiên cao', c: 'bg-rose-50 text-rose-700 ring-rose-200' },
+  medium: { l: 'Ưu tiên vừa', c: 'bg-amber-50 text-amber-700 ring-amber-200' },
+  low: { l: 'Làm sau cũng được', c: 'bg-slate-100 text-slate-600 ring-slate-200' }
+}
 
 // ------------------------------------------------------------------ Hiển thị
 const nf = (n: number) => new Intl.NumberFormat(uiLocaleTag()).format(Math.round(n || 0))
@@ -348,6 +447,53 @@ const maxHour = computed(() => Math.max(1, ...(data.value?.hours || [0])))
 const maxSessions = (rows: Row[]) => Math.max(1, ...rows.map((r) => r.sessions))
 const cartText = (c: CartLine[]) => c.map((l) => `${l.nm || '#' + l.p} ×${l.q}`).join(', ')
 const hasData = computed(() => !!data.value && (data.value.totals.sessions > 0 || data.value.totals.orders > 0))
+
+// ------------------------------------------------------------------ Cảnh báo bất thường (máy chủ trả mã + số liệu, chữ viết ở đây)
+const roasText = (n: number) => `${Number(n || 0).toFixed(2)}×`
+function alertText(a: AlertItem): { msg: string; hint: string } {
+  const p = a.params || {}
+  switch (a.code) {
+    case 'orders_drop':
+      return { msg: `Đơn hàng giảm ${p.drop_pct}% so với kỳ trước (${nf(p.orders)} đơn, kỳ trước ${nf(p.prev)} đơn).`, hint: 'Kiểm tra giá, tồn kho, phí vận chuyển, các bước thanh toán và quảng cáo đang chạy.' }
+    case 'revenue_drop':
+      return { msg: `Doanh thu giảm ${p.drop_pct}% so với kỳ trước (${adminMoney(p.revenue)}, kỳ trước ${adminMoney(p.prev)}).`, hint: 'Số đơn vẫn giữ nhưng giá trị mỗi đơn thấp hơn: xem lại sản phẩm bán chạy, khuyến mãi và phí vận chuyển.' }
+    case 'traffic_drop':
+      return { msg: `Lượt truy cập giảm ${p.drop_pct}% so với kỳ trước (${nf(p.sessions)} lượt, kỳ trước ${nf(p.prev)} lượt).`, hint: 'Kiểm tra quảng cáo có đang chạy không, liên kết còn đúng không và website có mở được bình thường không.' }
+    case 'conversion_drop':
+      return { msg: `Tỷ lệ chuyển đổi giảm còn ${p.rate_pct}% (kỳ trước ${p.prev_pct}%): khách vào nhiều hơn nhưng ít mua hơn.`, hint: 'Thường do khách mới kém chất lượng (quảng cáo sai đối tượng) hoặc trang sản phẩm / thanh toán có vấn đề.' }
+    case 'bounce_up':
+      return { msg: `Tỷ lệ thoát tăng lên ${p.rate_pct}% (kỳ trước ${p.prev_pct}%).`, hint: 'Khách vào rồi thoát ngay: xem trang đích của quảng cáo, tốc độ tải trang và giao diện trên điện thoại.' }
+    case 'no_traffic_today':
+      return { msg: `Hôm nay chưa có lượt truy cập nào, trong khi các ngày trước trung bình ${nf(p.avg)} lượt mỗi ngày.`, hint: 'Kiểm tra website có mở được không và quảng cáo có bị dừng không. Nếu website vẫn bình thường, việc ghi nhận thống kê có thể đang bị chặn.' }
+    case 'order_failed':
+      return { msg: `${nf(p.count)} lần khách bấm đặt hàng nhưng hệ thống báo lỗi.`, hint: 'Thử tự đặt một đơn để kiểm tra; xem lại cấu hình thanh toán, tồn kho và phí vận chuyển.' }
+    case 'submit_no_order':
+      return { msg: `${nf(p.lost)} khách đã bấm đặt hàng nhưng không tạo được đơn (${nf(p.submit)} lượt bấm, ${nf(p.ordered)} đơn).`, hint: 'Thường do lỗi thanh toán trực tuyến hoặc khách bỏ dở ở cổng thanh toán. Thử đặt đơn bằng từng phương thức thanh toán.' }
+    case 'ad_no_traffic':
+      return { msg: `Đã nhập chi phí ${adminMoney(p.spend)} cho "${p.name}" nhưng chưa ghi nhận lượt truy cập nào.`, hint: 'Kiểm tra liên kết quảng cáo có gắn đúng utm_source và utm_campaign không (đúng chính tả, trùng với khoản chi phí đã nhập).' }
+    case 'ad_no_orders':
+      return { msg: `"${p.name}" đã tiêu ${adminMoney(p.spend)} và có ${nf(p.sessions)} lượt truy cập nhưng chưa có đơn nào.`, hint: 'Xem lại đối tượng, mẫu quảng cáo, trang đích và giá bán trước khi chi thêm.' }
+    case 'roas_low':
+      return { msg: `"${p.name}": chi ${adminMoney(p.spend)}, doanh thu ${adminMoney(p.revenue)}, ROAS ${roasText(p.roas)}. Doanh thu chưa bù được chi phí quảng cáo.`, hint: 'Đơn chỉ được gắn với quảng cáo khi trình duyệt của khách bật theo dõi nên số thực tế có thể cao hơn một chút.' }
+    case 'ad_traffic_no_orders':
+      return { msg: `"${p.name}" kéo ${nf(p.sessions)} lượt truy cập nhưng chưa có đơn nào.`, hint: 'Nhập chi phí quảng cáo để biết mỗi đơn tốn bao nhiêu, và kiểm tra lại trang đích.' }
+    default:
+      return { msg: a.code, hint: '' }
+  }
+}
+const alertViews = computed(() => (data.value?.alerts || []).map((a, i) => ({ key: a.code + i, severity: a.severity, partial: !!a.params?.partial, ...alertText(a) })))
+
+// ------------------------------------------------------------------ Quảng cáo & chiến dịch
+const spendOpen = ref(false)
+const spendPrefill = ref<{ source: string; campaign: string } | null>(null)
+function openSpend(r?: AdRow) {
+  spendPrefill.value = r ? { source: r.source, campaign: r.campaign } : null
+  spendOpen.value = true
+}
+function onSpendChanged() {
+  insights.value = null // nhận xét AI cũ không còn khớp số liệu chi phí mới
+  void load()
+}
 </script>
 
 <template>
@@ -387,6 +533,29 @@ const hasData = computed(() => !!data.value && (data.value.totals.sessions > 0 |
       </div>
 
       <p v-if="errorMsg" class="rounded-xl bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700">{{ errorMsg }}</p>
+
+      <!-- ===================== CẢNH BÁO BẤT THƯỜNG ===================== -->
+      <section v-if="data && alertViews.length" class="space-y-2" data-testid="alerts">
+        <h2 class="flex items-center gap-2 text-sm font-extrabold">
+          <AlertTriangle class="h-4 w-4 text-amber-600" /> Cảnh báo bất thường
+          <span class="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-extrabold text-amber-700" data-testid="alerts-count">{{ alertViews.length }}</span>
+        </h2>
+        <div
+          v-for="a in alertViews"
+          :key="a.key"
+          class="rounded-xl border-l-4 bg-white px-4 py-3 shadow-sm ring-1 ring-slate-200"
+          :class="a.severity === 'critical' ? 'border-rose-500' : 'border-amber-400'"
+          :data-severity="a.severity"
+          data-testid="alert"
+        >
+          <p class="text-xs font-bold leading-relaxed" :class="a.severity === 'critical' ? 'text-rose-800' : 'text-amber-900'">{{ a.msg }}</p>
+          <p v-if="a.partial" class="text-[11px] text-slate-400">Kỳ này chưa kết thúc nên so với kỳ trước tính tới cùng thời điểm.</p>
+          <p v-if="a.hint" class="mt-0.5 text-xs leading-relaxed text-slate-500">{{ a.hint }}</p>
+        </div>
+      </section>
+      <p v-else-if="data && hasData && data.alerts_compared" class="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-800" data-testid="alerts-ok">
+        <CheckCircle2 class="h-4 w-4" /> Không phát hiện bất thường so với kỳ trước.
+      </p>
 
       <!-- ===================== XEM TRỰC TIẾP ===================== -->
       <section class="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200" data-testid="live-panel">
@@ -444,6 +613,69 @@ const hasData = computed(() => !!data.value && (data.value.totals.sessions > 0 |
               </span>
             </div>
             <div class="mt-1 text-[11px] text-slate-500">{{ c.sub }}</div>
+          </div>
+        </section>
+
+        <!-- ===================== AI NHẬN XÉT ===================== -->
+        <section class="rounded-2xl bg-gradient-to-br from-violet-50 to-white p-5 shadow-sm ring-1 ring-violet-200" data-testid="ai-insights">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="flex items-center gap-2 text-sm font-extrabold"><Sparkles class="h-4 w-4 text-violet-600" /> Phân tích bằng AI</h2>
+            <button
+              class="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-violet-700 disabled:opacity-50"
+              :disabled="insightsLoading || !hasData"
+              data-testid="ai-insights-run"
+              @click="runInsights(!!insights)"
+            >
+              <Loader2 v-if="insightsLoading" class="h-3.5 w-3.5 animate-spin" /><Sparkles v-else class="h-3.5 w-3.5" />
+              {{ insights ? 'Phân tích lại' : 'Phân tích số liệu' }}
+            </button>
+          </div>
+          <p class="mt-0.5 text-xs text-slate-500">AI đọc số liệu của khoảng ngày đang chọn (so với kỳ trước): chỉ ra chỗ khách rời đi, nguồn quảng cáo kéo khách mà không ra đơn, sản phẩm xem nhiều chưa ai mua... rồi đề xuất việc nên làm. Chỉ gửi số liệu tổng hợp, không gửi thông tin cá nhân của khách.</p>
+          <p v-if="insightsError" class="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700" data-testid="ai-insights-error">{{ insightsError }}</p>
+          <p v-else-if="insightsLoading && !insights" class="mt-3 flex items-center gap-2 text-xs text-slate-500"><Loader2 class="h-3.5 w-3.5 animate-spin" /> AI đang đọc số liệu, thường mất 10–20 giây...</p>
+
+          <div v-if="insights" class="mt-4 space-y-4" :class="insightsLoading ? 'opacity-60' : ''" data-testid="ai-insights-result">
+            <div class="flex flex-wrap items-start gap-3">
+              <span class="shrink-0 rounded-full px-2.5 py-1 text-xs font-extrabold ring-1" :class="healthMeta[insights.health]?.c" data-testid="ai-health">{{ healthMeta[insights.health]?.l }}</span>
+              <p class="min-w-0 flex-1 text-sm font-semibold leading-relaxed text-slate-800" data-i18n="skip" data-testid="ai-headline">{{ insights.headline }}</p>
+            </div>
+            <p v-if="insightsInfo?.small" class="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">Số liệu còn ít nên nhận xét chỉ mang tính tham khảo.</p>
+
+            <div v-if="insights.findings.length">
+              <h3 class="text-[11px] font-bold uppercase tracking-wide text-slate-400">Nhận định</h3>
+              <ul class="mt-2 space-y-2.5">
+                <li v-for="(f, i) in insights.findings" :key="i" class="flex gap-2.5" data-testid="ai-finding">
+                  <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full" :class="severityMeta[f.severity]?.dot" :title="severityMeta[f.severity]?.l" />
+                  <div class="min-w-0 text-xs leading-relaxed" data-i18n="skip">
+                    <b class="text-slate-900">{{ f.title }}</b>
+                    <span v-if="f.title && f.detail"> — </span>
+                    <span class="text-slate-600">{{ f.detail }}</span>
+                  </div>
+                </li>
+              </ul>
+            </div>
+
+            <div v-if="insights.actions.length">
+              <h3 class="text-[11px] font-bold uppercase tracking-wide text-slate-400">Việc nên làm</h3>
+              <ol class="mt-2 space-y-2.5">
+                <li v-for="(a, i) in insights.actions" :key="i" class="flex gap-2.5 rounded-xl bg-white p-3 ring-1 ring-slate-200" data-testid="ai-action">
+                  <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-violet-100 text-[11px] font-extrabold text-violet-700">{{ i + 1 }}</span>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <b class="text-xs text-slate-900" data-i18n="skip">{{ a.title }}</b>
+                      <span class="rounded-full px-2 py-0.5 text-[10px] font-bold ring-1" :class="priorityMeta[a.priority]?.c">{{ priorityMeta[a.priority]?.l }}</span>
+                    </div>
+                    <p v-if="a.why" class="mt-0.5 text-xs leading-relaxed text-slate-500" data-i18n="skip">{{ a.why }}</p>
+                  </div>
+                </li>
+              </ol>
+            </div>
+
+            <p v-if="insightsInfo" class="text-[11px] text-slate-400">
+              <span>Phân tích lúc</span> <span>{{ ago(insightsInfo.at) }}</span> · {{ insightsInfo.from }} → {{ insightsInfo.to }}
+              <span v-if="insightsInfo.cached"> · <span>dùng lại kết quả gần đây, bấm "Phân tích lại" để AI đọc lại</span></span>
+              · <span>AI có thể nhầm, hãy đối chiếu với số liệu bên dưới.</span>
+            </p>
           </div>
         </section>
 
@@ -519,6 +751,80 @@ const hasData = computed(() => !!data.value && (data.value.totals.sessions > 0 |
             </table>
           </div>
           <p v-else class="mt-4 text-xs text-slate-400">Chưa có giỏ hàng bỏ dở trong khoảng ngày này.</p>
+        </section>
+
+        <!-- ===================== QUẢNG CÁO & CHIẾN DỊCH ===================== -->
+        <section class="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200" data-testid="ads">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-extrabold">Quảng cáo & chiến dịch</h2>
+            <button class="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-violet-700" data-testid="ads-open-spend" @click="openSpend()">
+              <Wallet class="h-3.5 w-3.5" /> Nhập chi phí quảng cáo
+            </button>
+          </div>
+          <p class="mt-0.5 text-xs text-slate-500">Lượt truy cập và đơn hàng đến từ liên kết quảng cáo có gắn utm_source / utm_campaign. Nhập số tiền bạn đã chi để biết mỗi đơn tốn bao nhiêu (CPA) và ROAS của từng chiến dịch.</p>
+
+          <div v-if="data.ads.spend > 0" class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="ads-summary">
+            <div class="rounded-xl bg-slate-50 p-3">
+              <div class="text-[11px] font-bold uppercase tracking-wide text-slate-400">Chi phí quảng cáo</div>
+              <div class="mt-1 flex items-baseline gap-2">
+                <span class="text-lg font-extrabold" :title="adminMoneyTitle(data.ads.spend)" data-testid="ads-spend">{{ adminMoney(data.ads.spend) }}</span>
+                <span v-if="data.ads.prev_spend && !delta(data.ads.spend, data.ads.prev_spend).flat" class="text-[11px] font-bold text-slate-500">{{ delta(data.ads.spend, data.ads.prev_spend).up ? '▲' : '▼' }}{{ delta(data.ads.spend, data.ads.prev_spend).text }}</span>
+              </div>
+            </div>
+            <div class="rounded-xl bg-slate-50 p-3">
+              <div class="text-[11px] font-bold uppercase tracking-wide text-slate-400">Doanh thu từ quảng cáo</div>
+              <div class="mt-1 text-lg font-extrabold" :title="adminMoneyTitle(data.ads.revenue)">{{ adminMoney(data.ads.revenue) }}</div>
+              <div class="text-[11px] text-slate-500">{{ nf(data.ads.orders) }} đơn</div>
+            </div>
+            <div class="rounded-xl bg-slate-50 p-3">
+              <div class="text-[11px] font-bold uppercase tracking-wide text-slate-400">ROAS</div>
+              <div class="mt-1 text-lg font-extrabold" :class="data.ads.roas < 1 ? 'text-rose-600' : ''" data-testid="ads-roas">{{ roasText(data.ads.roas) }}</div>
+              <div class="text-[11px] text-slate-500">Doanh thu / chi phí</div>
+            </div>
+            <div class="rounded-xl bg-slate-50 p-3">
+              <div class="text-[11px] font-bold uppercase tracking-wide text-slate-400">Chi phí mỗi đơn</div>
+              <div class="mt-1 text-lg font-extrabold" :title="adminMoneyTitle(data.ads.cpa)" data-testid="ads-cpa">{{ data.ads.cpa ? adminMoney(data.ads.cpa) : '—' }}</div>
+            </div>
+          </div>
+
+          <div v-if="data.ads.rows.length" class="mt-4 overflow-x-auto">
+            <table class="w-full min-w-[780px] text-left text-xs">
+              <thead class="text-[11px] uppercase tracking-wide text-slate-400">
+                <tr>
+                  <th class="py-1.5 pr-3">Quảng cáo / chiến dịch</th>
+                  <th class="text-right">Chi phí</th>
+                  <th class="text-right">Lượt</th>
+                  <th class="text-right">Đơn</th>
+                  <th class="text-right">Doanh thu</th>
+                  <th class="text-right">CR</th>
+                  <th class="text-right">Chi phí / đơn</th>
+                  <th class="text-right" title="ROAS = doanh thu / chi phí. Chưa trừ giá vốn hàng: dưới 1 chắc chắn đang lỗ, trên 1 chưa chắc đã có lãi.">ROAS</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <tr v-for="r in data.ads.rows" :key="r.source + '|' + r.campaign" data-testid="ad-row">
+                  <td class="py-2 pr-3">
+                    <div class="font-semibold" data-i18n="skip">{{ r.source }}<template v-if="r.campaign"> · {{ r.campaign }}</template></div>
+                    <div class="text-[10px] text-slate-400"><span v-if="!r.campaign">Không gắn utm_campaign</span><span v-if="!r.campaign && r.medium"> · </span><span v-if="r.medium">{{ mediumLabels[r.medium] || r.medium }}</span></div>
+                  </td>
+                  <td class="text-right">
+                    <b v-if="r.has_spend" :title="adminMoneyTitle(r.spend)">{{ adminMoney(r.spend) }}</b>
+                    <button v-else class="rounded-lg border border-dashed border-violet-300 px-2 py-0.5 text-[11px] font-bold text-violet-700 hover:bg-violet-50" data-testid="ad-enter-spend" @click="openSpend(r)">Nhập chi phí</button>
+                  </td>
+                  <td class="text-right">{{ nf(r.sessions) }}</td>
+                  <td class="text-right">{{ nf(r.orders) }}</td>
+                  <td class="text-right" :title="adminMoneyTitle(r.revenue)">{{ adminMoney(r.revenue) }}</td>
+                  <td class="text-right">{{ pct(r.conversion_rate) }}</td>
+                  <td class="text-right" :title="adminMoneyTitle(r.cpa)">{{ r.has_spend && r.cpa ? adminMoney(r.cpa) : '—' }}</td>
+                  <td class="text-right font-bold" :class="r.has_spend && r.roas < 1 ? 'text-rose-600' : ''" data-testid="ad-roas">{{ r.has_spend ? roasText(r.roas) : '—' }}</td>
+                  <td class="pl-2 text-right"><button v-if="r.has_spend" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-violet-700" title="Nhập thêm chi phí" aria-label="Nhập thêm chi phí" @click="openSpend(r)"><Wallet class="h-3.5 w-3.5" /></button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-else class="mt-4 text-xs text-slate-400">Chưa có lượt truy cập nào từ quảng cáo gắn utm trong khoảng ngày này. Hãy thêm vào liên kết quảng cáo, ví dụ: ?utm_source=facebook&utm_medium=cpc&utm_campaign=ten-chien-dich</p>
+          <p class="mt-3 text-[11px] leading-relaxed text-slate-400">Đơn chỉ được gắn với quảng cáo khi trình duyệt của khách bật theo dõi, nên doanh thu và ROAS thực tế có thể cao hơn. Khoản chi cho nhiều ngày được chia đều theo ngày. ROAS chưa trừ giá vốn hàng.</p>
         </section>
 
         <!-- ===================== PHÂN TÍCH ===================== -->
@@ -627,5 +933,6 @@ const hasData = computed(() => !!data.value && (data.value.totals.sessions > 0 |
         </p>
       </template>
     </div>
+    <AdSpendDialog v-if="spendOpen" :site-id="siteId" :default-from="range.from" :default-to="range.to" :prefill="spendPrefill" @close="spendOpen = false" @changed="onSpendChanged" />
   </div>
 </template>

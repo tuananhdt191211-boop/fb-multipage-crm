@@ -22,7 +22,7 @@ const (
 
 func newAnalyticsEnv(t *testing.T) *productEnv {
 	e := newProductEnv(t)
-	e.db.Exec("TRUNCATE store_events, store_sessions RESTART IDENTITY")
+	e.db.Exec("TRUNCATE store_events, store_sessions, ad_spends RESTART IDENTITY")
 	trackLimiter.Lock()
 	trackLimiter.hits = map[string][]time.Time{}
 	trackLimiter.sites = map[uint]*siteBudget{}
