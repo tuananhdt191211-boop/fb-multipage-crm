@@ -101,6 +101,7 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	uiI18nHandler.AI = aiHandler
 
 	inboxHandler := handlers.NewInboxHandler(db, cfg)
+	inboxHandler.AI = aiHandler // dịch tin nhắn
 	competitorHandler := handlers.NewCompetitorHandler(db, cfg)
 	customerHandler := handlers.NewCustomerHandler(db)
 	webhookHandler := handlers.NewWebhookHandler(db, cfg, aiHandler)
@@ -288,6 +289,26 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		inboxGroup.GET("/conversations/:id/messages", inboxHandler.GetMessages)
 		inboxGroup.POST("/conversations/:id/messages", inboxHandler.SendMessage)
 		inboxGroup.PUT("/conversations/:id/crm", inboxHandler.UpdateConversationCRM)
+		// Gắn thẻ khách, chia khách cho nhân viên, cài đặt chia khách (inbox_crm.go)
+		inboxGroup.GET("/meta", inboxHandler.InboxMeta)
+		inboxGroup.POST("/tags", inboxHandler.CreateTag)
+		inboxGroup.PUT("/tags/:id", inboxHandler.UpdateTag)
+		inboxGroup.DELETE("/tags/:id", inboxHandler.DeleteTag)
+		inboxGroup.PUT("/conversations/:id/tags", inboxHandler.SetConversationTags)
+		inboxGroup.PUT("/conversations/:id/assign", inboxHandler.AssignConversation)
+		inboxGroup.PUT("/settings", inboxHandler.SaveInboxSettings)
+		// Dịch tin nhắn khách / tin nhân viên (inbox_translate.go)
+		inboxGroup.POST("/translate", inboxHandler.TranslateChat)
+		inboxGroup.PUT("/conversations/:id/lang", inboxHandler.SetCustomerLang)
+		// Quản lý bình luận trên bài viết của Fanpage (inbox_comments.go)
+		inboxGroup.GET("/comments", inboxHandler.ListComments)
+		inboxGroup.POST("/comments/sync", inboxHandler.SyncComments)
+		inboxGroup.PUT("/comments/:id", inboxHandler.UpdateComment)
+		inboxGroup.POST("/comments/:id/reply", inboxHandler.ReplyComment)
+		inboxGroup.POST("/comments/:id/hide", inboxHandler.HideComment)
+		inboxGroup.POST("/comments/:id/like", inboxHandler.LikeComment)
+		inboxGroup.POST("/comments/:id/private-reply", inboxHandler.PrivateReplyComment)
+		inboxGroup.DELETE("/comments/:id", inboxHandler.DeleteComment)
 	}
 
 	aiGroup := r.Group("/api/v1/ai", jwt, tenant)

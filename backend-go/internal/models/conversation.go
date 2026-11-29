@@ -22,17 +22,20 @@ type Conversation struct {
 	CustomerAddress string     `gorm:"type:text" json:"customer_address"`
 	CareNote        string     `gorm:"type:text" json:"care_note"`
 	NextFollowUpAt  *time.Time `json:"next_follow_up_at"`
+	CustomerLang    string     `gorm:"size:8" json:"customer_lang"` // ngôn ngữ của khách (mã ISO 639-1), tự nhận từ tin nhắn hoặc nhân viên đặt tay
 }
 
 type Message struct {
-	ID             uint      `gorm:"primaryKey" json:"id"`
-	ConversationID uint      `gorm:"index;not null" json:"conversation_id"`
-	FBMessageID    string    `gorm:"size:150;uniqueIndex" json:"fb_message_id"`
-	SenderType     string    `gorm:"size:20;not null" json:"sender_type"` // customer | page
-	SenderName     string    `gorm:"size:200" json:"sender_name"`
-	Content        string    `gorm:"type:text;not null" json:"content"`
-	AttachmentURL  string    `gorm:"type:text" json:"attachment_url"`
-	AttachmentType string    `gorm:"size:30" json:"attachment_type"` // image | file
-	SentAt         time.Time `gorm:"index" json:"sent_at"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID             uint   `gorm:"primaryKey" json:"id"`
+	ConversationID uint   `gorm:"index;not null" json:"conversation_id"`
+	FBMessageID    string `gorm:"size:150;uniqueIndex" json:"fb_message_id"`
+	SenderType     string `gorm:"size:20;not null" json:"sender_type"` // customer | page
+	SenderName     string `gorm:"size:200" json:"sender_name"`
+	Content        string `gorm:"type:text;not null" json:"content"`
+	AttachmentURL  string `gorm:"type:text" json:"attachment_url"`
+	AttachmentType string `gorm:"size:30" json:"attachment_type"` // image | file
+	// Tin do nhân viên gửi đã được dịch: Content là bản khách nhận, đây là bản gốc nhân viên đã viết
+	OriginalContent string    `gorm:"type:text" json:"original_content"`
+	SentAt          time.Time `gorm:"index" json:"sent_at"`
+	CreatedAt       time.Time `json:"created_at"`
 }

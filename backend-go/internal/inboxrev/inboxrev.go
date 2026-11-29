@@ -29,7 +29,13 @@ func Current() int64 { return rev.Load() }
 // Bump báo "hộp thư vừa thay đổi".
 func Bump() { rev.Add(1) }
 
-func watched(table string) bool { return table == "conversations" || table == "messages" }
+func watched(table string) bool {
+	switch table {
+	case "conversations", "messages", "inbox_tags", "conversation_tags", "inbox_settings":
+		return true
+	}
+	return false
+}
 
 // Register gắn callback vào GORM: mọi INSERT / UPDATE / DELETE thành công trên bảng hộp thư
 // (và thực sự thay đổi dòng nào đó) đều tăng số phiên bản.

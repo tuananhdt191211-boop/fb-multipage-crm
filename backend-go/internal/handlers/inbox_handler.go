@@ -27,6 +27,7 @@ type InboxHandler struct {
 	DB         *gorm.DB
 	Cfg        *config.Config
 	HTTPClient *http.Client
+	AI         *AIHandler // dịch tin nhắn (gán trong main.go)
 }
 
 type quickReplyTemplate struct {
@@ -55,6 +56,7 @@ func (conversationWithCRM) TableName() string {
 
 func NewInboxHandler(db *gorm.DB, cfg *config.Config) *InboxHandler {
 	_ = db.AutoMigrate(&models.Conversation{}, &models.Message{}, &conversationWithCRM{})
+	migrateInboxCRM(db)
 	h := &InboxHandler{
 		DB:         db,
 		Cfg:        cfg,
@@ -132,6 +134,9 @@ func (h *InboxHandler) ListConversations(c *gin.Context) {
 	search := strings.TrimSpace(c.Query("q"))
 
 	query := h.DB.Model(&conversationWithCRM{}).Where("workspace_id = ?", ws)
+	if restricted, uid := staffScope(h.DB, c); restricted { // chủ bật "nhân viên chỉ thấy khách được giao"
+		query = query.Where("assigned_user_id = ?", uid)
+	}
 	if pageID != "" && pageID != "all" {
 		query = query.Where("page_id = ?", pageID)
 	}
@@ -152,8 +157,14 @@ func (h *InboxHandler) ListConversations(c *gin.Context) {
 		return
 	}
 
+	tagIDs := h.tagIDsByConversation(ws)
+	listed := make([]conversationListItem, len(conversations))
 	for i := range conversations {
 		conversations[i].CustomerAvatar = sanitizeAvatarURL(conversations[i].CustomerAvatar)
+		listed[i] = conversationListItem{conversationWithCRM: conversations[i], TagIDs: tagIDs[conversations[i].ID]}
+		if listed[i].TagIDs == nil {
+			listed[i].TagIDs = []uint{}
+		}
 	}
 
 	var pages []models.FacebookPage
@@ -163,9 +174,15 @@ func (h *InboxHandler) ListConversations(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"conversations": conversations,
+		"conversations": listed,
 		"pages":         pages,
 	})
+}
+
+// conversationListItem: hội thoại trong danh sách, kèm các thẻ đã gắn
+type conversationListItem struct {
+	conversationWithCRM
+	TagIDs []uint `json:"tag_ids"`
 }
 
 // TryAutoReplyWithTemplates kiểm tra và tự động gửi tin nhắn mẫu đã lưu (kèm ảnh nếu có) nếu khớp từ khóa
@@ -522,6 +539,8 @@ func (h *InboxHandler) syncSinglePageConversations(page models.FacebookPage, lim
 					continue
 				}
 				nc = ex
+			} else {
+				autoAssignNew(h.DB, &nc) // khách mới được chia cho nhân viên (nếu chủ bật)
 			}
 			conv = &nc
 			convByThread[thread.ID] = conv
@@ -666,7 +685,7 @@ func (h *InboxHandler) GetMessages(c *gin.Context) {
 
 	var conv conversationWithCRM
 	convRes := h.DB.Where("id = ? AND workspace_id = ?", id, wsID(c)).Limit(1).Find(&conv)
-	if convRes.Error != nil || convRes.RowsAffected == 0 {
+	if convRes.Error != nil || convRes.RowsAffected == 0 || hiddenFromStaff(h.DB, c, conv.AssignedUserID) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy hội thoại"})
 		return
 	}
@@ -693,6 +712,8 @@ type sendMessageReq struct {
 	Content    string   `json:"content"`
 	ImageURLs  []string `json:"image_urls"`
 	MessageTag string   `json:"message_tag"`
+	// Khi nhân viên gửi bản đã dịch: Content là bản khách nhận, OriginalContent là bản nhân viên đã viết (chỉ để hiển thị)
+	OriginalContent string `json:"original_content"`
 }
 
 // SendMessage gửi tin nhắn văn bản và/hoặc nhiều hình ảnh từ Page tới khách hàng qua Facebook Send API (hỗ trợ Message Tag sau 24h)
@@ -725,7 +746,7 @@ func (h *InboxHandler) SendMessage(c *gin.Context) {
 
 	var conv models.Conversation
 	convRes := h.DB.Where("id = ? AND workspace_id = ?", id, wsID(c)).Limit(1).Find(&conv)
-	if convRes.Error != nil || convRes.RowsAffected == 0 {
+	if convRes.Error != nil || convRes.RowsAffected == 0 || hiddenFromStaff(h.DB, c, conv.AssignedUserID) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy hội thoại"})
 		return
 	}
@@ -829,6 +850,9 @@ func (h *InboxHandler) SendMessage(c *gin.Context) {
 			Content:        trimmedText,
 			SentAt:         now,
 		}
+		if orig := cutRunes(strings.TrimSpace(req.OriginalContent), translateMaxRunes); orig != "" && orig != trimmedText {
+			textMsg.OriginalContent = orig
+		}
 		_ = h.DB.Create(&textMsg).Error
 		createdMessages = append(createdMessages, textMsg)
 
@@ -915,7 +939,7 @@ func (h *InboxHandler) UpdateConversationCRM(c *gin.Context) {
 	}
 
 	var conv conversationWithCRM
-	if err := h.DB.Where("id = ? AND workspace_id = ?", id, wsID(c)).First(&conv).Error; err != nil {
+	if err := h.DB.Where("id = ? AND workspace_id = ?", id, wsID(c)).First(&conv).Error; err != nil || hiddenFromStaff(h.DB, c, conv.AssignedUserID) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy hội thoại"})
 		return
 	}

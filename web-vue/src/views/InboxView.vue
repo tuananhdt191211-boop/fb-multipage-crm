@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   ArrowLeft,
@@ -11,8 +11,10 @@ import {
   Hash,
   ImagePlus,
   KeyRound,
+  Languages,
   Layers,
   Loader2,
+  MessageCircle,
   MessageSquare,
   Plus,
   RefreshCw,
@@ -20,6 +22,7 @@ import {
   Search,
   Send,
   ShieldCheck,
+  Settings2,
   SlidersHorizontal,
   Sparkles,
   Tag,
@@ -29,8 +32,14 @@ import {
   Zap
 } from 'lucide-vue-next'
 import { api } from '../lib/api'
-import { uiLocaleTag } from '../lib/uiI18n'
+import { UI_LANGS, ui, uiLocaleTag } from '../lib/uiI18n'
+import { isTranslatable, translateTexts, type TrItem } from '../lib/inboxTranslate'
 import AIConfigModal from '../components/AIConfigModal.vue'
+import AssigneePicker from '../components/inbox/AssigneePicker.vue'
+import ConversationTagPicker from '../components/inbox/ConversationTagPicker.vue'
+import InboxComments from '../components/inbox/InboxComments.vue'
+import InboxSettingsDialog from '../components/inbox/InboxSettingsDialog.vue'
+import { apiMessage, assigneeById, inboxMeta, loadInboxMeta, tagById, tagStyle } from '../lib/inboxCrm'
 import { useAuthStore } from '../stores/auth.stores'
 import type { FacebookPageItem } from '../types/page'
 
@@ -50,6 +59,9 @@ interface ConversationItem {
   customer_address?: string
   care_note?: string
   next_follow_up_at?: string | null
+  assigned_user_id?: number | null
+  tag_ids?: number[]
+  customer_lang?: string // ngôn ngữ của khách (mã ISO 639-1), tự nhận từ tin nhắn đã dịch
 }
 
 interface MessageItem {
@@ -61,6 +73,7 @@ interface MessageItem {
   content: string
   attachment_url?: string
   attachment_type?: string
+  original_content?: string // tin nhân viên gửi đã dịch: bản gốc nhân viên đã viết
   sent_at: string
 }
 
@@ -107,7 +120,12 @@ const selectedConv = ref<ConversationItem | null>(null)
 const pageSettingsMap = ref<Record<string, PageSettingMeta>>({})
 
 const selectedPageFilter = ref('all')
-const readFilter = ref<'all' | 'unread'>('all')
+const readFilter = ref<'all' | 'unread' | 'mine' | 'none'>('all') // thẻ lọc nhanh: tất cả | chưa đọc | của tôi | chưa giao
+const tagFilter = ref(0) // 0 = mọi thẻ
+const showMoreFilters = ref(false) // ô lọc nâng cao (trạng thái chăm sóc, thẻ, ngày) mặc định thu gọn cho danh sách đỡ chật
+const showInboxSettings = ref(false)
+const mode = ref<'messages' | 'comments'>('messages') // Hộp thư có hai tab: Tin nhắn | Bình luận
+const commentsNew = ref(0) // số bình luận cần trả lời (hiện trên thẻ "Bình luận")
 const leadStatusFilter = ref<'all' | 'hesitant' | 'closed' | 'follow_up'>('all')
 const dateFilter = ref('')
 const searchQuery = ref('')
@@ -655,7 +673,12 @@ const filteredConversations = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   return conversations.value.filter((c) => {
     const matchPage = selectedPageFilter.value === 'all' || c.page_id === selectedPageFilter.value
-    const matchUnread = readFilter.value === 'all' || c.unread_count > 0
+    const matchUnread =
+      readFilter.value === 'all' ||
+      (readFilter.value === 'unread' && c.unread_count > 0) ||
+      (readFilter.value === 'mine' && c.assigned_user_id === inboxMeta.me.id) ||
+      (readFilter.value === 'none' && !c.assigned_user_id)
+    const matchTag = !tagFilter.value || (c.tag_ids || []).includes(tagFilter.value)
     const status = c.lead_status || 'new'
     const matchLead = leadStatusFilter.value === 'all' || status === leadStatusFilter.value
 
@@ -675,9 +698,160 @@ const filteredConversations = computed(() => {
       c.last_message.toLowerCase().includes(q) ||
       c.page_name.toLowerCase().includes(q) ||
       tag.includes(q)
-    return matchPage && matchUnread && matchLead && matchDate && matchText
+    return matchPage && matchUnread && matchTag && matchLead && matchDate && matchText
   })
 })
+
+// ----- Thẻ khách & chia khách (xem lib/inboxCrm.ts)
+const myCount = computed(() => conversations.value.filter((c) => c.assigned_user_id === inboxMeta.me.id).length)
+const unassignedCount = computed(() => conversations.value.filter((c) => !c.assigned_user_id).length)
+const staffRestricted = computed(() => inboxMeta.me.role === 'staff' && inboxMeta.settings.staff_only_assigned)
+const moreFilterCount = computed(() => (leadStatusFilter.value !== 'all' ? 1 : 0) + (tagFilter.value ? 1 : 0) + (dateFilter.value ? 1 : 0))
+
+function onTagsChanged(conv: ConversationItem, ids: number[]) {
+  conv.tag_ids = ids
+  void loadInboxMeta(true) // cập nhật số khách của mỗi thẻ
+}
+
+function onAssigned(conv: ConversationItem, userId: number | null) {
+  conv.assigned_user_id = userId
+  void loadInboxMeta(true) // cập nhật số khách mỗi người đang giữ
+  // Nhân viên bị giới hạn: khách vừa chuyển đi sẽ biến mất khỏi danh sách của họ
+  if (staffRestricted.value && userId !== inboxMeta.me.id) {
+    conversations.value = conversations.value.filter((c) => c.id !== conv.id)
+    selectedConv.value = null
+  }
+}
+
+// ----- Bình luận (xem components/inbox/InboxComments.vue)
+async function loadCommentCounts() {
+  if (mode.value === 'comments') return // khi đang xem tab Bình luận, chính tab đó báo số
+  try {
+    const { data } = await api.get('/inbox/comments', { params: { counts_only: 1 } })
+    commentsNew.value = data.counts?.new || 0
+  } catch {
+    /* lần sau thử lại */
+  }
+}
+
+// "Mở hội thoại" từ một bình luận đã nhắn riêng: chuyển sang tab Tin nhắn và chọn đúng khách
+async function openConversationFromComment(id: number) {
+  mode.value = 'messages'
+  let conv = conversations.value.find((c) => c.id === id)
+  if (!conv) {
+    await loadConversations()
+    conv = conversations.value.find((c) => c.id === id)
+  }
+  if (conv) await selectConversation(conv)
+}
+
+// ----- Dịch tin nhắn (khách nói ngôn ngữ khác ↔ nhân viên), xem lib/inboxTranslate.ts
+const autoTranslate = ref(localStorage.getItem('pp_inbox_autotr') === '1') // tự dịch tin khách sang ngôn ngữ của tôi
+const translations = ref<Record<number, TrItem>>({})
+const translatingIds = ref<Record<number, boolean>>({})
+const trError = ref('')
+const composeTranslate = ref(false) // dịch tin tôi viết sang ngôn ngữ của khách trước khi gửi
+const composeLang = ref('en')
+const trPreview = ref<{ original: string; text: string } | null>(null)
+const translatingDraft = ref(false)
+const myLang = computed(() => ui.lang || 'vi')
+const langName = (code?: string) => UI_LANGS.find((l) => l.code === code)?.name || code || ''
+
+function setAutoTranslate(v: boolean) {
+  autoTranslate.value = v
+  localStorage.setItem('pp_inbox_autotr', v ? '1' : '0')
+  if (v) void translateMessages()
+}
+
+async function translateMessages(onlyIds?: number[]) {
+  const conv = selectedConv.value
+  if (!conv) return
+  const todo = messages.value
+    .filter((m) => m.sender_type === 'customer' && isTranslatable(m.content) && !translations.value[m.id] && !translatingIds.value[m.id] && (!onlyIds || onlyIds.includes(m.id)))
+    .slice(-30)
+  if (!todo.length) return
+  todo.forEach((m) => (translatingIds.value[m.id] = true))
+  trError.value = ''
+  try {
+    for (let i = 0; i < todo.length; i += 25) {
+      const part = todo.slice(i, i + 25)
+      const items = await translateTexts(part.map((m) => m.content), myLang.value, { convId: conv.id, role: 'customer' })
+      const next = { ...translations.value }
+      part.forEach((m, j) => {
+        if (items[j]) next[m.id] = items[j]!
+      })
+      translations.value = next
+      // Máy chủ vừa nhớ ngôn ngữ của khách: dùng luôn cho ô soạn tin
+      const lastLang = [...items].reverse().find((it) => it.detected && !it.failed)?.detected
+      if (lastLang && lastLang !== myLang.value && selectedConv.value?.id === conv.id && conv.customer_lang !== lastLang) {
+        conv.customer_lang = lastLang
+        composeLang.value = lastLang
+        composeTranslate.value = true
+      }
+    }
+  } catch (e) {
+    trError.value = apiMessage(e, 'Không dịch được lúc này.')
+  } finally {
+    todo.forEach((m) => delete translatingIds.value[m.id])
+  }
+}
+
+watch(
+  () => [selectedConv.value?.id, messages.value.length, myLang.value],
+  () => {
+    if (autoTranslate.value) void translateMessages()
+  }
+)
+
+// Dịch bản nháp của tôi sang ngôn ngữ của khách; trả về true nếu có thể gửi ngay (không cần xem trước)
+async function previewDraftTranslation(text: string): Promise<boolean> {
+  const conv = selectedConv.value
+  if (!conv) return false
+  translatingDraft.value = true
+  errorMsg.value = ''
+  try {
+    const [it] = await translateTexts([text], composeLang.value, { convId: conv.id, role: 'staff' })
+    if (!it || it.failed || !it.text) {
+      errorMsg.value = 'AI chưa dịch được tin này. Hãy thử lại hoặc gửi bản gốc.'
+      return false
+    }
+    if (it.same) return true // tôi đã viết đúng ngôn ngữ của khách rồi
+    trPreview.value = { original: text, text: it.text }
+    return false
+  } catch (e) {
+    errorMsg.value = apiMessage(e, 'Không dịch được lúc này.')
+    return false
+  } finally {
+    translatingDraft.value = false
+  }
+}
+
+async function setCustomerLang(code: string) {
+  const conv = selectedConv.value
+  composeLang.value = code || composeLang.value
+  trPreview.value = null
+  if (!conv) return
+  try {
+    await api.put(`/inbox/conversations/${conv.id}/lang`, { lang: code })
+    conv.customer_lang = code
+  } catch (e) {
+    errorMsg.value = apiMessage(e, 'Không lưu được ngôn ngữ của khách.')
+  }
+}
+
+function assigneeInitials(id?: number | null): string {
+  const a = assigneeById(id)
+  if (!a) return ''
+  return (
+    a.name
+      .trim()
+      .split(/\s+/)
+      .slice(-2)
+      .map((w) => w[0] || '')
+      .join('')
+      .toUpperCase() || '?'
+  )
+}
 
 function handleAvatarError(key: string) {
   brokenAvatars.value[key] = true
@@ -1164,6 +1338,8 @@ async function loadConversations() {
     ])
     conversations.value = convRes.data.conversations || []
     pages.value = convRes.data.pages || []
+    // Có thẻ lạ (người khác vừa tạo) hoặc lần đầu: nạp lại danh sách thẻ / người nhận khách
+    if (!inboxMeta.loaded || conversations.value.some((c) => (c.tag_ids || []).some((id) => !tagById(id)))) void loadInboxMeta(true)
     if (selectedConv.value) {
       const updated = conversations.value.find((c) => c.id === selectedConv.value?.id)
       if (updated) selectedConv.value = updated
@@ -1206,6 +1382,10 @@ async function handleSyncMessages() {
 async function selectConversation(conv: ConversationItem) {
   const isDifferentPage = selectedConv.value?.page_id !== conv.page_id
   selectedConv.value = conv
+  translations.value = {}
+  trPreview.value = null
+  composeLang.value = conv.customer_lang || composeLang.value || 'en'
+  composeTranslate.value = !!conv.customer_lang && conv.customer_lang !== myLang.value
   pendingImages.value = []
   selectedTargetMsg.value = null
   aiApprovalDraft.value = ''
@@ -1244,10 +1424,33 @@ async function selectConversation(conv: ConversationItem) {
   }
 }
 
-async function handleSendMessage() {
-  if (!selectedConv.value || sending.value) return
-  const text = draftMessage.value.trim()
+function handleSendMessage() {
+  return sendCore(false)
+}
+
+// Gửi nguyên văn bản gốc, bỏ qua bước dịch
+function handleSendRaw() {
+  return sendCore(true)
+}
+
+async function sendCore(raw: boolean) {
+  if (!selectedConv.value || sending.value || translatingDraft.value) return
+  const draft = draftMessage.value.trim()
   const imgs = [...pendingImages.value]
+  if (!draft && imgs.length === 0) return
+
+  // Bật "dịch khi gửi": dịch bản nháp rồi cho xem trước; bấm Gửi lần nữa (hoặc "Gửi bản dịch") mới gửi thật
+  let text = draft
+  let original = ''
+  if (!raw && composeTranslate.value && draft) {
+    if (!trPreview.value) {
+      if (!(await previewDraftTranslation(draft))) return
+    }
+    if (trPreview.value) {
+      text = trPreview.value.text.trim()
+      original = trPreview.value.original
+    }
+  }
   if (!text && imgs.length === 0) return
 
   sending.value = true
@@ -1259,12 +1462,14 @@ async function handleSendMessage() {
       {
         content: text,
         image_urls: imgs,
-        message_tag: selectedMessageTag.value
+        message_tag: selectedMessageTag.value,
+        original_content: original
       }
     )
     const sentList = data.messages || (data.message ? [data.message] : [])
     messages.value.push(...sentList)
     draftMessage.value = ''
+    trPreview.value = null
     pendingImages.value = []
     selectedTargetMsg.value = null
 
@@ -1394,6 +1599,11 @@ function handleKeydown(e: KeyboardEvent) {
   }
 }
 
+// Sửa bản nháp sau khi đã có bản dịch xem trước thì bản dịch cũ không còn đúng nữa
+watch(draftMessage, () => {
+  if (trPreview.value && draftMessage.value.trim() !== trPreview.value.original) trPreview.value = null
+})
+
 onMounted(() => {
   const token = localStorage.getItem('access_token')
   if (!token) {
@@ -1403,12 +1613,18 @@ onMounted(() => {
   if ('Notification' in window && Notification.permission === 'default') {
     Notification.requestPermission().catch(() => {})
   }
+  void loadInboxMeta()
+  void loadCommentCounts()
+  commentCountTimer = window.setInterval(() => document.visibilityState === 'visible' && loadCommentCounts(), 60000)
   loadConversations()
   startInboxWatcher()
 })
 
+let commentCountTimer: number | null = null
+
 onUnmounted(() => {
   stopInboxWatcher()
+  if (commentCountTimer !== null) clearInterval(commentCountTimer)
   if (alertHideTimer !== null) {
     clearTimeout(alertHideTimer)
     alertHideTimer = null
@@ -1452,6 +1668,41 @@ onUnmounted(() => {
       </div>
 
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <!-- Hai phần của Hộp thư: tin nhắn Messenger và bình luận trên bài viết -->
+        <div class="flex rounded-xl bg-slate-100 p-0.5" data-testid="mode-tabs">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-[10px] px-2.5 py-1 text-xs font-bold transition cursor-pointer"
+            :class="mode === 'messages' ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'"
+            data-mode="messages"
+            @click="mode = 'messages'"
+          >
+            <MessageSquare class="h-3.5 w-3.5" /> <span>Tin nhắn</span>
+            <span v-if="totalUnread" class="rounded-full bg-emerald-600 px-1.5 text-[10px] font-bold text-white">{{ totalUnread }}</span>
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-[10px] px-2.5 py-1 text-xs font-bold transition cursor-pointer"
+            :class="mode === 'comments' ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'"
+            data-mode="comments"
+            @click="mode = 'comments'"
+          >
+            <MessageCircle class="h-3.5 w-3.5" /> <span>Bình luận</span>
+            <span v-if="commentsNew" class="rounded-full bg-rose-600 px-1.5 text-[10px] font-bold text-white" data-testid="comments-badge">{{ commentsNew }}</span>
+          </button>
+        </div>
+
+        <button
+          v-if="inboxMeta.me.is_owner && !authStore.viewing"
+          @click="showInboxSettings = true"
+          class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-800 cursor-pointer"
+          title="Thẻ khách & chia khách"
+          data-testid="open-inbox-settings"
+        >
+          <Settings2 class="h-3.5 w-3.5 text-emerald-600" />
+          <span class="hidden md:inline">Thẻ & chia khách</span>
+        </button>
+
         <button
           v-if="authStore.isAdmin && !authStore.viewing"
           @click="showAIConfig = true"
@@ -1499,7 +1750,7 @@ onUnmounted(() => {
     </div>
 
     <!-- Main Workspace (Flexbox đáp ứng tốt trên Mobile, Tablet & Desktop) -->
-    <div class="relative flex min-h-0 flex-1 overflow-hidden">
+    <div v-show="mode === 'messages'" class="relative flex min-h-0 flex-1 overflow-hidden">
       <!-- CỘT 1: Danh sách hội thoại (Trên Mobile tự ẩn khi đã chọn khách để mở khung chat) -->
       <aside
         class="flex min-h-0 w-full flex-col border-r border-slate-200 bg-white md:w-[300px] lg:w-[320px] xl:w-[340px] shrink-0"
@@ -1527,20 +1778,71 @@ onUnmounted(() => {
             />
           </div>
 
-          <div class="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+          <div class="flex gap-1 rounded-xl bg-slate-100 p-1" data-testid="list-tabs">
             <button
               @click="readFilter = 'all'"
-              class="rounded-lg py-1 text-[11px] font-semibold transition cursor-pointer"
+              class="flex-1 whitespace-nowrap rounded-lg py-1 text-[11px] font-semibold transition cursor-pointer"
               :class="readFilter === 'all' ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'"
+              data-tab="all"
             >
-              Tất cả ({{ conversations.length }})
+              <span>Tất cả</span> <span class="ml-0.5 rounded-full bg-slate-200/70 px-1.5 text-[10px]">{{ conversations.length }}</span>
             </button>
             <button
               @click="readFilter = 'unread'"
-              class="rounded-lg py-1 text-[11px] font-semibold transition cursor-pointer"
+              class="flex-1 whitespace-nowrap rounded-lg py-1 text-[11px] font-semibold transition cursor-pointer"
               :class="readFilter === 'unread' ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'"
+              data-tab="unread"
             >
-              Chưa đọc ({{ totalUnread }})
+              <span>Chưa đọc</span> <span class="ml-0.5 rounded-full px-1.5 text-[10px]" :class="totalUnread ? 'bg-emerald-600 text-white' : 'bg-slate-200/70'">{{ totalUnread }}</span>
+            </button>
+            <button
+              v-if="!staffRestricted"
+              @click="readFilter = 'mine'"
+              class="flex-1 whitespace-nowrap rounded-lg py-1 text-[11px] font-semibold transition cursor-pointer"
+              :class="readFilter === 'mine' ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'"
+              data-tab="mine"
+            >
+              <span>Của tôi</span> <span class="ml-0.5 rounded-full bg-slate-200/70 px-1.5 text-[10px]">{{ myCount }}</span>
+            </button>
+            <button
+              v-if="!staffRestricted"
+              @click="readFilter = 'none'"
+              class="flex-1 whitespace-nowrap rounded-lg py-1 text-[11px] font-semibold transition cursor-pointer"
+              :class="readFilter === 'none' ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'"
+              data-tab="none"
+            >
+              <span>Chưa giao</span> <span class="ml-0.5 rounded-full bg-slate-200/70 px-1.5 text-[10px]">{{ unassignedCount }}</span>
+            </button>
+          </div>
+
+          <!-- Bộ lọc nâng cao: thu gọn mặc định để danh sách khách có nhiều chỗ hơn -->
+          <button
+            type="button"
+            class="flex w-full items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+            data-testid="more-filters-toggle"
+            @click="showMoreFilters = !showMoreFilters"
+          >
+            <span class="inline-flex items-center gap-1.5">
+              <SlidersHorizontal class="h-3 w-3" /> Lọc theo thẻ, trạng thái, ngày
+              <span v-if="moreFilterCount" class="rounded-full bg-emerald-600 px-1.5 text-[10px] font-bold text-white">{{ moreFilterCount }}</span>
+            </span>
+            <span class="text-slate-400">{{ showMoreFilters ? '▲' : '▼' }}</span>
+          </button>
+
+          <div v-show="showMoreFilters" class="space-y-2" data-testid="more-filters">
+          <div v-if="inboxMeta.tags.length" class="flex flex-wrap items-center gap-1">
+            <button
+              v-for="t in inboxMeta.tags"
+              :key="t.id"
+              type="button"
+              class="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition cursor-pointer"
+              :class="tagFilter === t.id ? tagStyle(t.color).chip + ' ring-2 ring-slate-400' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'"
+              data-testid="tag-filter"
+              @click="tagFilter = tagFilter === t.id ? 0 : t.id"
+            >
+              <span class="h-1.5 w-1.5 rounded-full" :class="tagStyle(t.color).dot" />
+              <span data-i18n="skip">{{ t.name }}</span>
+              <span class="text-slate-400">{{ t.count }}</span>
             </button>
           </div>
 
@@ -1592,6 +1894,7 @@ onUnmounted(() => {
             >
               Xóa ngày
             </button>
+          </div>
           </div>
         </div>
 
@@ -1703,6 +2006,28 @@ onUnmounted(() => {
                       :class="getBadgeStyle(pageSettingsMap[conv.page_id]?.tag_color).dot"
                     />
                     <span>{{ pageSettingsMap[conv.page_id].product_tag }}</span>
+                  </span>
+
+                  <template v-for="tid in conv.tag_ids || []" :key="tid">
+                    <span
+                      v-if="tagById(tid)"
+                      class="inline-flex max-w-[110px] shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold"
+                      :class="tagStyle(tagById(tid)!.color).chip"
+                      data-testid="card-tag"
+                    >
+                      <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="tagStyle(tagById(tid)!.color).dot" />
+                      <span class="truncate" data-i18n="skip">{{ tagById(tid)!.name }}</span>
+                    </span>
+                  </template>
+
+                  <span
+                    v-if="conv.assigned_user_id && assigneeById(conv.assigned_user_id)"
+                    class="inline-flex shrink-0 items-center gap-1 rounded-md bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-white"
+                    :title="assigneeById(conv.assigned_user_id)!.name"
+                    data-testid="card-assignee"
+                  >
+                    <UserCheck class="h-2.5 w-2.5" />
+                    <span data-i18n="skip">{{ assigneeInitials(conv.assigned_user_id) }}</span>
                   </span>
 
                   <span class="inline-flex max-w-[130px] items-center gap-1 truncate rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
@@ -1831,6 +2156,19 @@ onUnmounted(() => {
             </div>
           </div>
 
+          <!-- Người phụ trách + thẻ của khách (đổi tại chỗ, không cần mở bảng bên phải) -->
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-slate-100 bg-white px-3 sm:px-4 py-1.5" data-testid="conv-crm-bar">
+            <AssigneePicker :key="'as' + selectedConv.id" :conv-id="selectedConv.id" :assigned-user-id="selectedConv.assigned_user_id" @changed="(uid) => onAssigned(selectedConv!, uid)" />
+            <ConversationTagPicker :key="'tg' + selectedConv.id" :conv-id="selectedConv.id" :tag-ids="selectedConv.tag_ids || []" @changed="(ids) => onTagsChanged(selectedConv!, ids)" />
+            <label class="ml-auto inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-slate-600" data-testid="auto-translate">
+              <input type="checkbox" class="h-3.5 w-3.5 accent-emerald-600" :checked="autoTranslate" @change="setAutoTranslate(($event.target as HTMLInputElement).checked)" />
+              <Languages class="h-3.5 w-3.5 text-emerald-600" />
+              <span>Tự dịch tin khách sang</span>
+              <b class="text-slate-800" data-i18n="skip">{{ langName(myLang) }}</b>
+            </label>
+          </div>
+          <p v-if="trError" class="border-b border-red-100 bg-red-50 px-4 py-1 text-[11px] font-semibold text-red-700" data-testid="tr-error">{{ trError }}</p>
+
           <!-- Vùng nội dung tin nhắn -->
           <div ref="chatBoxRef" class="flex-1 space-y-3 overflow-y-auto px-3 sm:px-5 py-4">
             <div v-if="loadingMessages" class="flex items-center justify-center gap-2 py-8 text-xs text-slate-500">
@@ -1920,6 +2258,24 @@ onUnmounted(() => {
                     <p v-if="msg.content" data-i18n="skip" :class="{ 'mt-2': msg.attachment_url }" class="whitespace-pre-wrap break-words">
                       {{ msg.content }}
                     </p>
+                    <!-- Bản dịch tin của khách (sang ngôn ngữ của tôi) -->
+                    <p
+                      v-if="msg.sender_type === 'customer' && translations[msg.id] && !translations[msg.id]!.same && !translations[msg.id]!.failed"
+                      data-i18n="skip"
+                      class="mt-1.5 whitespace-pre-wrap break-words border-t border-slate-200 pt-1.5 text-[12.5px] italic text-emerald-800"
+                      data-testid="msg-translation"
+                    >
+                      {{ translations[msg.id]!.text }}
+                    </p>
+                    <!-- Tin nhân viên gửi đã dịch: hiện bản gốc đã viết -->
+                    <p
+                      v-if="msg.sender_type === 'page' && msg.original_content"
+                      data-i18n="skip"
+                      class="mt-1.5 whitespace-pre-wrap break-words border-t border-white/30 pt-1.5 text-[12px] italic text-emerald-100"
+                      data-testid="msg-original"
+                    >
+                      {{ msg.original_content }}
+                    </p>
                   </div>
 
                   <button
@@ -1943,6 +2299,16 @@ onUnmounted(() => {
                 <span class="mt-1 px-1 text-[10px] text-slate-400">
                   {{ msg.sender_type === 'page' ? selectedConv.page_name : selectedConv.customer_name }} •
                   {{ formatFullTime(msg.sent_at) }}
+                  <button
+                    v-if="msg.sender_type === 'customer' && isTranslatable(msg.content) && !translations[msg.id]"
+                    type="button"
+                    class="ml-1 inline-flex items-center gap-0.5 font-bold text-emerald-700 hover:underline cursor-pointer disabled:opacity-50"
+                    :disabled="translatingIds[msg.id]"
+                    data-testid="translate-msg"
+                    @click="translateMessages([msg.id])"
+                  >
+                    <Languages class="h-3 w-3" /> Dịch
+                  </button>
                 </span>
               </div>
 
@@ -2143,6 +2509,39 @@ onUnmounted(() => {
               <div v-if="uploadingImages" class="flex items-center gap-1.5 px-2 text-xs text-emerald-700 font-semibold">
                 <Loader2 class="h-4 w-4 animate-spin" />
                 <span>Đang tải ảnh...</span>
+              </div>
+            </div>
+
+            <!-- Dịch tin của tôi sang ngôn ngữ của khách trước khi gửi -->
+            <div class="flex flex-wrap items-center gap-2 text-[11px]" data-testid="compose-translate-bar">
+              <label class="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-slate-600">
+                <input v-model="composeTranslate" type="checkbox" class="h-3.5 w-3.5 accent-emerald-600" data-testid="compose-translate" @change="trPreview = null" />
+                <Languages class="h-3.5 w-3.5 text-emerald-600" />
+                <span>Dịch tin nhắn của tôi sang</span>
+              </label>
+              <select
+                v-model="composeLang"
+                data-i18n="skip"
+                class="rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-800 outline-none focus:border-emerald-600"
+                data-testid="compose-lang"
+                @change="setCustomerLang(composeLang)"
+              >
+                <option v-for="l in UI_LANGS" :key="l.code" :value="l.code">{{ l.name }}</option>
+              </select>
+              <span v-if="translatingDraft" class="inline-flex items-center gap-1 font-semibold text-slate-500"><Loader2 class="h-3 w-3 animate-spin" /> <span>Đang dịch...</span></span>
+            </div>
+
+            <!-- Xem trước bản dịch: kiểm tra / sửa trước khi gửi -->
+            <div v-if="trPreview" class="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5" data-testid="tr-preview">
+              <div class="flex items-center justify-between text-[11px] font-bold text-emerald-800">
+                <span>Khách sẽ nhận bản dịch này (bạn có thể sửa):</span>
+                <button type="button" class="rounded-md px-1.5 py-0.5 text-slate-500 hover:bg-white hover:text-slate-800 cursor-pointer" @click="trPreview = null">Hủy</button>
+              </div>
+              <textarea v-model="trPreview.text" rows="3" data-i18n="skip" class="w-full resize-y rounded-lg border border-emerald-200 bg-white px-2.5 py-2 text-sm text-slate-900 outline-none focus:border-emerald-600" data-testid="tr-preview-text" />
+              <p class="text-[11px] text-slate-500"><span>Bản gốc của bạn:</span> <i data-i18n="skip">{{ trPreview.original }}</i></p>
+              <div class="flex justify-end gap-2">
+                <button type="button" class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer" data-testid="tr-send-raw" @click="handleSendRaw">Gửi bản gốc</button>
+                <button type="button" class="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer disabled:opacity-50" :disabled="sending || !trPreview.text.trim()" data-testid="tr-send" @click="handleSendMessage">Gửi bản dịch</button>
               </div>
             </div>
 
@@ -2711,6 +3110,9 @@ onUnmounted(() => {
       </aside>
     </div>
 
+    <!-- Bình luận trên bài viết của Fanpage -->
+    <InboxComments v-if="mode === 'comments'" :pages="pages" @open-conversation="openConversationFromComment" @counts="(n) => (commentsNew = n)" />
+
     <!-- Notify nổi khi có tin nhắn mới cần rep -->
     <transition name="fade">
       <div
@@ -2750,6 +3152,9 @@ onUnmounted(() => {
         </button>
       </div>
     </transition>
+
+    <!-- Cài đặt thẻ khách & chia khách (chủ tài khoản) -->
+    <InboxSettingsDialog v-if="showInboxSettings" @close="showInboxSettings = false" @changed="loadConversations()" />
 
     <!-- Modal Cài đặt API Key AI -->
     <AIConfigModal v-if="showAIConfig" @close="showAIConfig = false" />

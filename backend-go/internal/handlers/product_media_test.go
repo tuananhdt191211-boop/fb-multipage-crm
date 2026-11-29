@@ -53,6 +53,11 @@ func newProductEnv(t *testing.T) *productEnv {
 	}
 	var name string
 	db.Raw("SELECT current_database()").Scan(&name)
+	t.Cleanup(func() { // trả kết nối sau mỗi test: Postgres chỉ cho 100 kết nối, hàng chục test mở mới sẽ làm cạn
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
 	if !strings.HasSuffix(name, "_test") {
 		t.Fatalf("TỪ CHỐI chạy trên database %q: tên phải kết thúc bằng _test", name)
 	}

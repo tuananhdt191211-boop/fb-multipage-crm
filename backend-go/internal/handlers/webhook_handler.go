@@ -105,6 +105,11 @@ func (h *WebhookHandler) HandleWebhook(c *gin.Context) {
 				} `json:"postback"`
 				Optin *MarketingOptinEvent `json:"optin"`
 			} `json:"messaging"`
+			// Thay đổi trên Page (trường "feed": bình luận mới / sửa / xoá / ẩn) — xem inbox_comments.go
+			Changes []struct {
+				Field string          `json:"field"`
+				Value json.RawMessage `json:"value"`
+			} `json:"changes"`
 		} `json:"entry"`
 	}
 
@@ -121,6 +126,16 @@ func (h *WebhookHandler) HandleWebhook(c *gin.Context) {
 			var page models.FacebookPage
 			if h.DB.Where("page_id = ? AND is_connected = ?", pageID, true).First(&page).Error != nil {
 				continue
+			}
+
+			for _, ch := range entry.Changes {
+				if ch.Field != "feed" {
+					continue
+				}
+				var v feedValue
+				if json.Unmarshal(ch.Value, &v) == nil {
+					ingestFeedComment(h.DB, h.HTTPClient, h.getEncryptionKey(), page, v)
+				}
 			}
 
 			for _, event := range entry.Messaging {
@@ -234,6 +249,7 @@ func (h *WebhookHandler) handleCustomerInteraction(
 			UnreadCount:     1,
 		}
 		_ = h.DB.Create(&conv).Error
+		autoAssignNew(h.DB, &conv) // khách mới được chia cho nhân viên (nếu chủ bật)
 	} else {
 		conv.LastMessage = content
 		conv.LastMessageTime = now

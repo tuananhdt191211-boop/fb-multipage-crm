@@ -12,7 +12,7 @@ func TestBumpIncreasesRevision(t *testing.T) {
 }
 
 func TestWatchedTables(t *testing.T) {
-	for _, tb := range []string{"conversations", "messages"} {
+	for _, tb := range []string{"conversations", "messages", "inbox_tags", "conversation_tags", "inbox_settings"} {
 		if !watched(tb) {
 			t.Errorf("%s should be watched", tb)
 		}
