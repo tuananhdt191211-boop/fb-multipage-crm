@@ -197,7 +197,10 @@ export const UI_VI = {
   next_ship: 'Đơn hàng được đóng gói và giao đi',
   next_receive: 'Bạn nhận hàng tại địa chỉ đã cung cấp',
   keep_order_code: 'Hãy lưu lại mã đơn hàng để tra cứu khi cần.',
-  order_details: 'Chi tiết đơn hàng'
+  order_details: 'Chi tiết đơn hàng',
+  cookie_text: 'Chúng tôi dùng cookie để đo lường quảng cáo và cải thiện trải nghiệm mua sắm của bạn.',
+  cookie_accept: 'Đồng ý',
+  cookie_decline: 'Từ chối'
 } as const
 
 export type UiKey = keyof typeof UI_VI

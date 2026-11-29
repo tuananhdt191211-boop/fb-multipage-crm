@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowLeft, ExternalLink, Globe, Loader2, Pencil, Plus, Trash2 } from 'lucide-vue-next'
+import { ArrowLeft, ExternalLink, Globe, Loader2, Megaphone, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import { api } from '../lib/api'
 import { isCustomDomainHost } from '../lib/storeHost'
 import DomainDialog from '../components/store/DomainDialog.vue'
+import TrackingDialog from '../components/store/TrackingDialog.vue'
 import type { Site } from '../types/store'
 
 const router = useRouter()
@@ -34,6 +35,13 @@ function customDomain(s: Site) {
   return s.domain && isCustomDomainHost(s.domain) ? s.domain : ''
 }
 
+const trackingSite = ref<Site | null>(null) // hộp thoại "Quảng cáo" (pixel Facebook / Google)
+// Địa chỉ web để gắn UTM: tên miền riêng nếu có, không thì /s/<slug>
+const trackingUrl = computed(() => {
+  const s = trackingSite.value
+  if (!s) return ''
+  return customDomain(s) ? `https://${customDomain(s)}` : publicUrl(s)
+})
 const domainSite = ref<Site | null>(null)
 function onDomainUpdated(d: { domain: string; status: string; error: string }) {
   if (!domainSite.value) return
@@ -224,6 +232,13 @@ onMounted(loadSites)
               <Globe class="h-3.5 w-3.5" /> Tên miền
             </button>
             <button
+              class="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold hover:bg-slate-50"
+              data-testid="site-tracking-link"
+              @click="trackingSite = s"
+            >
+              <Megaphone class="h-3.5 w-3.5" /> Quảng cáo
+            </button>
+            <button
               class="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold hover:bg-slate-50 disabled:opacity-50"
               :disabled="busyId === s.id"
               @click="togglePublish(s)"
@@ -243,6 +258,7 @@ onMounted(loadSites)
     </div>
 
     <DomainDialog v-if="domainSite" :site="domainSite" @close="domainSite = null" @updated="onDomainUpdated" />
+    <TrackingDialog v-if="trackingSite" :site="trackingSite" :site-url="trackingUrl" @close="trackingSite = null" />
 
     <div v-if="showCreate" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div class="w-full max-w-md space-y-4 rounded-2xl bg-white p-6">

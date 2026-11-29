@@ -185,5 +185,8 @@ export const UI_EN: Record<UiKey, string> = {
   next_ship: 'Your order is packed and shipped',
   next_receive: 'You receive it at the address you provided',
   keep_order_code: 'Keep your order code in case you need to look it up.',
-  order_details: 'Order details'
+  order_details: 'Order details',
+  cookie_text: 'We use cookies to measure advertising and improve your shopping experience.',
+  cookie_accept: 'Accept',
+  cookie_decline: 'Decline'
 }

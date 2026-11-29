@@ -96,6 +96,9 @@ type ShopOrder struct {
 	GatewayTxn   string     `gorm:"size:120" json:"gateway_txn"`
 	PaidAt       *time.Time `json:"paid_at"`
 	TrackSID     string     `gorm:"column:track_sid;size:40;index" json:"-"` // phiên theo dõi (thống kê) đã tạo đơn này
+	AttrJSON     string     `gorm:"type:text" json:"-"`                      // mã click quảng cáo + IP / trình duyệt lúc đặt (xem site_tracking.go)
+	AdsSent      string     `gorm:"size:10" json:"-"`                        // "" | sending | done | failed | skipped: đã gửi Purchase về Meta / GA4 chưa
+	AdsLog       string     `gorm:"size:300" json:"-"`
 	StockApplied bool       `json:"-"`
 	CreatedAt    time.Time  `gorm:"index" json:"created_at"`
 	UpdatedAt    time.Time  `json:"updated_at"`
@@ -319,6 +322,8 @@ type createOrderReq struct {
 	ReturnBase    string `json:"return_base"` // origin của web công khai, để VNPay chuyển khách về
 	Currency      string `json:"currency"`    // tiền tệ khách đang xem (PayPal / Stripe)
 	TrackSID      string `json:"track_sid"`   // mã phiên của bộ thống kê (không bắt buộc)
+	// Mã click quảng cáo (fbc / gclid...) + đã đồng ý cookie chưa: để gửi đơn về Meta / Google (site_tracking.go)
+	Attr *orderAttr `json:"attr"`
 }
 
 func trimTo(s string, n int) string {
@@ -541,6 +546,10 @@ func (h *StorefrontHandler) CreatePublicOrder(c *gin.Context) {
 	if trackIDRe.MatchString(req.TrackSID) {
 		o.TrackSID = req.TrackSID
 	}
+	// Mã click quảng cáo + IP / trình duyệt của khách, để máy chủ gửi "Purchase" về Meta / Google sau này
+	if raw, err := json.Marshal(cleanAttr(req.Attr, c.ClientIP(), c.Request.UserAgent())); err == nil {
+		o.AttrJSON = string(raw)
+	}
 	if o.PaymentMethod == "vnpay" || o.PaymentMethod == "paypal" || o.PaymentMethod == "stripe" {
 		o.PaymentStatus = "pending"
 	}
@@ -572,6 +581,9 @@ func (h *StorefrontHandler) CreatePublicOrder(c *gin.Context) {
 	}
 
 	h.sessionOrdered(sf.ID, o.TrackSID)
+	if o.PaymentMethod == "cod" {
+		go h.sendOrderPurchase(o.ID) // đơn trả tiền trước thì gửi khi đã thanh toán (markOrderPaid / IPN VNPay)
+	}
 
 	resp := gin.H{"code": o.Code, "token": o.AccessToken, "total": o.Total, "payment_method": o.PaymentMethod}
 	if o.PaymentMethod == "vnpay" {
@@ -805,6 +817,9 @@ func (h *StorefrontHandler) VnpayIPN(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"RspCode": "99", "Message": "Unknow error"})
 		return
+	}
+	if success {
+		go h.sendOrderPurchase(o.ID)
 	}
 	c.JSON(http.StatusOK, gin.H{"RspCode": "00", "Message": "Confirm Success"})
 }

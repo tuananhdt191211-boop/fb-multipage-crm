@@ -3,6 +3,7 @@ import { api } from './api'
 import { parseTheme } from './theme'
 import { initLocale, localizeBlocks, localizeProducts, parseI18n } from './i18n'
 import { startTracking } from './analytics'
+import { initAdTracking } from './adTracking'
 import { composeForSettings, parseBlockList, type PageKind, type PublicPageRef } from './pages'
 import { localizeMenus, parseMenus } from './menus'
 import { emptySettings, parsePageSettings, parseSiteSeo, type PageSettings } from './seo'
@@ -72,6 +73,7 @@ export function loadPublicSite(params: { slug?: string; domain?: string }): Prom
       initLocale(site.slug, site.i18n)
       setSiteCategories(site.slug, site.categories) // để liên kết category:<id> đổi được thành /c/<slug>
       startTracking(site.slug) // thống kê: bắt đầu gửi sự kiện đã xếp hàng
+      void initAdTracking(site.slug) // pixel quảng cáo (Meta / Google), đồng ý cookie, mã click quảng cáo
       return site
     })
   p.catch(() => cache.delete(key))

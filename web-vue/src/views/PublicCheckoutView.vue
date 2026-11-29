@@ -6,6 +6,7 @@ import { CreditCard, Globe, Loader2, Lock, Minus, Plus, Trash2, Truck, Wallet } 
 import PublicShell from '../components/store/PublicShell.vue'
 import { api } from '../lib/api'
 import { flushNow, track, trackSid, type TrackType } from '../lib/analytics'
+import { getOrderAttr } from '../lib/adTracking'
 import { loadPublicProduct, loadPublicSite, localizeSite } from '../lib/publicSite'
 import { applyPublicSeo } from '../lib/seoHead'
 import { formatVndPlain, isForeignCurrency, locale, money, t, variantLabel } from '../lib/i18n'
@@ -150,7 +151,8 @@ async function submit() {
       ...f,
       return_base: window.location.origin,
       currency: locale.currency,
-      track_sid: trackSid()
+      track_sid: trackSid(),
+      attr: getOrderAttr() // mã click quảng cáo + đã đồng ý cookie chưa → máy chủ gửi "Purchase" về Meta / Google
     }, { headers: customerHeaders(slug.value) })
     rememberInfo()
     flushNow()

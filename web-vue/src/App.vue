@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Eye } from 'lucide-vue-next'
 import AppShell from './components/AppShell.vue'
+import CookieConsent from './components/store/CookieConsent.vue'
 import { useAuthStore } from './stores/auth.stores'
 
 const route = useRoute()
@@ -32,4 +33,6 @@ const useShell = computed(() => Boolean(route.meta.requiresAuth) && !route.meta.
     <router-view />
   </AppShell>
   <router-view v-else />
+  <!-- Đồng ý cookie của web bán hàng công khai (tự ẩn nếu không cần hỏi) -->
+  <CookieConsent />
 </template>

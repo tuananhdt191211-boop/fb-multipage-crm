@@ -140,6 +140,7 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	r.GET("/api/v1/storefront/public/vnpay-return", storefrontHandler.VnpayReturnCheck)
 	r.POST("/api/v1/storefront/public/subscribe", storefrontHandler.PublicSubscribe)
 	r.POST("/api/v1/storefront/public/track", storefrontHandler.TrackEvents)
+	r.GET("/api/v1/storefront/public/tracking", storefrontHandler.PublicTracking) // ID pixel / chế độ cookie cho web bán hàng
 	// Tài khoản khách hàng của từng website
 	r.POST("/api/v1/storefront/public/customers/register", storefrontHandler.CustomerRegister)
 	r.POST("/api/v1/storefront/public/customers/login", storefrontHandler.CustomerLogin)
@@ -211,6 +212,9 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		storefrontGroup.PATCH("/sites/:id/orders/:oid", storefrontHandler.UpdateOrderStatus)
 		storefrontGroup.GET("/sites/:id/payment-settings", storefrontHandler.GetPaymentSettings)
 		storefrontGroup.PUT("/sites/:id/payment-settings", middleware.OwnerOnly(), storefrontHandler.SavePaymentSettings)
+		storefrontGroup.GET("/sites/:id/tracking", storefrontHandler.GetTracking)
+		storefrontGroup.PUT("/sites/:id/tracking", middleware.OwnerOnly(), storefrontHandler.SaveTracking)
+		storefrontGroup.POST("/sites/:id/tracking/test", middleware.OwnerOnly(), storefrontHandler.TestTracking)
 		storefrontGroup.GET("/sites/:id/subscribers", storefrontHandler.ListSiteSubscribers)
 	}
 

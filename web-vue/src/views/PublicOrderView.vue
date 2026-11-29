@@ -12,6 +12,7 @@ import { isExternalLink, resolveSiteLink } from '../lib/siteLinks'
 import { loadPublicSite, localizeSite } from '../lib/publicSite'
 import { locale, money, t, variantLabel } from '../lib/i18n'
 import { useCart } from '../lib/cart'
+import { adPurchase } from '../lib/adTracking'
 import type { PublicSiteData, ShopOrder } from '../types/store'
 
 const route = useRoute()
@@ -37,7 +38,15 @@ let polls = 0
 async function fetchOrder() {
   const { data } = await api.get<{ order: ShopOrder }>(`/storefront/public/orders/${code.value}`, { params: { t: token.value } })
   order.value = data.order
-  if (order.value.payment_status === 'paid' || order.value.payment_method === 'cod') useCart(slug.value).clear()
+  if (order.value.payment_status === 'paid' || order.value.payment_method === 'cod') {
+    useCart(slug.value).clear()
+    // Đơn thật (COD ngay khi đặt; trả trước thì khi đã thanh toán): bắn "Purchase" cho Meta / Google — mỗi đơn chỉ một lần
+    const o = order.value
+    adPurchase({
+      code: o.code, total: o.total, currency: o.currency, foreign_minor: o.foreign_minor, foreign_decimals: o.foreign_decimals, email: o.email,
+      items: o.items.map((i) => ({ product_id: i.product_id, name: i.name, price: i.price, qty: i.qty }))
+    })
+  }
   // VNPay báo kết quả cho máy chủ (IPN) có thể chậm vài giây -> hỏi lại
   if (order.value.payment_method === 'vnpay' && order.value.payment_status === 'pending' && vnpResult.value?.success && polls < 10) {
     polls++

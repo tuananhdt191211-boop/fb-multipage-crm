@@ -33,6 +33,7 @@ func NewStorefrontHandler(db *gorm.DB, cfg *config.Config) *StorefrontHandler {
 	migrateAnalytics(db)
 	migrateStorefrontPages(db) // website cũ (một mảng section) → trang chủ + phần dùng chung
 	migrateCategories(db)      // danh mục sản phẩm
+	migrateSiteTracking(db)    // theo dõi quảng cáo (Meta Pixel / CAPI, GA4, Google Ads)
 	return &StorefrontHandler{
 		DB:  db,
 		Cfg: cfg,

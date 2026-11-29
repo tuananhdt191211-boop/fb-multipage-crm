@@ -371,7 +371,7 @@ func (h *StorefrontHandler) startIntlPayment(ps ShopPaymentSettings, sf *models.
 
 // markOrderPaid: ghi nhận đã thanh toán (một lần), trừ kho
 func (h *StorefrontHandler) markOrderPaid(o *ShopOrder, txn string) error {
-	return h.DB.Transaction(func(tx *gorm.DB) error {
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
 		var cur ShopOrder
 		if err := tx.Where("id = ?", o.ID).First(&cur).Error; err != nil {
 			return err
@@ -387,6 +387,10 @@ func (h *StorefrontHandler) markOrderPaid(o *ShopOrder, txn string) error {
 		}
 		return tx.Model(&ShopOrder{}).Where("id = ?", o.ID).Updates(updates).Error
 	})
+	if err == nil {
+		go h.sendOrderPurchase(o.ID) // đã nhận tiền: báo Meta / GA4 (mỗi đơn chỉ gửi một lần)
+	}
+	return err
 }
 
 // ConfirmIntlPayment POST /api/v1/storefront/public/orders/:code/confirm?t=token

@@ -179,7 +179,7 @@ const LANG_COUNTRY: Record<string, string> = {
   vi: 'VN', th: 'TH', id: 'ID', ms: 'MY', ja: 'JP', ko: 'KR', zh: 'CN', hi: 'IN', fr: 'FR', de: 'DE', es: 'ES', it: 'IT', nl: 'NL', pl: 'PL',
   sv: 'SE', ru: 'RU', uk: 'UA', pt: 'BR', tr: 'TR'
 }
-function countryGuess(): string {
+export function countryGuess(): string {
   // 1) vùng ghi trong ngôn ngữ trình duyệt (vi-VN → VN); 2) nước hay dùng ngôn ngữ đó (vi → VN); 3) múi giờ của máy
   const first = (navigator.languages?.length ? navigator.languages[0] : navigator.language) || ''
   const m = /^[a-z]{2,3}-([A-Za-z]{2})$/.exec(first)
@@ -249,10 +249,18 @@ function schedule(ms = FLUSH_MS) {
   timer = setTimeout(() => flush(), ms)
 }
 
+// Cho lib/adTracking.ts nghe mọi sự kiện (ViewContent / AddToCart...) mà không phải import ngược lại
+type TrackHook = (type: TrackType, props: { pid?: number; l?: string; v?: number; path?: string }, cart: CartSnapLine[]) => void
+let trackHook: TrackHook | null = null
+export function setTrackHook(fn: TrackHook | null) {
+  trackHook = fn
+}
+
 // Ghi một sự kiện. Chưa biết website (đang tải) thì giữ trong hàng đợi, gửi sau khi startTracking.
 export function track(type: TrackType, props: { pid?: number; l?: string; tg?: string; sec?: string; v?: number; path?: string } = {}) {
   try {
     if (!trackingEnabled()) return
+    trackHook?.(type, props, cartGetter ? cartGetter() : []) // pixel quảng cáo (lib/adTracking.ts)
     if (queue.length >= MAX_QUEUE) queue.shift()
     queue.push({
       t: type,
