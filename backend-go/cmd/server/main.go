@@ -260,6 +260,7 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	{
 		pagesGroup.GET("", middleware.RequireFeature(models.FeaturePages, models.FeatureInbox, models.FeatureAI, models.FeaturePosts, models.FeatureBroadcasts, models.FeatureCompetitors), pageHandler.ListPages)
 		pagesGroup.POST("/connect", append(pageWrite, pageHandler.ConnectPage)...)
+		pagesGroup.POST("/sync/preview", append(pageWrite, pageHandler.PreviewFromFacebook)...)
 		pagesGroup.POST("/sync", append(pageWrite, pageHandler.SyncFromFacebook)...)
 		pagesGroup.PATCH("/:id/toggle", append(pageWrite, pageHandler.TogglePage)...)
 		pagesGroup.DELETE("/:id", append(pageWrite, pageHandler.DisconnectPage)...)

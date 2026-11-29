@@ -38,6 +38,24 @@ const showAddModal = ref(false)
 const showSyncModal = ref(false)
 const userTokenInput = ref('')
 
+// Đồng bộ từ FB gồm 2 bước: (1) dán User Token → liệt kê Page, (2) khách tick chọn Page nào cần gộp
+type SyncPageStatus = 'new' | 'connected' | 'taken' | 'no_token'
+interface SyncPreviewPage {
+  page_id: string
+  name: string
+  category: string
+  avatar_url: string
+  status: SyncPageStatus
+}
+const syncStep = ref<'token' | 'pick'>('token')
+const previewing = ref(false)
+const syncError = ref('')
+const previewPages = ref<SyncPreviewPage[]>([])
+const selectedIds = ref<string[]>([])
+const pickQuery = ref('')
+const maxPages = ref(0) // 0 = không giới hạn
+const currentPages = ref(0)
+
 const form = reactive({
   page_id: '',
   name: '',
@@ -110,21 +128,114 @@ async function handleConnectPage() {
   }
 }
 
-async function handleSyncFromFb() {
+const isSelectable = (p: SyncPreviewPage) => p.status === 'new' || p.status === 'connected'
+
+// Số chỗ còn trống theo giới hạn Fanpage của tài khoản (chỉ Page MỚI mới tốn chỗ; Page đã gộp chọn lại thì không)
+const slotsLeft = computed(() => (maxPages.value > 0 ? Math.max(0, maxPages.value - currentPages.value) : Infinity))
+const selectedNewCount = computed(
+  () => previewPages.value.filter((p) => p.status === 'new' && selectedIds.value.includes(p.page_id)).length
+)
+const filteredPreview = computed(() => {
+  const q = pickQuery.value.trim().toLowerCase()
+  if (!q) return previewPages.value
+  return previewPages.value.filter(
+    (p) => p.name.toLowerCase().includes(q) || p.page_id.includes(q) || (p.category || '').toLowerCase().includes(q)
+  )
+})
+const selectableInView = computed(() => filteredPreview.value.filter(isSelectable))
+// "Chọn tất cả" hiện đã tick khi không còn Page nào chọn thêm được (đã chọn hết, hoặc phần còn lại bị chặn bởi giới hạn)
+const allInViewSelected = computed(
+  () =>
+    selectableInView.value.some((p) => selectedIds.value.includes(p.page_id)) &&
+    selectableInView.value.every((p) => selectedIds.value.includes(p.page_id) || !canTick(p))
+)
+const limitHit = computed(() => selectedNewCount.value >= slotsLeft.value)
+
+function canTick(p: SyncPreviewPage) {
+  if (!isSelectable(p)) return false
+  if (selectedIds.value.includes(p.page_id)) return true // luôn cho bỏ chọn
+  return p.status !== 'new' || !limitHit.value
+}
+
+function togglePick(p: SyncPreviewPage) {
+  if (!canTick(p)) return
+  const i = selectedIds.value.indexOf(p.page_id)
+  if (i >= 0) selectedIds.value.splice(i, 1)
+  else selectedIds.value.push(p.page_id)
+}
+
+function toggleAllInView() {
+  if (allInViewSelected.value) {
+    const drop = new Set(selectableInView.value.map((p) => p.page_id))
+    selectedIds.value = selectedIds.value.filter((id) => !drop.has(id))
+    return
+  }
+  for (const p of selectableInView.value) {
+    if (!selectedIds.value.includes(p.page_id) && canTick(p)) selectedIds.value.push(p.page_id)
+  }
+}
+
+function resetSyncModal() {
+  syncStep.value = 'token'
+  syncError.value = ''
+  previewPages.value = []
+  selectedIds.value = []
+  pickQuery.value = ''
+  userTokenInput.value = ''
+}
+
+function closeSyncModal() {
+  showSyncModal.value = false
+  resetSyncModal()
+}
+
+function backToToken() {
+  syncStep.value = 'token'
+  syncError.value = ''
+  selectedIds.value = []
+  pickQuery.value = ''
+}
+
+// Bước 1: lấy danh sách Page của User Token (chưa lưu gì)
+async function handlePreviewFromFb() {
   if (!userTokenInput.value.trim()) return
+  previewing.value = true
+  syncError.value = ''
+  try {
+    const { data } = await api.post<{ pages: SyncPreviewPage[]; max_pages: number; current_pages: number }>(
+      '/pages/sync/preview',
+      { user_access_token: userTokenInput.value.trim() }
+    )
+    previewPages.value = data.pages || []
+    maxPages.value = data.max_pages || 0
+    currentPages.value = data.current_pages || 0
+    selectedIds.value = []
+    pickQuery.value = ''
+    syncStep.value = 'pick'
+  } catch (err: any) {
+    syncError.value = err.response?.data?.error || 'Không tải được danh sách Fanpage từ Facebook.'
+  } finally {
+    previewing.value = false
+  }
+}
+
+// Bước 2: chỉ gộp những Page khách đã tick
+async function handleSyncFromFb() {
+  if (!userTokenInput.value.trim() || selectedIds.value.length === 0) return
   syncing.value = true
   message.value = ''
   errorMsg.value = ''
+  syncError.value = ''
   try {
     const { data } = await api.post<{ message: string }>('/pages/sync', {
-      user_access_token: userTokenInput.value.trim()
+      user_access_token: userTokenInput.value.trim(),
+      page_ids: selectedIds.value
     })
     message.value = data.message
-    userTokenInput.value = ''
-    showSyncModal.value = false
+    closeSyncModal()
     await fetchPages()
   } catch (err: any) {
-    errorMsg.value = err.response?.data?.error || 'Đồng bộ Fanpage thất bại.'
+    syncError.value = err.response?.data?.error || 'Đồng bộ Fanpage thất bại.'
   } finally {
     syncing.value = false
   }
@@ -470,18 +581,26 @@ onMounted(fetchPages)
 
     <!-- Modal Đồng bộ từ Facebook -->
     <div v-if="showSyncModal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-      <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-left shadow-xl">
-        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+      <div class="flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl border border-slate-200 bg-white p-6 text-left shadow-xl">
+        <div class="flex shrink-0 items-center justify-between border-b border-slate-100 pb-3">
           <div class="flex items-center gap-2">
             <KeyRound class="h-4 w-4 text-emerald-600" />
             <h2 class="text-base font-extrabold !text-slate-900">Đồng bộ từ Facebook</h2>
           </div>
-          <button @click="showSyncModal = false" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer">
+          <button @click="closeSyncModal" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer">
             <X class="h-5 w-5" />
           </button>
         </div>
 
-        <form @submit.prevent="handleSyncFromFb" class="mt-4 space-y-4">
+        <div
+          v-if="syncError"
+          class="mt-3 shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+        >
+          {{ syncError }}
+        </div>
+
+        <!-- Bước 1: dán User Access Token -->
+        <form v-if="syncStep === 'token'" @submit.prevent="handlePreviewFromFb" class="mt-4 space-y-4">
           <div>
             <label class="block text-xs font-bold !text-slate-700">Facebook User Access Token</label>
             <input
@@ -491,25 +610,140 @@ onMounted(fetchPages)
               placeholder="EAA..."
               class="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm !text-slate-900 outline-none focus:border-emerald-600 focus:bg-white"
             />
+            <p class="mt-1.5 text-[11px] text-slate-500">
+              Sau khi dán token, bạn sẽ được chọn Fanpage nào cần gộp vào hệ thống.
+            </p>
           </div>
           <div class="flex justify-end gap-2">
             <button
               type="button"
-              @click="showSyncModal = false"
+              @click="closeSyncModal"
               class="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
             >
               Hủy
             </button>
             <button
               type="submit"
-              :disabled="syncing"
-              class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
+              :disabled="previewing"
+              class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
             >
-              <Loader2 v-if="syncing" class="h-4 w-4 animate-spin" />
-              <span>{{ syncing ? 'Đang đồng bộ...' : 'Bắt đầu đồng bộ' }}</span>
+              <Loader2 v-if="previewing" class="h-4 w-4 animate-spin" />
+              <span>{{ previewing ? 'Đang tải danh sách...' : 'Tải danh sách Page' }}</span>
             </button>
           </div>
         </form>
+
+        <!-- Bước 2: tick chọn Fanpage cần gộp -->
+        <div v-else class="mt-4 flex min-h-0 flex-1 flex-col gap-3">
+          <p v-if="previewPages.length === 0" class="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
+            Token này không quản lý Fanpage nào.
+          </p>
+
+          <template v-else>
+            <div class="relative shrink-0">
+              <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                v-model="pickQuery"
+                type="text"
+                placeholder="Tìm theo tên Page hoặc Page ID..."
+                class="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm !text-slate-900 outline-none focus:border-emerald-600 focus:bg-white"
+              />
+            </div>
+
+            <div class="flex shrink-0 items-center justify-between gap-3 text-xs">
+              <label class="inline-flex cursor-pointer items-center gap-2 font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  :checked="allInViewSelected"
+                  :disabled="selectableInView.length === 0"
+                  @change="toggleAllInView"
+                  class="h-4 w-4 accent-emerald-600"
+                />
+                <span>Chọn tất cả</span>
+              </label>
+              <span class="font-semibold text-emerald-700">Đã chọn {{ selectedIds.length }}/{{ previewPages.length }} Page</span>
+            </div>
+
+            <p v-if="maxPages > 0" class="shrink-0 text-[11px] text-slate-500">
+              Tài khoản được kết nối tối đa {{ maxPages }} Fanpage — còn trống {{ slotsLeft }} chỗ.
+              <span v-if="limitHit" class="font-semibold text-amber-700">Đã chọn đủ số Page mới được phép.</span>
+            </p>
+
+            <div class="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1" data-i18n="skip">
+              <label
+                v-for="p in filteredPreview"
+                :key="p.page_id"
+                class="flex items-center gap-3 rounded-xl border px-3 py-2.5 transition"
+                :class="[
+                  selectedIds.includes(p.page_id) ? 'border-emerald-400 bg-emerald-50' : 'border-slate-200 bg-white',
+                  canTick(p) ? 'cursor-pointer hover:border-emerald-300' : 'cursor-not-allowed opacity-60'
+                ]"
+              >
+                <input
+                  type="checkbox"
+                  :checked="selectedIds.includes(p.page_id)"
+                  :disabled="!canTick(p)"
+                  @change="togglePick(p)"
+                  class="h-4 w-4 shrink-0 accent-emerald-600"
+                />
+                <div class="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-100 bg-emerald-50 text-emerald-600">
+                  <img
+                    v-if="p.avatar_url && !brokenAvatars[p.page_id]"
+                    :src="p.avatar_url"
+                    :alt="p.name"
+                    class="h-full w-full object-cover"
+                    @error="brokenAvatars[p.page_id] = true"
+                  />
+                  <Facebook v-else class="h-4 w-4" />
+                </div>
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-sm font-bold !text-slate-900" :title="p.name">{{ p.name }}</p>
+                  <p class="truncate text-[11px] text-slate-400">ID: {{ p.page_id }}</p>
+                </div>
+                <span
+                  v-if="p.status === 'connected'"
+                  data-i18n="on"
+                  class="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700"
+                  >Đã gộp</span
+                >
+                <span
+                  v-else-if="p.status === 'taken'"
+                  data-i18n="on"
+                  class="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-500"
+                  >Tài khoản khác đã gộp</span
+                >
+                <span
+                  v-else-if="p.status === 'no_token'"
+                  data-i18n="on"
+                  class="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700"
+                  >Không có quyền</span
+                >
+              </label>
+              <p v-if="filteredPreview.length === 0" class="py-4 text-center text-xs text-slate-400">
+                Không có Page nào khớp từ khóa.
+              </p>
+            </div>
+          </template>
+
+          <div class="flex shrink-0 justify-between gap-2 border-t border-slate-100 pt-3">
+            <button
+              type="button"
+              @click="backToToken"
+              class="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+            >
+              Quay lại
+            </button>
+            <button
+              type="button"
+              :disabled="syncing || selectedIds.length === 0"
+              @click="handleSyncFromFb"
+              class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+            >
+              <Loader2 v-if="syncing" class="h-4 w-4 animate-spin" />
+              <span>{{ syncing ? 'Đang đồng bộ...' : `Gộp ${selectedIds.length} Page đã chọn` }}</span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
