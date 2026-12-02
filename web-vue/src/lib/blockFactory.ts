@@ -19,6 +19,8 @@ export const blockLabels: Record<string, string> = {
   features: 'Cam kết dịch vụ',
   icon_strip: 'Dải biểu tượng',
   testimonials: 'Đánh giá khách hàng',
+  reviews: 'Đánh giá sản phẩm',
+  video_reviews: 'Video khách review',
   cta: 'Kêu gọi hành động',
   richtext: 'Văn bản',
   image: 'Ảnh lớn',
@@ -49,6 +51,8 @@ export const blockCatalog: BlockMeta[] = [
   { type: 'icon_strip', label: 'Dải biểu tượng', desc: 'Giao hàng, đổi trả, hỗ trợ… kèm biểu tượng', group: 'Bán hàng' },
   { type: 'features', label: 'Cam kết dịch vụ', desc: 'Các điểm mạnh ngắn gọn', group: 'Bán hàng' },
   { type: 'testimonials', label: 'Đánh giá khách hàng', desc: 'Lời khen từ khách, dạng lưới hoặc trượt', group: 'Bán hàng' },
+  { type: 'reviews', label: 'Đánh giá sản phẩm', desc: 'Số sao, ảnh khách, lọc & phân trang — nhập từ AliExpress / 1688 hoặc tự thêm', group: 'Bán hàng' },
+  { type: 'video_reviews', label: 'Video khách review', desc: 'Video khách hàng dùng thử, trải nghiệm (YouTube, TikTok, Facebook, file mp4)', group: 'Bán hàng' },
   { type: 'cta', label: 'Kêu gọi hành động', desc: 'Khung màu nổi bật với nút bấm', group: 'Bán hàng' },
   { type: 'faq', label: 'Câu hỏi thường gặp', desc: 'Hỏi đáp, bấm để mở ra', group: 'Khác' },
   { type: 'contact', label: 'Liên hệ', desc: 'Số điện thoại, email, địa chỉ, Zalo', group: 'Khác' },
@@ -145,6 +149,29 @@ const defaults: Record<BlockType, () => Record<string, any>> = {
     heading: 'Khách hàng nói gì',
     layout: 'grid',
     items: [{ name: 'Khách hàng', quote: 'Sản phẩm rất tốt, giao hàng nhanh!' }]
+  }),
+  reviews: () => ({
+    heading: '',
+    source: 'auto', // auto: trang sản phẩm → đánh giá của sản phẩm đó, trang khác → cả cửa hàng | site: luôn cả cửa hàng | product: một sản phẩm cố định
+    product_id: 0,
+    layout: 'list',
+    per_page: 6,
+    sort: 'featured',
+    show_summary: true,
+    show_filters: true,
+    show_media: true,
+    show_variant: true,
+    show_source: true,
+    show_product: true
+  }),
+  video_reviews: () => ({
+    heading: '',
+    subtitle: '',
+    layout: 'carousel',
+    ratio: '9:16',
+    show_name: true,
+    show_caption: true,
+    items: [{ name: 'Khách hàng', caption: '', url: '' }]
   }),
   cta: () => ({
     title: 'Sẵn sàng đặt hàng?',

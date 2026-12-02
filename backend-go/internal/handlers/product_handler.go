@@ -547,6 +547,9 @@ func (h *StorefrontHandler) DeleteProduct(c *gin.Context) {
 		if removed == 0 {
 			return nil
 		}
+		if err := tx.Where("product_id = ? AND storefront_id = ?", c.Param("pid"), sf.ID).Delete(&models.ProductReview{}).Error; err != nil {
+			return err
+		}
 		return tx.Where("product_id = ? AND storefront_id = ?", c.Param("pid"), sf.ID).Delete(&models.ProductVariant{}).Error
 	})
 	if err != nil {
@@ -627,5 +630,6 @@ func (h *StorefrontHandler) GetPublicProduct(c *gin.Context) {
 		"in_stock":      p.Stock != 0,
 		"options":       opts,
 		"variants":      publicVariants(vars, len(opts)),
+		"rating":        h.reviewStats(sf.ID, p.ID), // điểm trung bình + số đánh giá (hiện cạnh tên sản phẩm)
 	}, "template": templateOut(h.productTemplateFor(sf, p.PageTemplateID))})
 }

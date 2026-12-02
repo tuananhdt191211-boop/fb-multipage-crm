@@ -9,6 +9,8 @@ export type BlockType =
   | 'features'
   | 'icon_strip'
   | 'testimonials'
+  | 'reviews' // đánh giá thật của sản phẩm (nhập từ AliExpress / 1688 hoặc tự thêm), có lọc + phân trang
+  | 'video_reviews' // video khách hàng review / trải nghiệm
   | 'cta'
   | 'richtext'
   | 'image'
@@ -213,6 +215,7 @@ export interface PublicProduct {
   variants?: PublicVariant[] // chỉ có ở trang chi tiết
   tags?: string[] // thẻ của sản phẩm: section Sản phẩm có thể chỉ hiện sản phẩm theo thẻ
   category_ids?: number[] // danh mục đang hiện mà sản phẩm thuộc về
+  rating?: { count: number; avg: number } // chỉ có ở trang chi tiết: điểm trung bình + số đánh giá đang hiện
 }
 
 // Danh mục sản phẩm đang hiện (trang /c/<slug>); count = số sản phẩm đang bán

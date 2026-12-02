@@ -41,6 +41,8 @@ var (
 		"collections": true, "icon_strip": true, "newsletter": true, "footer": true,
 		// chỉ dùng trong mẫu trang sản phẩm (cần ngữ cảnh sản phẩm để hiển thị)
 		"product_main": true, "product_description": true, "product_related": true,
+		// đánh giá sản phẩm + video khách hàng review (dùng được ở mọi trang)
+		"reviews": true, "video_reviews": true,
 	}
 )
 
@@ -312,6 +314,9 @@ func sanitizeBlocksJSON(raw string) (string, error) {
 		if blocks[i].Type == "header" {
 			normalizeHeader(blocks[i].Data)
 		}
+		if blocks[i].Type == "video_reviews" {
+			normalizeVideoReviews(blocks[i].Data) // chuẩn hoá link YouTube / TikTok / Facebook / Instagram / file thành địa chỉ nhúng an toàn
+		}
 
 		if blocks[i].Type == "html" {
 			if s, _ := blocks[i].Data["html"].(string); len(s) > maxHTMLBytes {
@@ -540,6 +545,7 @@ func (h *StorefrontHandler) DeleteSite(c *gin.Context) {
 	h.DB.Where("storefront_id = ?", sf.ID).Delete(&AdSpend{})
 	h.deleteSiteCategories(sf.ID)
 	h.DB.Where("storefront_id = ?", sf.ID).Delete(&models.ProductVariant{})
+	h.DB.Where("storefront_id = ?", sf.ID).Delete(&models.ProductReview{})
 	h.DB.Where("storefront_id = ?", sf.ID).Delete(&models.Product{})
 	h.DB.Where("storefront_id = ?", sf.ID).Delete(&models.StorefrontPage{})
 	if err := h.DB.Delete(sf).Error; err != nil {

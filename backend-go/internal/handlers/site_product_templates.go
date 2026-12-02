@@ -54,6 +54,14 @@ func productDescription(over map[string]interface{}) StorefrontBlock {
 	return blk(newBlockID("product_description"), "product_description", d)
 }
 
+// productReviews: section đánh giá thật của sản phẩm — khách chỉ thấy khi sản phẩm có ít nhất một đánh giá đang hiện
+func productReviews() StorefrontBlock {
+	return blk(newBlockID("reviews"), "reviews", map[string]interface{}{
+		"heading": "", "source": "auto", "product_id": 0, "layout": "list", "per_page": 6, "sort": "featured",
+		"show_summary": true, "show_filters": true, "show_media": true, "show_variant": true, "show_source": true, "show_product": true,
+	})
+}
+
 func productRelated() StorefrontBlock {
 	return blk(newBlockID("product_related"), "product_related", map[string]interface{}{"heading": "", "count": 4})
 }
@@ -61,9 +69,9 @@ func productRelated() StorefrontBlock {
 func init() {
 	pageTemplates["product-default"] = pageTemplate{
 		Key: "product-default", Title: "Mẫu sản phẩm", Slug: "mau-san-pham", Kind: models.PageKindProduct, Order: 30,
-		Desc: "Ảnh + thông tin + biến thể + nút mua, mô tả bên dưới và sản phẩm liên quan.",
+		Desc: "Ảnh + thông tin + biến thể + nút mua, mô tả, đánh giá của khách (tự ẩn khi chưa có) và sản phẩm liên quan.",
 		Blocks: func(string) []StorefrontBlock {
-			return []StorefrontBlock{productMain(nil), productDescription(nil), productRelated()}
+			return []StorefrontBlock{productMain(nil), productDescription(nil), productReviews(), productRelated()}
 		},
 	}
 	pageTemplates["product-landing"] = pageTemplate{

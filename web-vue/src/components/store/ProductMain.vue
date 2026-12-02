@@ -6,6 +6,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ChevronRight, Minus, Plus, Ruler, ShieldCheck, ShoppingBag, Truck, X } from 'lucide-vue-next'
 import ProductGallery from './ProductGallery.vue'
+import ReviewStars from './ReviewStars.vue'
 import StoreIcon from './StoreIcon.vue'
 import { money, t } from '../../lib/i18n'
 import { storePath } from '../../lib/storeHost'
@@ -132,6 +133,12 @@ onBeforeUnmount(() => io?.disconnect())
 
       <div class="space-y-5">
         <h1 class="text-2xl font-extrabold leading-tight tracking-tight text-slate-900 @3xl:text-3xl">{{ p.name }}</h1>
+        <!-- Điểm đánh giá trung bình + số đánh giá (chỉ khi sản phẩm có đánh giá đang hiện); bấm cuộn tới section Đánh giá -->
+        <a v-if="on('show_rating') && p.rating && p.rating.count > 0" href="#reviews" class="flex items-center gap-2 text-sm text-slate-600 hover:underline" data-testid="product-rating">
+          <ReviewStars :value="p.rating.avg" class="text-base" />
+          <span class="font-semibold">{{ p.rating.avg.toFixed(1) }}</span>
+          <span class="text-slate-400">({{ t('reviews_count', { n: p.rating.count }) }})</span>
+        </a>
         <div class="flex flex-wrap items-baseline gap-3" data-testid="price">
           <span class="text-3xl font-extrabold" :style="{ color: accent }">{{ money(unitPrice) }}</span>
           <span v-if="discount" class="text-lg text-slate-400 line-through">{{ money(unitCompare) }}</span>

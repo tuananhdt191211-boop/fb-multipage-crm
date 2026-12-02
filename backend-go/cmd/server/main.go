@@ -130,6 +130,7 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	r.GET("/api/v1/storefront/public/products/:pid", storefrontHandler.GetPublicProduct)
 	r.GET("/api/v1/storefront/public/pages/:pslug", storefrontHandler.GetPublicPage)
 	r.GET("/api/v1/storefront/public/seo", storefrontHandler.GetPublicSEO)
+	r.GET("/api/v1/storefront/public/reviews", storefrontHandler.GetPublicReviews)
 	r.GET("/api/v1/storefront/public/sitemap.xml", storefrontHandler.GetPublicSitemap)
 	r.GET("/api/v1/storefront/media/:mid", storefrontHandler.ServeSiteMedia)
 	// Giỏ hàng & đặt hàng trên web công khai
@@ -186,6 +187,13 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		storefrontGroup.DELETE("/sites/:id/products/:pid", storefrontHandler.DeleteProduct)
 		// Danh mục sản phẩm
 		storefrontGroup.GET("/sites/:id/categories", storefrontHandler.ListCategories)
+		storefrontGroup.GET("/sites/:id/reviews", storefrontHandler.ListReviews)
+		storefrontGroup.POST("/sites/:id/reviews", storefrontHandler.CreateReview)
+		storefrontGroup.POST("/sites/:id/reviews/bulk", storefrontHandler.BulkReviews)
+		storefrontGroup.POST("/sites/:id/reviews/bulk-create", storefrontHandler.BulkCreateReviews)
+		storefrontGroup.POST("/sites/:id/reviews/import/preview", storefrontHandler.ImportReviewsPreview)
+		storefrontGroup.PUT("/sites/:id/reviews/:rid", storefrontHandler.UpdateReview)
+		storefrontGroup.DELETE("/sites/:id/reviews/:rid", storefrontHandler.DeleteReview)
 		storefrontGroup.POST("/sites/:id/categories", storefrontHandler.CreateCategory)
 		storefrontGroup.PUT("/sites/:id/categories/order", storefrontHandler.ReorderCategories)
 		storefrontGroup.PATCH("/sites/:id/categories/:cid", storefrontHandler.UpdateCategory)

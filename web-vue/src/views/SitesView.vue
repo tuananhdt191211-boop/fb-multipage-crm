@@ -208,6 +208,13 @@ onMounted(loadSites)
             </button>
             <button
               class="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold hover:bg-slate-50"
+              data-testid="site-reviews-link"
+              @click="router.push({ name: 'site-reviews', params: { id: s.id } })"
+            >
+              Đánh giá
+            </button>
+            <button
+              class="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold hover:bg-slate-50"
               @click="router.push({ name: 'site-orders', params: { id: s.id } })"
             >
               Đơn hàng

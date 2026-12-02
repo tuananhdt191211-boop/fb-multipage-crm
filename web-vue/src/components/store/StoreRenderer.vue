@@ -50,6 +50,8 @@ import StoreIcon from './StoreIcon.vue'
 import ProductMain from './ProductMain.vue'
 import ProductDescription from './ProductDescription.vue'
 import ProductRelated from './ProductRelated.vue'
+import ReviewsSection from './ReviewsSection.vue'
+import VideoReviewsSection from './VideoReviewsSection.vue'
 import { pathKey, scopedSectionCss } from '../../lib/textStyle'
 import { themeCss, usedFonts } from '../../lib/theme'
 import { ensureFonts } from '../../lib/fonts'
@@ -70,6 +72,7 @@ const props = defineProps<{
   rawProduct?: PublicProduct | null // bản chưa dịch của sản phẩm (giỏ hàng lưu chữ gốc)
   menus?: SiteMenu[] // menu điều hướng của website (đầu trang chọn bằng data.menu_id, cột chân trang bằng col.menu_id)
   anchorBase?: string // trang con: liên kết neo (#products) đưa về đường dẫn này (trang chủ) rồi cuộn tới đúng phần
+  siteId?: number // chỉ trình chỉnh sửa: để section Đánh giá xem trước được đánh giá thật (chưa xuất bản vẫn thấy)
 }>()
 
 // Liên kết trong section. "page:<đường-dẫn>" (liên kết tới một trang khác của website) → đường dẫn thật khi khách xem;
@@ -1024,6 +1027,52 @@ const inner = 'mx-auto w-full max-w-6xl px-5 @3xl:px-8'
               </figure>
             </div>
             </div>
+          </div>
+        </section>
+
+        <!-- ===================== ĐÁNH GIÁ SẢN PHẨM (thật, có lọc / phân trang) ===================== -->
+        <section v-else-if="blk.type === 'reviews'" id="reviews">
+          <div :class="inner">
+            <ReviewsSection :blk="blk" :product="product ?? null" :accent="accent" :site-slug="siteSlug" :site-id="siteId" :editable="editable">
+              <template #heading="{ text }">
+                <EditableText :fx="fx(blk, ['heading'])"
+                  tag="h2"
+                  :model-value="blk.data.heading || (editable ? '' : text)"
+                  :editable="editable"
+                  placeholder="Tiêu đề mục"
+                  class="block text-2xl font-extrabold tracking-tight text-slate-900 @3xl:text-3xl"
+                  @update:model-value="set(blk, ['heading'], $event)"
+                />
+              </template>
+            </ReviewsSection>
+          </div>
+        </section>
+
+        <!-- ===================== VIDEO KHÁCH REVIEW / TRẢI NGHIỆM ===================== -->
+        <section v-else-if="blk.type === 'video_reviews'" id="video-reviews">
+          <div :class="inner">
+            <VideoReviewsSection :blk="blk" :accent="accent" :editable="editable" :href="safeHref">
+              <template #heading="{ text }">
+                <EditableText :fx="fx(blk, ['heading'])"
+                  tag="h2"
+                  :model-value="blk.data.heading || (editable ? '' : text)"
+                  :editable="editable"
+                  placeholder="Tiêu đề mục"
+                  class="block text-2xl font-extrabold tracking-tight text-slate-900 @3xl:text-3xl"
+                  @update:model-value="set(blk, ['heading'], $event)"
+                />
+              </template>
+              <template #subtitle="{ text }">
+                <EditableText :fx="fx(blk, ['subtitle'])"
+                  tag="p"
+                  :model-value="text"
+                  :editable="editable"
+                  placeholder="Mô tả ngắn (không bắt buộc)"
+                  class="block text-slate-500"
+                  @update:model-value="set(blk, ['subtitle'], $event)"
+                />
+              </template>
+            </VideoReviewsSection>
           </div>
         </section>
 

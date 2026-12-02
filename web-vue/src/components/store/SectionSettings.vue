@@ -1,9 +1,11 @@
 <script setup lang="ts">
 // Bảng cài đặt cho section đang chọn (cột phải của trình chỉnh sửa)
 import { computed, ref } from 'vue'
-import { GripVertical, Plus, Trash2 } from 'lucide-vue-next'
+import { GripVertical, Loader2, Plus, Trash2, Upload } from 'lucide-vue-next'
 import ImageField from './ImageField.vue'
 import { iconChoices } from '../../lib/blockFactory'
+import { fetchMediaConfig, uploadVideoFile } from '../../lib/productMedia'
+import { resolveVideo } from '../../lib/reviews'
 import { menuById, newMenuId, type SiteMenu } from '../../lib/menus'
 import type { PublicProduct, StoreBlock } from '../../types/store'
 
@@ -89,6 +91,7 @@ const productMainFlags: { k: string; t: string; def: boolean }[] = [
   { k: 'show_breadcrumb', t: 'Đường dẫn "Trang chủ › Sản phẩm" phía trên', def: true },
   { k: 'gallery_zoom', t: 'Bấm ảnh để phóng to', def: true },
   { k: 'show_badge', t: 'Nhãn giảm giá (-%) trên ảnh', def: true },
+  { k: 'show_rating', t: 'Điểm đánh giá ★ và số đánh giá cạnh tên sản phẩm', def: true },
   { k: 'show_summary', t: 'Dòng tóm tắt dưới giá', def: false },
   { k: 'show_stock', t: 'Báo còn hàng / hết hàng', def: true },
   { k: 'show_quantity', t: 'Ô chọn số lượng', def: true },
@@ -97,6 +100,38 @@ const productMainFlags: { k: string; t: string; def: boolean }[] = [
   { k: 'show_description', t: 'Hiện mô tả ngay trong cột thông tin (không cần section Mô tả riêng)', def: false },
   { k: 'sticky_mobile', t: 'Thanh mua cố định ở đáy màn hình điện thoại', def: false }
 ]
+// ----- Video khách review: nhận diện link, tải file video lên -----
+const canUploadVideo = ref(false)
+fetchMediaConfig().then((c) => (canUploadVideo.value = !!c.video_upload)).catch(() => {})
+const uploadingIdx = ref(-1)
+const uploadMsg = ref('')
+async function uploadReviewVideo(i: number, e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  uploadingIdx.value = i
+  uploadMsg.value = ''
+  try {
+    const m = await uploadVideoFile(props.siteId, file)
+    list('items')[i].url = m.url
+  } catch (err: any) {
+    uploadMsg.value = err?.response?.data?.error || 'Tải video lên thất bại.'
+  } finally {
+    uploadingIdx.value = -1
+  }
+}
+// Nhãn nhận diện hiện dưới ô dán link ('' = chưa nhập)
+function videoStatus(url: unknown): { ok: boolean; text: string } | null {
+  const u = String(url || '').trim()
+  if (!u) return null
+  const r = resolveVideo(u)
+  if (!r) return { ok: false, text: 'Chưa hỗ trợ link này — dùng YouTube, TikTok, Facebook, Instagram, Vimeo hoặc file .mp4.' }
+  if (r.kind === 'file') return { ok: true, text: 'File video — phát trực tiếp.' }
+  const host = r.src.includes('tiktok') ? 'TikTok' : r.src.includes('instagram') ? 'Instagram' : r.src.includes('facebook') ? 'Facebook' : r.src.includes('vimeo') ? 'Vimeo' : 'YouTube'
+  return { ok: true, text: 'Nhận diện: ' + host + '.' }
+}
+
 function list(key: string): any[] {
   if (!Array.isArray(d()[key])) d()[key] = []
   return d()[key]
@@ -737,6 +772,133 @@ function setStyle(key: 'bg' | 'pad' | 'css', val: string) {
       <button type="button" class="inline-flex items-center gap-1 text-xs font-bold text-indigo-700" @click="addTo('items', { name: '', quote: '' })">
         <Plus class="h-3.5 w-3.5" /> Thêm đánh giá
       </button>
+    </template>
+
+    <!-- ===== Đánh giá sản phẩm (thật) ===== -->
+    <template v-else-if="block.type === 'reviews'">
+      <label class="space-y-1"><span :class="lbl">Tiêu đề mục (để trống = "Đánh giá của khách hàng")</span><input v-model="block.data.heading" :class="inp" /></label>
+      <label class="space-y-1">
+        <span :class="lbl">Hiện đánh giá của</span>
+        <select :value="block.data.source || 'auto'" data-testid="rv-source" :class="inp" @change="block.data.source = ($event.target as HTMLSelectElement).value">
+          <option value="auto">Tự động (trang sản phẩm → sản phẩm đó; trang khác → cả cửa hàng)</option>
+          <option value="site">Luôn là cả cửa hàng</option>
+          <option value="product">Một sản phẩm cố định</option>
+        </select>
+      </label>
+      <label v-if="block.data.source === 'product'" class="space-y-1">
+        <span :class="lbl">Sản phẩm</span>
+        <select :value="Number(block.data.product_id) || 0" :class="inp" @change="block.data.product_id = Number(($event.target as HTMLSelectElement).value)">
+          <option :value="0">— Chọn sản phẩm —</option>
+          <option v-for="p in products || []" :key="p.id" :value="p.id">{{ p.name }}</option>
+        </select>
+      </label>
+      <div class="flex gap-1">
+        <button
+          v-for="o in [{ v: 'list', t: 'Danh sách' }, { v: 'grid', t: 'Lưới' }, { v: 'carousel', t: 'Trượt' }]"
+          :key="o.v"
+          type="button"
+          class="flex-1 rounded-lg border px-2 py-1.5 text-xs font-bold"
+          :class="(block.data.layout || 'list') === o.v ? 'border-indigo-600 bg-indigo-50 text-indigo-700' : 'border-slate-200 text-slate-600'"
+          @click="block.data.layout = o.v"
+        >
+          {{ o.t }}
+        </button>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="space-y-1">
+          <span :class="lbl">Số đánh giá mỗi lần hiện</span>
+          <select :value="Number(block.data.per_page) || 6" :class="inp" @change="block.data.per_page = Number(($event.target as HTMLSelectElement).value)">
+            <option :value="6">6</option>
+            <option :value="10">10</option>
+            <option :value="20">20</option>
+          </select>
+        </label>
+        <label class="space-y-1">
+          <span :class="lbl">Sắp xếp mặc định</span>
+          <select :value="block.data.sort || 'featured'" :class="inp" @change="block.data.sort = ($event.target as HTMLSelectElement).value">
+            <option value="featured">Nổi bật trước</option>
+            <option value="newest">Mới nhất</option>
+            <option value="top">Điểm cao nhất</option>
+          </select>
+        </label>
+      </div>
+      <div class="space-y-1.5 rounded-xl border border-slate-100 p-2.5">
+        <label class="flex items-center gap-2 text-xs font-bold text-slate-600"><input type="checkbox" :checked="flag('show_summary')" @change="setFlag('show_summary', $event)" /> Điểm trung bình + biểu đồ số sao</label>
+        <label class="flex items-center gap-2 text-xs font-bold text-slate-600"><input type="checkbox" :checked="flag('show_filters')" @change="setFlag('show_filters', $event)" /> Bộ lọc (có ảnh, theo số sao) + sắp xếp</label>
+        <label class="flex items-center gap-2 text-xs font-bold text-slate-600"><input type="checkbox" :checked="flag('show_media')" @change="setFlag('show_media', $event)" /> Ảnh / video khách gửi kèm</label>
+        <label class="flex items-center gap-2 text-xs font-bold text-slate-600"><input type="checkbox" :checked="flag('show_variant')" @change="setFlag('show_variant', $event)" /> Phân loại khách đã mua (Màu, Size...)</label>
+        <label class="flex items-center gap-2 text-xs font-bold text-slate-600"><input type="checkbox" :checked="flag('show_product')" @change="setFlag('show_product', $event)" /> Tên sản phẩm (khi xem đánh giá cả cửa hàng)</label>
+        <label class="flex items-start gap-2 text-xs font-bold text-slate-600">
+          <input type="checkbox" class="mt-0.5" data-testid="rv-show-source" :checked="flag('show_source')" @change="setFlag('show_source', $event)" />
+          <span>Ghi nguồn "Đánh giá từ AliExpress / 1688..."<br /><span class="font-normal text-slate-400">Nên bật: đánh giá nhập từ sàn khác không phải của khách đã mua ở cửa hàng bạn, ghi rõ nguồn giúp khách tin tưởng và tránh vi phạm quy định quảng cáo.</span></span>
+        </label>
+      </div>
+      <a :href="`/sites/${siteId}/reviews`" target="_blank" rel="noopener" class="block rounded-xl border border-slate-200 px-3 py-2 text-center text-xs font-bold text-indigo-700 hover:border-indigo-400" data-testid="rv-manage">Quản lý đánh giá: thêm tay, nhập từ AliExpress / 1688 / CSV</a>
+      <p class="rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-500">Đánh giá lưu riêng, sửa xong khách thấy ngay (không cần Xuất bản). Khách chỉ thấy section này khi có ít nhất một đánh giá đang hiện.</p>
+    </template>
+
+    <!-- ===== Video khách hàng review / trải nghiệm ===== -->
+    <template v-else-if="block.type === 'video_reviews'">
+      <label class="space-y-1"><span :class="lbl">Tiêu đề mục (để trống = "Khách hàng trải nghiệm thực tế")</span><input v-model="block.data.heading" :class="inp" /></label>
+      <label class="space-y-1"><span :class="lbl">Mô tả ngắn</span><input v-model="block.data.subtitle" :class="inp" /></label>
+      <div class="flex gap-1">
+        <button
+          v-for="o in [{ v: 'carousel', t: 'Dạng trượt' }, { v: 'grid', t: 'Dạng lưới' }]"
+          :key="o.v"
+          type="button"
+          class="flex-1 rounded-lg border px-2 py-1.5 text-xs font-bold"
+          :class="(block.data.layout || 'carousel') === o.v ? 'border-indigo-600 bg-indigo-50 text-indigo-700' : 'border-slate-200 text-slate-600'"
+          @click="block.data.layout = o.v"
+        >
+          {{ o.t }}
+        </button>
+      </div>
+      <label class="space-y-1">
+        <span :class="lbl">Tỉ lệ khung video</span>
+        <select :value="block.data.ratio || '9:16'" data-testid="vr-ratio" :class="inp" @change="block.data.ratio = ($event.target as HTMLSelectElement).value">
+          <option value="9:16">Dọc 9:16 (TikTok, Reels, Shorts)</option>
+          <option value="16:9">Ngang 16:9 (YouTube)</option>
+          <option value="1:1">Vuông 1:1</option>
+        </select>
+      </label>
+      <div class="flex flex-wrap gap-x-4 gap-y-1">
+        <label class="flex items-center gap-2 text-xs font-bold text-slate-600"><input type="checkbox" :checked="flag('show_name')" @change="setFlag('show_name', $event)" /> Hiện tên khách</label>
+        <label class="flex items-center gap-2 text-xs font-bold text-slate-600"><input type="checkbox" :checked="flag('show_caption')" @change="setFlag('show_caption', $event)" /> Hiện lời giới thiệu</label>
+      </div>
+      <div
+        v-for="(it, vi) in list('items')"
+        :key="vi"
+        :class="rowClass('items', vi)"
+        class="space-y-2"
+        data-testid="vr-item"
+        @dragover="itemDragOver('items', vi, $event)"
+        @drop.prevent="itemDrop('items', vi)"
+      >
+        <div class="flex items-center gap-1.5">
+          <span class="cursor-grab text-slate-400" draggable="true" @dragstart="itemDragStart('items', vi, $event)" @dragend="itemDragEnd"><GripVertical class="h-4 w-4" /></span>
+          <input v-model="it.name" placeholder="Tên khách" class="min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1 text-sm" />
+          <button type="button" class="rounded p-1 text-rose-600 hover:bg-rose-50" @click="removeFrom('items', vi)"><Trash2 class="h-3.5 w-3.5" /></button>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <input v-model="it.url" data-testid="vr-url" placeholder="Dán link YouTube / TikTok / Facebook / Instagram / .mp4" class="min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1 text-sm" />
+          <label v-if="canUploadVideo" class="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold text-slate-700 hover:border-indigo-400 hover:text-indigo-700" title="Tải file video lên">
+            <Loader2 v-if="uploadingIdx === vi" class="h-3.5 w-3.5 animate-spin" /><Upload v-else class="h-3.5 w-3.5" /> Tải lên
+            <input type="file" accept="video/mp4,video/webm,video/quicktime" class="hidden" :disabled="uploadingIdx >= 0" @change="uploadReviewVideo(vi, $event)" />
+          </label>
+        </div>
+        <p v-if="videoStatus(it.url)" class="text-[11px]" :class="videoStatus(it.url)!.ok ? 'text-emerald-600' : 'text-rose-600'">{{ videoStatus(it.url)!.text }}</p>
+        <textarea v-model="it.caption" rows="2" placeholder="Lời giới thiệu ngắn (không bắt buộc)" class="w-full rounded-lg border border-slate-200 px-2 py-1 text-sm" />
+        <ImageField v-model="it.poster_url" :site-id="siteId" label="Ảnh bìa (không bắt buộc — YouTube tự có)" compact />
+        <div class="grid grid-cols-2 gap-1.5">
+          <input v-model="it.link_label" placeholder="Chữ liên kết, vd. Xem sản phẩm" class="min-w-0 rounded-lg border border-slate-200 px-2 py-1 text-xs" />
+          <input v-model="it.link" placeholder="Liên kết (trang, sản phẩm...)" class="min-w-0 rounded-lg border border-slate-200 px-2 py-1 text-xs" />
+        </div>
+      </div>
+      <p v-if="uploadMsg" class="text-[11px] text-rose-600">{{ uploadMsg }}</p>
+      <button type="button" class="inline-flex items-center gap-1 text-xs font-bold text-indigo-700" data-testid="vr-add" @click="addTo('items', { name: '', caption: '', url: '' })">
+        <Plus class="h-3.5 w-3.5" /> Thêm video
+      </button>
+      <p class="rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-500">Dùng video của khách thật (đã được khách đồng ý). Tối đa 24 video; khách chỉ thấy video có link hợp lệ. Bấm vào khung mới tải trình phát nên trang vẫn nhẹ.</p>
     </template>
 
     <!-- ===== Kêu gọi hành động ===== -->

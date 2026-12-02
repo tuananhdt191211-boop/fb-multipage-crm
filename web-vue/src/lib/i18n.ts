@@ -88,6 +88,26 @@ export const UI_VI = {
   products_soon: 'Sản phẩm sắp ra mắt.',
   features_heading: 'Cam kết dịch vụ',
   testimonials_heading: 'Khách hàng nói gì',
+  // Đánh giá sản phẩm + video khách review
+  reviews_heading: 'Đánh giá của khách hàng',
+  reviews_count: '{n} đánh giá',
+  reviews_rating_aria: '{n} trên 5 sao',
+  reviews_empty: 'Chưa có đánh giá nào.',
+  reviews_filter_all: 'Tất cả',
+  reviews_filter_photo: 'Có ảnh / video',
+  reviews_filter_star: '{n} sao',
+  reviews_sort_featured: 'Nổi bật',
+  reviews_sort_newest: 'Mới nhất',
+  reviews_sort_top: 'Điểm cao nhất',
+  reviews_more: 'Xem thêm đánh giá',
+  reviews_loading: 'Đang tải đánh giá...',
+  reviews_failed: 'Không tải được đánh giá, vui lòng thử lại.',
+  reviews_from: 'Đánh giá từ {source}',
+  reviews_variant: 'Phân loại: {variant}',
+  reviews_product: 'Sản phẩm: {name}',
+  reviews_featured: 'Nổi bật',
+  video_reviews_heading: 'Khách hàng trải nghiệm thực tế',
+  video_play: 'Phát video',
   call: 'Gọi điện',
   message: 'Nhắn tin',
   chat_zalo: 'Chat Zalo',
@@ -432,6 +452,7 @@ const SKIP_KEYS = new Set([
   'bg_focus', 'speed', // lựa chọn dạng chữ của banner nền ảnh / carousel: không dịch
   'tags', // thẻ lọc sản phẩm của section Sản phẩm: so khớp với thẻ gốc của sản phẩm nên không dịch
   'default_sort', // kiểu sắp xếp mặc định của trang danh mục (manual / newest / price_asc / price_desc)
+  'kind', 'src', 'sort', 'ratio', // section đánh giá / video review: loại video, địa chỉ phát, kiểu sắp xếp, tỉ lệ khung — không phải chữ cho khách đọc
   // tên riêng / địa chỉ: giữ nguyên
   'brand_name', 'company', 'address'
 ])

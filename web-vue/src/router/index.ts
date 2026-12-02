@@ -132,6 +132,12 @@ const appRoutes: RouteRecordRaw[] = [
   meta: { requiresAuth: true, feature: 'sites' }
 },
 {
+  path: '/sites/:id/reviews',
+  name: 'site-reviews',
+  component: () => import('../views/SiteReviewsView.vue'),
+  meta: { requiresAuth: true, feature: 'sites' }
+},
+{
   path: '/sites/:id/orders',
   name: 'site-orders',
   component: () => import('../views/SiteOrdersView.vue'),

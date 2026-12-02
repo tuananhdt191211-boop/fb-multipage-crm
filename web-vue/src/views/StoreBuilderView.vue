@@ -1082,6 +1082,12 @@ watch(selectedId, (id) => {
                   Quản lý sản phẩm
                 </router-link>
                 <router-link
+                  :to="{ name: 'site-reviews', params: { id: site.id } }"
+                  class="block rounded-xl border border-slate-200 px-3 py-2 text-center text-xs font-bold text-slate-700 hover:border-indigo-400 hover:text-indigo-700"
+                >
+                  Đánh giá sản phẩm
+                </router-link>
+                <router-link
                   :to="{ name: 'site-orders', params: { id: site.id } }"
                   class="block rounded-xl border border-slate-200 px-3 py-2 text-center text-xs font-bold text-slate-700 hover:border-indigo-400 hover:text-indigo-700"
                 >
@@ -1124,6 +1130,7 @@ watch(selectedId, (id) => {
               :logo-url="site.logo_url"
               :blocks="canvasBlocks"
               :products="canvasProducts"
+              :site-id="site.id"
               :product="isTemplatePage ? previewProductShown : null"
               :editable="!previewing"
               :selected-id="selectedId"

@@ -46,7 +46,7 @@ func TestProductTemplateCreateAndLimits(t *testing.T) {
 	if p["kind"] != "product" || p["slug"] != "mau-san-pham" || p["is_visible"] != true || p["published_visible"] != false {
 		t.Fatalf("mẫu: %v", p)
 	}
-	if got := typesOf(blocksFrom(p["draft_blocks_json"])); got != "product_main,product_description,product_related" {
+	if got := typesOf(blocksFrom(p["draft_blocks_json"])); got != "product_main,product_description,reviews,product_related" {
 		t.Fatalf("mẫu mặc định: %s", got)
 	}
 	main := blocksFrom(p["draft_blocks_json"])[0].Data
@@ -153,7 +153,7 @@ func TestProductTemplateResolutionPerProduct(t *testing.T) {
 	}
 	e.api("POST", "/publish", nil)
 	out := e.publicProduct(prod)
-	if got := typesOf(templateBlocksOf(out)); got != "product_main,product_description,product_related" || out["template"].(map[string]any)["id"] != float64(aID) {
+	if got := typesOf(templateBlocksOf(out)); got != "product_main,product_description,reviews,product_related" || out["template"].(map[string]any)["id"] != float64(aID) {
 		t.Fatalf("mẫu mặc định = mẫu đứng đầu: %s", got)
 	}
 	// sản phẩm chọn mẫu B
