@@ -21,6 +21,9 @@ import (
 	"gorm.io/gorm"
 )
 
+// fbGraphVideoBase: địa chỉ tải video lên Fanpage (test đổi sang máy chủ giả)
+var fbGraphVideoBase = "https://graph-video.facebook.com"
+
 type PostHandler struct {
 	DB         *gorm.DB
 	Cfg        *config.Config
@@ -306,37 +309,40 @@ func (h *PostHandler) uploadPhotoToPage(pageID, pageToken, caption, imageSource 
 }
 
 func (h *PostHandler) uploadVideoToPage(pageID, pageToken, description, videoSource string) (string, string) {
-	graphVideoURL := fmt.Sprintf("https://graph-video.facebook.com/v21.0/%s/videos", pageID)
+	graphVideoURL := fmt.Sprintf("%s/v21.0/%s/videos", fbGraphVideoBase, pageID)
 	localPath := strings.TrimPrefix(videoSource, "/")
 
 	// 1. Nếu là file video nội bộ trên server (/uploads/posts/...) -> upload trực tiếp file bytes bằng multipart/form-data
 	if strings.HasPrefix(localPath, "uploads/") {
 		diskPath := filepath.FromSlash(localPath)
-		fileBytes, err := os.ReadFile(diskPath)
+		f, err := os.Open(diskPath)
 		if err != nil {
 			return "", fmt.Sprintf("Không tìm thấy file video trên server (%s): %v", diskPath, err)
 		}
+		defer f.Close()
+		st, err := f.Stat()
+		if err != nil {
+			return "", fmt.Sprintf("Không đọc được file video (%s): %v", diskPath, err)
+		}
 
-		var body bytes.Buffer
-		writer := multipart.NewWriter(&body)
+		// Truyền thẳng từ ổ đĩa (không nạp cả video vào bộ nhớ — máy chủ miễn phí chỉ có ~512MB): phần đầu multipart + file + phần đuôi, có Content-Length
+		var head bytes.Buffer
+		writer := multipart.NewWriter(&head)
 		_ = writer.WriteField("access_token", pageToken)
 		if strings.TrimSpace(description) != "" {
 			_ = writer.WriteField("description", description)
 		}
-
-		part, err := writer.CreateFormFile("source", filepath.Base(diskPath))
-		if err != nil {
+		if _, err := writer.CreateFormFile("source", filepath.Base(diskPath)); err != nil {
 			return "", "Lỗi đóng gói file video"
 		}
-		if _, err := part.Write(fileBytes); err != nil {
-			return "", "Lỗi ghi dữ liệu file video"
-		}
-		_ = writer.Close()
+		trailer := fmt.Sprintf("\r\n--%s--\r\n", writer.Boundary())
+		total := int64(head.Len()) + st.Size() + int64(len(trailer))
 
-		req, err := http.NewRequest(http.MethodPost, graphVideoURL, &body)
+		req, err := http.NewRequest(http.MethodPost, graphVideoURL, io.MultiReader(&head, f, strings.NewReader(trailer)))
 		if err != nil {
 			return "", "Không tạo được request upload video"
 		}
+		req.ContentLength = total
 		req.Header.Set("Content-Type", writer.FormDataContentType())
 
 		resp, err := h.HTTPClient.Do(req)

@@ -5,6 +5,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { Feature } from '../types/auth'
 import {
+  Bot,
   CalendarClock,
   ChevronsLeft,
   ChevronsRight,
@@ -50,6 +51,7 @@ const items = computed(() => {
     { label: 'Hộp thư đa Page', path: '/inbox', icon: MessageSquare, feature: 'inbox' },
     { label: 'CSKH tự động', path: '/broadcasts', icon: Send, feature: 'broadcasts' },
     { label: 'Lên lịch đăng bài', path: '/posts', icon: CalendarClock, feature: 'posts' },
+    { label: 'Tự động đăng', path: '/auto-post', icon: Bot, feature: 'posts' },
     { label: 'Phân tích đối thủ', path: '/competitors', icon: TrendingUp, feature: 'competitors' },
     { label: 'Website bán hàng', path: '/sites', icon: Globe, feature: 'sites' },
     { label: 'Fanpage', path: '/pages', icon: Layers, feature: 'pages' }

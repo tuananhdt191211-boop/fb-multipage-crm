@@ -103,6 +103,8 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	inboxHandler := handlers.NewInboxHandler(db, cfg)
 	inboxHandler.AI = aiHandler // dịch tin nhắn
 	competitorHandler := handlers.NewCompetitorHandler(db, cfg)
+	// Tự động đăng: theo dõi kênh nguồn (TikTok / YouTube / Fanpage) → tự tải video mới, viết lại chú thích, tự lên lịch & đăng
+	autoPostHandler := handlers.NewAutoPostHandler(db, cfg, postHandler, aiHandler, competitorHandler)
 	customerHandler := handlers.NewCustomerHandler(db)
 	webhookHandler := handlers.NewWebhookHandler(db, cfg, aiHandler)
 	broadcastHandler := handlers.NewBroadcastHandler(db, cfg)
@@ -359,6 +361,21 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		postsGroup.POST("/fetch-social-video", videoDownloader.FetchSocialVideo)
 		postsGroup.POST("/:id/publish-now", postHandler.PublishNowPost)
 		postsGroup.DELETE("/:id", postHandler.DeleteScheduledPost)
+	}
+
+	// Tự động đăng từ kênh nguồn (luật, hàng chờ, nhật ký)
+	autoGroup := r.Group("/api/v1/autopost", jwt, tenant, middleware.RequireFeature(models.FeaturePosts))
+	{
+		autoGroup.GET("", autoPostHandler.List)
+		autoGroup.GET("/items", autoPostHandler.ListItems)
+		autoGroup.POST("/rules", autoPostHandler.CreateRule)
+		autoGroup.PUT("/rules/:id", autoPostHandler.UpdateRule)
+		autoGroup.DELETE("/rules/:id", autoPostHandler.DeleteRule)
+		autoGroup.POST("/rules/:id/active", autoPostHandler.SetActive)
+		autoGroup.POST("/rules/:id/run", autoPostHandler.RunNow)
+		autoGroup.POST("/pause-all", autoPostHandler.PauseAll)
+		autoGroup.POST("/items/:id/retry", autoPostHandler.RetryItem)
+		autoGroup.POST("/items/:id/skip", autoPostHandler.SkipItem)
 	}
 
 	// Route nghiên cứu & bám kênh đối thủ
