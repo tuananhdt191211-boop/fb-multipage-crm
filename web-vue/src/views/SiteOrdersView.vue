@@ -117,7 +117,9 @@ const pay = ref({
   check_enabled: false,
   check_qr_url: '',
   check_account: '',
-  check_note: ''
+  check_note: '',
+  check_sample_front_url: '', // 2 ảnh check mẫu hiện cho khách xem
+  check_sample_back_url: ''
 })
 const secretSet = ref(false)
 const intl = ref({ paypal_secret_set: false, stripe_secret_set: false, stripe_webhook_set: false, stripe_webhook_url: '' })
@@ -457,7 +459,8 @@ onMounted(loadOrders)
               Nhập tên tài khoản Zelle, số điện thoại hoặc Gmail nhận tiền và/hoặc tải ảnh QR. Khách chuyển tiền xong <b>bắt buộc</b> nhập tên Zelle của họ và gửi ảnh chuyển khoản thành công;
               bạn xem ảnh ở tab Đơn hàng rồi bấm xác nhận đã nhận tiền. Đổi tài khoản hoặc QR lúc nào cũng được: đơn cũ vẫn lưu tài khoản khách đã thấy.
             </p>
-            <ImageField v-model="pay.zelle_qr_url" :site-id="siteId" label="Ảnh QR Zelle" />
+            <ImageField v-model="pay.zelle_qr_url" :site-id="siteId" label="Ảnh QR / ảnh hướng dẫn Zelle" />
+            <p class="text-[11px] text-slate-400">Ảnh hiện to cho khách và khách bấm vào để phóng to: nên dùng ảnh gốc rõ nét (từ 800px trở lên), đừng dùng ảnh chụp lại màn hình bị mờ.</p>
             <label class="block space-y-1">
               <span class="text-xs font-bold text-slate-600">Tên tài khoản Zelle (hiện cho khách) *</span>
               <input v-model="pay.zelle_account" maxlength="120" placeholder="vd. Shop LLC" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" data-testid="zelle-account" />
@@ -478,7 +481,7 @@ onMounted(loadOrders)
             <p class="text-xs leading-relaxed text-slate-500">
               Nhập tên tài khoản Venmo nhận tiền (@tên) và/hoặc tải ảnh QR Venmo. Khách chuyển tiền xong <b>bắt buộc</b> nhập tên Venmo của họ và gửi ảnh chuyển khoản thành công.
             </p>
-            <ImageField v-model="pay.venmo_qr_url" :site-id="siteId" label="Ảnh QR Venmo" />
+            <ImageField v-model="pay.venmo_qr_url" :site-id="siteId" label="Ảnh QR / ảnh hướng dẫn Venmo" />
             <label class="block space-y-1">
               <span class="text-xs font-bold text-slate-600">Tên tài khoản Venmo (hiện cho khách) *</span>
               <input v-model="pay.venmo_account" maxlength="120" placeholder="vd. @shop-llc" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" data-testid="venmo-account" />
@@ -496,6 +499,14 @@ onMounted(loadOrders)
               Nhập tên tài khoản nhận check (tên khách ghi ở dòng "trả cho") và/hoặc tải ảnh QR. Địa chỉ nhận check nếu có thì ghi ở lời nhắn bên dưới. Khách <b>bắt buộc</b> nhập tên in trên check và gửi ảnh check đã ký, đủ mặt trước và mặt sau.
             </p>
             <ImageField v-model="pay.check_qr_url" :site-id="siteId" label="Ảnh QR (nếu có)" />
+            <div class="space-y-2 rounded-xl bg-slate-50 p-3" data-testid="check-samples-admin">
+              <p class="text-xs font-bold text-slate-600">Ảnh check mẫu cho khách xem (không bắt buộc)</p>
+              <p class="text-[11px] leading-relaxed text-slate-500">Tải 2 ảnh mẫu: mặt trước (cách điền tên, số tiền, chữ ký) và mặt sau. Khách xem mẫu để điền và chụp đúng, bấm vào ảnh để phóng to.</p>
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <ImageField v-model="pay.check_sample_front_url" :site-id="siteId" label="Check mẫu: mặt trước" />
+                <ImageField v-model="pay.check_sample_back_url" :site-id="siteId" label="Check mẫu: mặt sau" />
+              </div>
+            </div>
             <label class="block space-y-1">
               <span class="text-xs font-bold text-slate-600">Tên tài khoản nhận check (hiện cho khách) *</span>
               <input v-model="pay.check_account" maxlength="120" placeholder="vd. Shop LLC" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" data-testid="check-account" />

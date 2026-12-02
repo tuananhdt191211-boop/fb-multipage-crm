@@ -16,6 +16,13 @@ Venmo / Check không có ô này, máy chủ bỏ qua nếu gửi lên). Giao di
 Cấu hình đã lưu trước khi có luật này (vd. chỉ có QR) vẫn chạy cho tới khi chủ shop lưu lại (`manualReady` cố ý dễ tính).
 Đổi tài khoản / QR lúc nào cũng được, khách thấy ngay (`GET /public/checkout-config` trả `zelle` / `venmo` / `check`, `null` nếu tắt).
 Khách thấy từng dòng có nút sao chép: tên tài khoản (Check: "Make the check payable to"), và với Zelle thêm số điện thoại / Gmail.
+
+**Ảnh QR / hướng dẫn** (`*_qr_url`) hiện **to** ở trên cùng khung thanh toán (tối đa ~430px trên máy tính, full chiều ngang trên điện thoại);
+bấm vào ảnh thì mở khung phóng to toàn màn hình (`components/store/ImageZoom.vue`: bấm nền / nút X / Esc để đóng). Ảnh tải lên qua thư viện ảnh
+được nén tối đa 1920px nên chủ shop nên dùng ảnh gốc rõ nét (≥ 800px).
+**Check** có thêm **2 ảnh check mẫu** (`check_sample_front_url`, `check_sample_back_url`, không bắt buộc) để khách xem cách điền và chụp;
+hiện xếp dọc, mỗi ảnh full chiều ngang để đọc được chữ trên tờ check, bấm để phóng to. Chỉ Check có ảnh mẫu (Zelle / Venmo bị bỏ nếu gửi lên).
+Link ảnh đi qua `safeMediaURL` (chỉ http(s) hoặc đường dẫn tương đối).
 Đơn lưu lại thông tin khách đã thấy lúc đặt (`shop_orders.pay_to` = `Tên · số điện thoại/Gmail`), nên đã đổi cổng vẫn đối chiếu được đơn cũ.
 
 Bật Zelle / Venmo / Check **không** ép phải bật COD: nếu chỉ bật các cách này thì COD tự tắt (`anyManualReady`).
@@ -62,6 +69,9 @@ Số điện thoại chỉ nhận số Việt Nam (`phoneRe`). Với Zelle / Ven
 
 ## Gotcha
 
+- **e2e trên Windows:** `npx vite preview` chạy qua `cmd.exe`, `p.kill()` một mình để sót server giữ cổng 4275 và phục vụ bản build CŨ ở lần chạy sau
+  (số đo / kết quả sai mà không báo lỗi). Script đã tắt cả cây tiến trình bằng `taskkill /T /F`; các e2e khác (`e2e-ad-tracking`, `e2e-reviews`) còn kiểu cũ,
+  nếu kết quả lạ thì kiểm tra cổng bằng `Get-NetTCPConnection -LocalPort <cổng>`. `SHOT=1` chụp màn hình trang thanh toán (`shot-*.png`) để xem bằng mắt.
 - Thêm bảng mới → đã thêm `order_payment_proofs` vào danh sách TRUNCATE trong `product_media_test.go` và reset `proofLimiter`.
 - Mỗi lần gọi tạo đơn (kể cả lỗi) đều tính vào giới hạn 8 đơn / 10 phút / IP: test phải reset `orderLimiter` trước mỗi lần gọi.
 - ID ảnh minh chứng và ID `site_media` là hai dãy số khác nhau (đừng dùng một cái để thử cái kia).

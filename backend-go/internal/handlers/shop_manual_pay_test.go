@@ -51,6 +51,7 @@ func (e *productEnv) saveManualSettings(t *testing.T, extra map[string]any) {
 		"zelle_enabled": true, "zelle_account": "Shop LLC", "zelle_contact": "pay@shop.example", "zelle_qr_url": "https://cdn.example.com/zelle-qr.png", "zelle_note": "Ghi mã đơn vào memo",
 		"venmo_enabled": true, "venmo_account": "@shop-llc",
 		"check_enabled": true, "check_account": "Shop LLC",
+		"check_sample_front_url": "https://cdn.example.com/check-front.png", "check_sample_back_url": "https://cdn.example.com/check-back.png",
 	}
 	for k, v := range extra {
 		body[k] = v
@@ -155,6 +156,28 @@ func TestManualPaySettingsAndConfig(t *testing.T) {
 	if c := vtMap(cfg["check"]); c["account"] != "Shop LLC" || c["contact"] != "" {
 		t.Errorf("Check sai: %v", c)
 	}
+	// 2 ảnh check mẫu chỉ có ở Check
+	if c := vtMap(cfg["check"]); c["sample_front"] != "https://cdn.example.com/check-front.png" || c["sample_back"] != "https://cdn.example.com/check-back.png" {
+		t.Errorf("Check phải trả 2 ảnh mẫu (mặt trước, mặt sau): %v", c)
+	}
+	if z := vtMap(cfg["zelle"]); z["sample_front"] != "" || z["sample_back"] != "" {
+		t.Errorf("Zelle không có ảnh check mẫu: %v", z)
+	}
+	e.saveManualSettings(t, map[string]any{"venmo_enabled": true})
+	_, cfg = e.do("GET", "/api/v1/storefront/public/checkout-config?slug=test-shop", nil)
+	if v := vtMap(cfg["venmo"]); v["sample_front"] != "" || v["sample_back"] != "" {
+		t.Errorf("Venmo không có ảnh check mẫu: %v", v)
+	}
+	// Ảnh mẫu không an toàn -> từ chối; bỏ ảnh mẫu thì khách không còn thấy
+	if code := save(map[string]any{"check_account": "Shop LLC", "check_sample_front_url": "javascript:alert(1)"}); code != 400 {
+		t.Errorf("link ảnh mẫu javascript: phải 400, được %d", code)
+	}
+	e.saveManualSettings(t, map[string]any{"check_sample_back_url": ""})
+	_, cfg = e.do("GET", "/api/v1/storefront/public/checkout-config?slug=test-shop", nil)
+	if c := vtMap(cfg["check"]); c["sample_front"] != "https://cdn.example.com/check-front.png" || c["sample_back"] != "" {
+		t.Errorf("bỏ ảnh mẫu mặt sau: %v", c)
+	}
+	e.saveManualSettings(t, nil) // trả lại cấu hình đầy đủ
 	// Chỉ Zelle có số điện thoại / Gmail: Venmo và Check gửi kèm cũng bị bỏ
 	e.saveManualSettings(t, map[string]any{"venmo_contact": "x@y.com", "check_contact": "x@y.com"})
 	_, cfg = e.do("GET", "/api/v1/storefront/public/checkout-config?slug=test-shop", nil)

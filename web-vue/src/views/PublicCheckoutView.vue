@@ -2,8 +2,9 @@
 import { currentSlug, storePath } from '../lib/storeHost'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Check, Copy, CreditCard, FileText, Globe, ImagePlus, Loader2, Lock, Minus, Plus, Smartphone, Trash2, Truck, Wallet, X, Zap } from 'lucide-vue-next'
+import { Check, Copy, CreditCard, FileText, Globe, ImagePlus, Loader2, Lock, Minus, Plus, Smartphone, Trash2, Truck, Wallet, X, Zap, ZoomIn } from 'lucide-vue-next'
 import PublicShell from '../components/store/PublicShell.vue'
+import ImageZoom from '../components/store/ImageZoom.vue'
 import { api } from '../lib/api'
 import { flushNow, track, trackSid, type TrackType } from '../lib/analytics'
 import { getOrderAttr } from '../lib/adTracking'
@@ -33,7 +34,8 @@ const errorMsg = ref('')
 const cartNote = ref('') // giỏ vừa được làm mới: có dòng đã hết hàng / không còn bán
 // Zelle / Venmo / Check: null nếu chủ shop chưa bật; có thì kèm QR, tài khoản nhận tiền và lời nhắn của shop
 // account = tên tài khoản nhận tiền (Check: tên ghi ở dòng "trả cho"); contact = số điện thoại / Gmail nhận tiền, chỉ Zelle có
-type ManualCfg = { qr_url: string; account: string; contact: string; note: string } | null
+// qr_url = ảnh QR / ảnh hướng dẫn (hiện to, bấm để phóng to); sample_front / sample_back = 2 ảnh check mẫu (chỉ Check)
+type ManualCfg = { qr_url: string; account: string; contact: string; note: string; sample_front?: string; sample_back?: string } | null
 const config = ref({
   cod: true, vnpay: false, paypal: false, stripe: false, shipping_fee: 0, free_ship_from: 0,
   zelle: null as ManualCfg, venmo: null as ManualCfg, check: null as ManualCfg
@@ -128,6 +130,16 @@ const manualRows = computed(() => {
   if (m === 'zelle' && c.contact) rows.push({ key: 'contact', label: t('mp_zelle_contact'), value: c.contact, testid: 'manual-contact' })
   return rows
 })
+// Ảnh check mẫu (mặt trước, mặt sau) chủ shop đã tải lên: khách xem để biết cách điền và chụp
+const sampleImgs = computed(() => {
+  const c = manualCfg.value
+  if (manualMethod.value !== 'check' || !c) return []
+  return [
+    { key: 'front', src: safeImg(c.sample_front), label: t('mp_sample_front') },
+    { key: 'back', src: safeImg(c.sample_back), label: t('mp_sample_back') }
+  ].filter((s) => s.src)
+})
+const zoom = ref('') // ảnh đang xem phóng to (rỗng = đóng)
 const copied = ref('')
 async function copyText(key: string, text: string) {
   try {
@@ -376,10 +388,12 @@ onMounted(load)
                 <div class="text-3xl font-extrabold" :style="{ color: accent }" data-testid="manual-amount">{{ usdAmount || money(total) }}</div>
                 <p class="mt-1 text-xs text-slate-500">{{ t('mp_usd_note') }}</p>
               </div>
-              <div class="grid grid-cols-1 gap-4 sm:grid-cols-[auto_1fr] sm:items-start">
-                <a v-if="safeImg(manualCfg.qr_url)" :href="safeImg(manualCfg.qr_url)" target="_blank" rel="noopener noreferrer" class="mx-auto block w-48 shrink-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2" :title="t('mp_scan_qr')">
-                  <img :src="safeImg(manualCfg.qr_url)" :alt="t('mp_scan_qr')" class="h-auto w-full" data-testid="manual-qr" />
-                </a>
+              <div class="space-y-4">
+                <!-- Ảnh QR / ảnh hướng dẫn: hiện to và rõ ở trên cùng (tối đa ~430px), bấm vào để phóng to toàn màn hình -->
+                <button v-if="safeImg(manualCfg.qr_url)" type="button" class="mx-auto block w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white p-2" :title="t('mp_tap_zoom')" data-testid="manual-qr-btn" @click="zoom = safeImg(manualCfg.qr_url)">
+                  <img :src="safeImg(manualCfg.qr_url)" :alt="t('mp_scan_qr')" class="mx-auto h-auto max-h-[32rem] w-full object-contain" data-testid="manual-qr" />
+                  <span class="mt-1 flex items-center justify-center gap-1 text-xs font-semibold text-slate-500"><ZoomIn class="h-3.5 w-3.5" /> {{ t('mp_tap_zoom') }}</span>
+                </button>
                 <div class="min-w-0 space-y-3 text-sm">
                   <div v-for="r in manualRows" :key="r.key">
                     <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ r.label }}</div>
@@ -391,6 +405,19 @@ onMounted(load)
                     </div>
                   </div>
                   <p v-if="manualCfg.note" class="whitespace-pre-line rounded-xl bg-amber-50 px-3 py-2 text-amber-900">{{ manualCfg.note }}</p>
+                </div>
+              </div>
+              <!-- Check mẫu (2 mặt) do chủ shop tải lên: khách xem để biết cách điền và chụp ảnh -->
+              <div v-if="sampleImgs.length" class="space-y-2" data-testid="check-samples">
+                <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ t('mp_check_sample') }}</div>
+                <!-- xếp dọc, mỗi ảnh full chiều ngang: chữ trên tờ check mẫu đủ lớn để đọc -->
+                <div class="grid grid-cols-1 gap-4">
+                  <figure v-for="s in sampleImgs" :key="s.key" class="space-y-1">
+                    <button type="button" class="block w-full overflow-hidden rounded-2xl border border-slate-200 bg-white" :title="t('mp_tap_zoom')" :data-testid="'check-sample-' + s.key" @click="zoom = s.src">
+                      <img :src="s.src" :alt="s.label" class="h-auto w-full object-contain" />
+                    </button>
+                    <figcaption class="flex items-center justify-center gap-1 text-xs font-semibold text-slate-600"><ZoomIn class="h-3.5 w-3.5" /> {{ s.label }}</figcaption>
+                  </figure>
                 </div>
               </div>
             </div>
@@ -474,5 +501,6 @@ onMounted(load)
         </aside>
       </form>
     </div>
+    <ImageZoom v-if="zoom" :src="zoom" @close="zoom = ''" />
   </PublicShell>
 </template>

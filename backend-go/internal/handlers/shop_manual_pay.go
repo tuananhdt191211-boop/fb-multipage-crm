@@ -68,22 +68,27 @@ type orderProofMeta struct {
 // manualCfg: cấu hình một cách thanh toán thủ công do chủ shop nhập
 //   - Account: TÊN TÀI KHOẢN nhận tiền (Zelle / Venmo: tên tài khoản hoặc @tên; Check: tên ghi ở dòng "trả cho")
 //   - Contact: chỉ Zelle, SỐ ĐIỆN THOẠI hoặc GMAIL mà khách nhập vào Zelle để chuyển tiền
+//   - QR: ảnh QR / ảnh hướng dẫn chuyển tiền, hiện to cho khách (bấm vào để phóng to)
+//   - SampleFront / SampleBack: chỉ Check, 2 ảnh check mẫu (mặt trước, mặt sau) để khách xem cách điền và chụp
 type manualCfg struct {
-	Enabled bool
-	QR      string
-	Account string
-	Contact string
-	Note    string
+	Enabled     bool
+	QR          string
+	Account     string
+	Contact     string
+	Note        string
+	SampleFront string
+	SampleBack  string
 }
 
 func manualOf(ps ShopPaymentSettings, m string) manualCfg {
 	switch m {
 	case "zelle":
-		return manualCfg{ps.ZelleEnabled, ps.ZelleQRURL, ps.ZelleAccount, ps.ZelleContact, ps.ZelleNote}
+		return manualCfg{Enabled: ps.ZelleEnabled, QR: ps.ZelleQRURL, Account: ps.ZelleAccount, Contact: ps.ZelleContact, Note: ps.ZelleNote}
 	case "venmo":
-		return manualCfg{ps.VenmoEnabled, ps.VenmoQRURL, ps.VenmoAccount, "", ps.VenmoNote}
+		return manualCfg{Enabled: ps.VenmoEnabled, QR: ps.VenmoQRURL, Account: ps.VenmoAccount, Note: ps.VenmoNote}
 	case "check":
-		return manualCfg{ps.CheckEnabled, ps.CheckQRURL, ps.CheckAccount, "", ps.CheckNote}
+		return manualCfg{Enabled: ps.CheckEnabled, QR: ps.CheckQRURL, Account: ps.CheckAccount, Note: ps.CheckNote,
+			SampleFront: ps.CheckSampleFrontURL, SampleBack: ps.CheckSampleBackURL}
 	}
 	return manualCfg{}
 }
@@ -105,7 +110,7 @@ func manualPublic(ps ShopPaymentSettings, m string) any {
 		return nil
 	}
 	c := manualOf(ps, m)
-	return gin.H{"qr_url": c.QR, "account": c.Account, "contact": c.Contact, "note": c.Note}
+	return gin.H{"qr_url": c.QR, "account": c.Account, "contact": c.Contact, "note": c.Note, "sample_front": c.SampleFront, "sample_back": c.SampleBack}
 }
 
 // manualPayTo: tài khoản nhận tiền đang hiện cho khách, chụp lại vào đơn ("Shop LLC · pay@shop.com")
@@ -136,9 +141,14 @@ func zelleContactOK(v string) bool {
 // cleanManual chuẩn hoá một cách thanh toán; trả cấu hình đã làm sạch hoặc thông báo lỗi
 func cleanManual(method string, c manualCfg) (manualCfg, string) {
 	label := manualLabel(method)
-	c.QR = strings.TrimSpace(c.QR)
-	if c.QR != "" && (len(c.QR) > 600 || safeMediaURL(c.QR) == "") {
-		return c, fmt.Sprintf("Link ảnh QR của %s không hợp lệ.", label)
+	for _, u := range []*string{&c.QR, &c.SampleFront, &c.SampleBack} {
+		*u = strings.TrimSpace(*u)
+		if *u != "" && (len(*u) > 600 || safeMediaURL(*u) == "") {
+			return c, fmt.Sprintf("Link ảnh của %s không hợp lệ.", label)
+		}
+	}
+	if method != "check" {
+		c.SampleFront, c.SampleBack = "", "" // ảnh mẫu chỉ có ở Check
 	}
 	c.Account = trimTo(c.Account, 120)
 	c.Note = trimTo(c.Note, 600)
@@ -174,6 +184,7 @@ func applyManualSettings(ps *ShopPaymentSettings, z, v, c manualCfg) string {
 	ps.ZelleEnabled, ps.ZelleQRURL, ps.ZelleAccount, ps.ZelleContact, ps.ZelleNote = z.Enabled, z.QR, z.Account, z.Contact, z.Note
 	ps.VenmoEnabled, ps.VenmoQRURL, ps.VenmoAccount, ps.VenmoNote = v.Enabled, v.QR, v.Account, v.Note
 	ps.CheckEnabled, ps.CheckQRURL, ps.CheckAccount, ps.CheckNote = c.Enabled, c.QR, c.Account, c.Note
+	ps.CheckSampleFrontURL, ps.CheckSampleBackURL = c.SampleFront, c.SampleBack
 	return ""
 }
 

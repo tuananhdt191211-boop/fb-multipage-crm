@@ -131,22 +131,25 @@ type ShopPaymentSettings struct {
 	StripeSecretEnc        string `gorm:"type:text" json:"-"`
 	StripeWebhookSecretEnc string `gorm:"type:text" json:"-"`
 	// Zelle / Venmo / Check: chủ shop tự nhập tài khoản + ảnh QR và đổi được bất cứ lúc nào (không đặt default cho cột bool)
-	ZelleEnabled bool      `json:"zelle_enabled"`
-	ZelleQRURL   string    `gorm:"type:text" json:"zelle_qr_url"`
-	ZelleAccount string    `gorm:"size:300" json:"zelle_account"` // tên tài khoản nhận tiền
-	ZelleContact string    `gorm:"size:160" json:"zelle_contact"` // số điện thoại hoặc Gmail khách nhập vào Zelle để chuyển tiền
-	ZelleNote    string    `gorm:"size:600" json:"zelle_note"`
-	VenmoEnabled bool      `json:"venmo_enabled"`
-	VenmoQRURL   string    `gorm:"type:text" json:"venmo_qr_url"`
-	VenmoAccount string    `gorm:"size:300" json:"venmo_account"`
-	VenmoNote    string    `gorm:"size:600" json:"venmo_note"`
-	CheckEnabled bool      `json:"check_enabled"`
-	CheckQRURL   string    `gorm:"type:text" json:"check_qr_url"`
-	CheckAccount string    `gorm:"size:300" json:"check_account"`
-	CheckNote    string    `gorm:"size:600" json:"check_note"`
-	ShippingFee  int64     `json:"shipping_fee"`
-	FreeShipFrom int64     `json:"free_ship_from"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ZelleEnabled bool   `json:"zelle_enabled"`
+	ZelleQRURL   string `gorm:"type:text" json:"zelle_qr_url"`
+	ZelleAccount string `gorm:"size:300" json:"zelle_account"` // tên tài khoản nhận tiền
+	ZelleContact string `gorm:"size:160" json:"zelle_contact"` // số điện thoại hoặc Gmail khách nhập vào Zelle để chuyển tiền
+	ZelleNote    string `gorm:"size:600" json:"zelle_note"`
+	VenmoEnabled bool   `json:"venmo_enabled"`
+	VenmoQRURL   string `gorm:"type:text" json:"venmo_qr_url"`
+	VenmoAccount string `gorm:"size:300" json:"venmo_account"`
+	VenmoNote    string `gorm:"size:600" json:"venmo_note"`
+	CheckEnabled bool   `json:"check_enabled"`
+	CheckQRURL   string `gorm:"type:text" json:"check_qr_url"`
+	CheckAccount string `gorm:"size:300" json:"check_account"`
+	CheckNote    string `gorm:"size:600" json:"check_note"`
+	// 2 ảnh check mẫu (mặt trước, mặt sau) để khách xem cách điền và chụp
+	CheckSampleFrontURL string    `gorm:"type:text" json:"check_sample_front_url"`
+	CheckSampleBackURL  string    `gorm:"type:text" json:"check_sample_back_url"`
+	ShippingFee         int64     `json:"shipping_fee"`
+	FreeShipFrom        int64     `json:"free_ship_from"`
+	UpdatedAt           time.Time `json:"updated_at"`
 }
 
 type SiteSubscriber struct {
@@ -1069,6 +1072,9 @@ func (h *StorefrontHandler) SavePaymentSettings(c *gin.Context) {
 		CheckQRURL   string `json:"check_qr_url"`
 		CheckAccount string `json:"check_account"`
 		CheckNote    string `json:"check_note"`
+		// 2 ảnh check mẫu hiện cho khách xem
+		CheckSampleFrontURL string `json:"check_sample_front_url"`
+		CheckSampleBackURL  string `json:"check_sample_back_url"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Dữ liệu không hợp lệ."})
@@ -1149,9 +1155,10 @@ func (h *StorefrontHandler) SavePaymentSettings(c *gin.Context) {
 
 	// Zelle / Venmo / Check
 	if msg := applyManualSettings(&ps,
-		manualCfg{req.ZelleEnabled, req.ZelleQRURL, req.ZelleAccount, req.ZelleContact, req.ZelleNote},
-		manualCfg{req.VenmoEnabled, req.VenmoQRURL, req.VenmoAccount, "", req.VenmoNote},
-		manualCfg{req.CheckEnabled, req.CheckQRURL, req.CheckAccount, "", req.CheckNote}); msg != "" {
+		manualCfg{Enabled: req.ZelleEnabled, QR: req.ZelleQRURL, Account: req.ZelleAccount, Contact: req.ZelleContact, Note: req.ZelleNote},
+		manualCfg{Enabled: req.VenmoEnabled, QR: req.VenmoQRURL, Account: req.VenmoAccount, Note: req.VenmoNote},
+		manualCfg{Enabled: req.CheckEnabled, QR: req.CheckQRURL, Account: req.CheckAccount, Note: req.CheckNote,
+			SampleFront: req.CheckSampleFrontURL, SampleBack: req.CheckSampleBackURL}); msg != "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
 		return
 	}

@@ -4,11 +4,13 @@
 // Dựng: go build backend → PORT 18292; vite build web → vite preview cổng 4275; Edge headless điều khiển bằng WebSocket thuần của Node.
 // Kiểm tra: khách Mỹ (tiếng Anh, USD) thấy QR + tài khoản + số USD; bắt buộc nhập tên + gửi ảnh (Check: đủ 2 mặt) mới đặt được;
 // đổi cách thanh toán thì ảnh cũ bị bỏ; chủ shop xem ảnh riêng tư, xác nhận đã nhận tiền, đổi tài khoản nhận tiền.
-// Biến môi trường: DEBUG=1 (in lỗi console / mạng), KEEP=1 (không xoá database tạm khi xong).
+// Biến môi trường: DEBUG=1 (in lỗi console / mạng), KEEP=1 (không xoá database tạm khi xong),
+//   SHOT=1 (dùng ảnh QR / check mẫu cỡ thật và chụp màn hình trang thanh toán ra thư mục tạm: shot-*.png, để xem giao diện bằng mắt).
 import { spawn, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import zlib from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 
 const SP = path.resolve(process.argv[2] || path.join(os.tmpdir(), 'pp-e2e-manual-pay'))
@@ -30,7 +32,13 @@ const ok = (cond, msg) => {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const procs = []
-const kill = () => procs.forEach((p) => { try { p.kill() } catch {} })
+// Tắt cả cây tiến trình: `npx vite preview` chạy qua cmd.exe nên p.kill() một mình để sót server preview (giữ cổng, phục vụ bản build cũ ở lần chạy sau)
+const kill = () => procs.forEach((p) => {
+  try {
+    if (process.platform === 'win32' && p.pid) execFileSync('taskkill', ['/pid', String(p.pid), '/T', '/F'], { stdio: 'ignore' })
+    else p.kill()
+  } catch {}
+})
 process.on('exit', kill)
 
 async function api(method, p, body, token) {
@@ -139,6 +147,15 @@ async function launch(opts = {}) {
     text(sel) { return B.ev(`(document.querySelector(${JSON.stringify(sel)})||{}).innerText || ''`) },
     has(sel) { return B.ev(`!!document.querySelector(${JSON.stringify(sel)})`) },
     body() { return B.ev('document.body.innerText') },
+    // chụp màn hình cả trang (SHOT=1); mobile = giả lập màn hình điện thoại
+    async shot(name, mobile = false) {
+      if (!process.env.SHOT) return
+      await cdp.send('Emulation.setDeviceMetricsOverride', mobile ? { width: 390, height: 844, deviceScaleFactor: 2, mobile: true } : { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false })
+      await sleep(500)
+      const r = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true })
+      fs.writeFileSync(path.join(SP, name), Buffer.from(r.data, 'base64'))
+      await cdp.send('Emulation.clearDeviceMetricsOverride')
+    },
     // chọn file cho <input type=file> như người dùng chọn từ máy
     async upload(sel, file) {
       const { root } = await cdp.send('DOM.getDocument', { depth: 0 })
@@ -169,7 +186,19 @@ async function fillCustomer(B, name = 'Jane Doe') {
 }
 
 // ------------------------------------------------------------ dựng dữ liệu
+// PNG xám tự dựng (ô vuông + viền) để chụp màn hình có ảnh cỡ thật
+function genPng(w, h) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0 })
+  const crc = (buf) => { let c = 0xffffffff; for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0 }
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]) }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 0
+  const raw = Buffer.alloc((w + 1) * h)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) raw[y * (w + 1) + 1 + x] = x < 6 || y < 6 || x >= w - 6 || y >= h - 6 ? 0 : ((x >> 5) + (y >> 5)) & 1 ? 40 : 235
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
+}
 const png = Buffer.from(PNG_B64, 'base64')
+const qrPng = process.env.SHOT ? genPng(600, 600) : png
+const checkPng = process.env.SHOT ? genPng(800, 360) : png
 const PNG_PATH = path.join(SP, 'proof.png')
 fs.writeFileSync(PNG_PATH, png)
 
@@ -182,15 +211,20 @@ const siteId = (sres.site || sres).id
 const prod = await api('POST', `/storefront/sites/${siteId}/products`, { name: 'Ao E2E', price: 250000, stock: 5, is_active: true }, token)
 const pid = (prod.product || prod).id
 // ảnh QR: tải lên thư viện ảnh của shop như chủ shop làm
-const fd = new FormData()
-fd.append('file', new Blob([png], { type: 'image/png' }), 'qr.png')
-const up = await fetch(`${API}/storefront/sites/${siteId}/media`, { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd })
-const qrUrl = (await up.json()).media.url
+async function uploadMedia(name) {
+  const fd = new FormData()
+  fd.append('file', new Blob([name.startsWith('check') ? checkPng : qrPng], { type: 'image/png' }), name)
+  const up = await fetch(`${API}/storefront/sites/${siteId}/media`, { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd })
+  return (await up.json()).media.url
+}
+const qrUrl = await uploadMedia('qr.png')
+const sampleFront = await uploadMedia('check-front.png') // 2 ảnh check mẫu
+const sampleBack = await uploadMedia('check-back.png')
 await api('PUT', `/storefront/sites/${siteId}/payment-settings`, {
   cod_enabled: false,
   zelle_enabled: true, zelle_account: ZELLE, zelle_contact: ZELLE_CONTACT, zelle_qr_url: qrUrl, zelle_note: 'Put the order number in the memo',
   venmo_enabled: true, venmo_account: '@shop-llc',
-  check_enabled: true, check_account: 'Shop LLC'
+  check_enabled: true, check_account: 'Shop LLC', check_sample_front_url: sampleFront, check_sample_back_url: sampleBack
 }, token)
 // thị trường Mỹ (tiếng Anh + USD) là mặc định
 await api('PUT', `/storefront/sites/${siteId}/draft`, { draft_i18n_json: JSON.stringify({ markets: ['us'], default: 'us', tr: {} }) }, token)
@@ -209,6 +243,27 @@ ok(!(await B.body()).includes('Cash on delivery'), 'COD đã tắt thì không h
 ok(await B.waitFor(`!!document.querySelector('[data-testid="manual-pay"]')`), 'mặc định chọn Zelle: hiện khung hướng dẫn chuyển tiền')
 ok(await B.waitFor(`(document.querySelector('[data-testid="manual-amount"]')||{}).innerText === '$10.00'`), 'số tiền phải chuyển hiện bằng USD ($10.00)')
 ok(await B.waitFor(`(document.querySelector('[data-testid="manual-qr"]')||{}).naturalWidth > 0`), 'ảnh QR của shop hiện ra')
+const qrW = await B.ev(`document.querySelector('[data-testid="manual-qr"]').getBoundingClientRect().width`)
+ok(qrW >= 400, `ảnh QR hiện to (rộng từ 400px trở lên trên máy tính; đo được ${Math.round(qrW)}px, cửa sổ ${await B.ev('innerWidth')}px)`)
+ok((await B.ev(`document.querySelector('[data-testid="manual-qr"]').getBoundingClientRect().top < document.querySelector('[data-testid="manual-account"]').getBoundingClientRect().top`)), 'ảnh QR nằm trên thông tin tài khoản')
+ok(!(await B.has('[data-testid="check-samples"]')), 'Zelle không có khối check mẫu')
+ok(!(await B.has('[data-testid="image-zoom"]')), 'chưa bấm thì chưa mở khung phóng to')
+await B.click('[data-testid="manual-qr-btn"]')
+ok(await B.waitFor(`!!document.querySelector('[data-testid="image-zoom"] img')`), 'bấm vào ảnh QR: mở khung xem ảnh phóng to')
+ok((await B.ev(`document.body.style.overflow`)) === 'hidden', 'đang phóng to: trang phía sau không cuộn')
+await B.ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+ok(await B.waitFor(`!document.querySelector('[data-testid="image-zoom"]')`), 'nhấn Esc: đóng khung phóng to')
+ok((await B.ev(`document.body.style.overflow`)) === '', 'đóng xong: trang cuộn lại được')
+await B.click('[data-testid="manual-qr-btn"]')
+await B.waitFor(`!!document.querySelector('[data-testid="image-zoom"]')`)
+await B.click('[data-testid="image-zoom-close"]')
+ok(await B.waitFor(`!document.querySelector('[data-testid="image-zoom"]')`), 'bấm nút X: đóng khung phóng to')
+await B.shot('shot-zelle-desktop.png')
+await B.shot('shot-zelle-mobile.png', true)
+await B.click('[data-testid="manual-qr-btn"]')
+await B.waitFor(`!!document.querySelector('[data-testid="image-zoom"]')`)
+await B.shot('shot-zelle-zoom.png')
+await B.click('[data-testid="image-zoom-close"]')
 ok((await B.text('[data-testid="manual-account"]')) === ZELLE, 'Zelle: hiện đúng tên tài khoản của shop')
 ok((await B.text('[data-testid="manual-contact"]')) === ZELLE_CONTACT, 'Zelle: hiện số điện thoại / Gmail để khách nhập vào Zelle')
 // (nhãn hiện bằng CSS uppercase nên innerText trả chữ in hoa: so sánh không phân biệt hoa thường)
@@ -249,6 +304,17 @@ await B.click('[data-testid="pay-check"] input')
 ok(await B.waitFor(`!!document.querySelector('[data-testid="proof-input-front"]') && !!document.querySelector('[data-testid="proof-input-back"]')`), 'chọn Check: có 2 ô ảnh (mặt trước, mặt sau)')
 ok((await B.text('[data-testid="manual-account"]')) === 'Shop LLC' && (await B.body()).toLowerCase().includes('make the check payable to'),'hiện tên tài khoản nhận check ("Make the check payable to")')
 ok(!(await B.has('[data-testid="manual-contact"]')), 'Check không có dòng số điện thoại / Gmail')
+ok(await B.waitFor(`(document.querySelector('[data-testid="check-sample-front"] img')||{}).naturalWidth > 0 && (document.querySelector('[data-testid="check-sample-back"] img')||{}).naturalWidth > 0`), 'Check: hiện 2 ảnh check mẫu (mặt trước + mặt sau)')
+const bodyB = (await B.body()).toLowerCase()
+ok(bodyB.includes('front (sample)') && bodyB.includes('back (sample)'), 'ảnh mẫu có chú thích "Front (sample)" / "Back (sample)"')
+const sampleW = await B.ev(`document.querySelector('[data-testid="check-sample-front"] img').getBoundingClientRect().width`)
+ok(sampleW >= 500, `ảnh check mẫu hiện to (rộng từ 500px trở lên trên máy tính; đo được ${Math.round(sampleW)}px)`)
+await B.click('[data-testid="check-sample-back"]')
+ok(await B.waitFor(`!!document.querySelector('[data-testid="image-zoom"] img')`), 'bấm ảnh check mẫu: phóng to')
+await B.click('[data-testid="image-zoom"]') // bấm ra ngoài ảnh (nền tối)
+ok(await B.waitFor(`!document.querySelector('[data-testid="image-zoom"]')`), 'bấm nền: đóng khung phóng to')
+await B.shot('shot-check-desktop.png')
+await B.shot('shot-check-mobile.png', true)
 ok((await B.body()).includes('Name printed on your check'), 'có ô nhập tên in trên check')
 await fillCustomer(B, 'John Check')
 await B.set('[data-testid="payer-name"]', 'John Check')
@@ -305,6 +371,7 @@ await B.waitFor(`!!document.querySelector('[data-testid="tab-payment"]')`)
 await B.click('[data-testid="tab-payment"]')
 ok(await B.waitFor(`(document.querySelector('[data-testid="zelle-account"]')||{}).value === ${JSON.stringify(ZELLE)} && (document.querySelector('[data-testid="zelle-contact"]')||{}).value === ${JSON.stringify(ZELLE_CONTACT)}`), 'tab Thanh toán: có ô tên tài khoản + ô số điện thoại / Gmail Zelle, đã điền sẵn')
 ok((await B.has('[data-testid="venmo-account"]')) && (await B.has('[data-testid="check-account"]')), 'Venmo và Check đều có ô tên tài khoản')
+ok((await B.ev(`document.querySelectorAll('[data-testid="check-samples-admin"] img').length`)) === 2, 'Check: có 2 ô ảnh check mẫu, đã hiện ảnh đang dùng')
 // bỏ trống số điện thoại / Gmail của Zelle đang bật: không lưu được
 await B.set('[data-testid="zelle-contact"]', '')
 await B.click('form button[type="submit"]')
@@ -323,6 +390,7 @@ await B.click('form button[type="submit"]')
 await sleep(1200)
 cfg = await (await fetch(`${API}/storefront/public/checkout-config?slug=${SLUG}`)).json()
 ok(cfg.zelle && cfg.zelle.contact === 'new@gmail.com' && cfg.zelle.account === ZELLE, 'đổi Gmail Zelle: khách thấy thông tin mới ngay, tên tài khoản giữ nguyên')
+ok(cfg.check && cfg.check.sample_front === sampleFront && cfg.check.sample_back === sampleBack, 'lưu từ trang quản trị vẫn giữ nguyên 2 ảnh check mẫu')
 const zOrder = (await api('GET', `/storefront/sites/${siteId}/orders`, null, token)).orders.find((o) => o.payment_method === 'zelle')
 ok(zOrder && zOrder.pay_to === `${ZELLE} · ${ZELLE_CONTACT}`, 'đơn Zelle cũ vẫn lưu tên + số điện thoại / Gmail cũ khách đã thấy lúc đặt')
 ok(B.st.errors.length === 0, 'không có lỗi JavaScript: ' + B.st.errors.join(' | '))
