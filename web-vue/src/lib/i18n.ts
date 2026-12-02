@@ -171,6 +171,43 @@ export const UI_VI = {
   paid_via: 'Đã thanh toán qua {method}',
   amount_charged: 'Số tiền đã trả',
   charged_in_vnd: 'Giá quy đổi để tham khảo. Đơn hàng được thanh toán bằng VND: {amount}.',
+  // Zelle / Venmo / Check: khách chuyển tiền thủ công, nhập tên của mình và gửi ảnh chuyển khoản / ảnh check 2 mặt
+  method_zelle: 'Zelle',
+  method_venmo: 'Venmo',
+  method_check: 'Check (séc)',
+  zelle_desc: 'Chuyển tiền bằng QR hoặc tài khoản Zelle của shop, rồi gửi ảnh chuyển khoản',
+  venmo_desc: 'Chuyển tiền bằng QR hoặc tài khoản Venmo của shop, rồi gửi ảnh chuyển khoản',
+  check_desc: 'Viết và ký check, rồi gửi ảnh 2 mặt của check',
+  mp_step_send: 'Bước 1: Chuyển đúng số tiền bên dưới tới tài khoản {method} của shop',
+  mp_step_send_check: 'Bước 1: Viết và ký check đúng số tiền bên dưới, theo thông tin của shop',
+  mp_step_confirm: 'Bước 2: Nhập tên của bạn và gửi ảnh xác nhận',
+  mp_amount: 'Số tiền cần trả',
+  mp_usd_note: 'Thanh toán bằng USD, quy đổi theo tỉ giá hôm nay.',
+  mp_scan_qr: 'Quét mã QR của shop',
+  mp_send_to: 'Chuyển tới',
+  mp_check_details: 'Thông tin ghi trên check',
+  mp_copy: 'Sao chép',
+  mp_copied: 'Đã sao chép',
+  mp_name_zv: 'Tên trên tài khoản {method} của bạn *',
+  mp_name_check: 'Tên in trên check của bạn *',
+  mp_name_ph: 'Đúng như tên hiển thị khi bạn chuyển tiền',
+  mp_proof_zv: 'Ảnh chụp màn hình chuyển tiền thành công *',
+  mp_proof_front: 'Ảnh check đã ký: mặt trước *',
+  mp_proof_back: 'Ảnh check: mặt sau *',
+  mp_choose_photo: 'Chọn ảnh',
+  mp_replace_photo: 'Đổi ảnh',
+  mp_uploading: 'Đang tải ảnh...',
+  mp_upload_failed: 'Tải ảnh lên không thành công, vui lòng thử lại.',
+  mp_not_image: 'Vui lòng chọn file ảnh (JPG, PNG hoặc WEBP).',
+  mp_err_name_zv: 'Vui lòng nhập tên trên tài khoản {method} của bạn.',
+  mp_err_name_check: 'Vui lòng nhập tên in trên check của bạn.',
+  mp_err_proof_zv: 'Vui lòng gửi ảnh chụp màn hình chuyển tiền thành công.',
+  mp_err_proof_check: 'Vui lòng gửi ảnh check đã ký, đủ mặt trước và mặt sau.',
+  mp_err_busy: 'Vui lòng đợi ảnh tải lên xong.',
+  mp_privacy: 'Ảnh chỉ dùng để shop đối chiếu thanh toán, không hiển thị công khai.',
+  mp_place_order: 'Gửi đơn hàng & xác nhận thanh toán',
+  mp_received: 'Shop đã nhận được ảnh xác nhận của bạn và sẽ kiểm tra, xác nhận đơn hàng trong thời gian sớm nhất.',
+  mp_payer: 'Tên trên giao dịch',
   // Đơn hàng
   order_not_found: 'Không tìm thấy đơn hàng.',
   pay_link_failed: 'Không tạo được liên kết thanh toán.',
@@ -262,6 +299,10 @@ export const locale = reactive({
 })
 
 let ratesLoading: Promise<void> | null = null
+// Trang thanh toán Zelle / Venmo / Check cần tỉ giá USD kể cả khi khách đang xem bằng VND
+export function ensureRates(): Promise<void> {
+  return loadRates()
+}
 function loadRates() {
   if (ratesLoading) return ratesLoading
   ratesLoading = api

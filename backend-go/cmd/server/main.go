@@ -136,6 +136,7 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	// Giỏ hàng & đặt hàng trên web công khai
 	r.GET("/api/v1/storefront/public/checkout-config", storefrontHandler.PublicCheckoutConfig)
 	r.POST("/api/v1/storefront/public/orders", storefrontHandler.CreatePublicOrder)
+	r.POST("/api/v1/storefront/public/payment-proofs", storefrontHandler.UploadPaymentProof) // ảnh chuyển tiền Zelle / Venmo / Check
 	r.GET("/api/v1/storefront/public/orders/:code", storefrontHandler.GetPublicOrder)
 	r.POST("/api/v1/storefront/public/orders/:code/pay", storefrontHandler.RetryVnpPayment)
 	r.GET("/api/v1/storefront/public/vnpay-return", storefrontHandler.VnpayReturnCheck)
@@ -218,6 +219,7 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		storefrontGroup.DELETE("/sites/:id/ad-spends/:sid", storefrontHandler.DeleteAdSpend)
 		storefrontGroup.GET("/sites/:id/orders", storefrontHandler.ListOrders)
 		storefrontGroup.PATCH("/sites/:id/orders/:oid", storefrontHandler.UpdateOrderStatus)
+		storefrontGroup.GET("/sites/:id/orders/:oid/proofs/:pid", storefrontHandler.GetOrderProof)
 		storefrontGroup.GET("/sites/:id/payment-settings", storefrontHandler.GetPaymentSettings)
 		storefrontGroup.PUT("/sites/:id/payment-settings", middleware.OwnerOnly(), storefrontHandler.SavePaymentSettings)
 		storefrontGroup.GET("/sites/:id/tracking", storefrontHandler.GetTracking)

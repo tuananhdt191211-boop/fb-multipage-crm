@@ -3,7 +3,8 @@ package handlers
 // Giỏ hàng, đặt hàng và thanh toán cho website bán hàng
 // ---------------------------------------------------------------------------
 // - Khách đặt hàng trên web công khai: giá luôn lấy từ DB (không tin giá từ trình duyệt).
-// - Thanh toán: COD hoặc VNPay (mỗi website dùng tài khoản merchant VNPay riêng).
+// - Thanh toán: COD hoặc VNPay (mỗi website dùng tài khoản merchant VNPay riêng); PayPal / Stripe (shop_intl_pay.go);
+//   Zelle / Venmo / Check thủ công: khách bắt buộc nhập tên + gửi ảnh chuyển tiền, chủ shop tự xác nhận (shop_manual_pay.go).
 // - VNPay: trang Return chỉ hiển thị kết quả; trạng thái đơn chỉ đổi qua IPN (server-to-server).
 // - Tồn kho: COD trừ ngay khi đặt; VNPay trừ khi IPN báo thanh toán thành công.
 
@@ -89,19 +90,23 @@ type ShopOrder struct {
 	VnpTransNo    string          `gorm:"size:40" json:"vnp_transaction_no"`
 	VnpBankCode   string          `gorm:"size:40" json:"vnp_bank_code"`
 	// Thanh toán ngoại tệ (PayPal / Stripe): số tiền đã quy đổi tại thời điểm đặt
-	Currency     string     `gorm:"size:3" json:"currency"`
-	ForeignMinor int64      `json:"foreign_minor"` // số nhỏ nhất, vd. cent
-	FxRate       float64    `json:"fx_rate"`
-	GatewayRef   string     `gorm:"size:120;index" json:"-"` // mã đơn PayPal / mã phiên Stripe
-	GatewayTxn   string     `gorm:"size:120" json:"gateway_txn"`
-	PaidAt       *time.Time `json:"paid_at"`
-	TrackSID     string     `gorm:"column:track_sid;size:40;index" json:"-"` // phiên theo dõi (thống kê) đã tạo đơn này
-	AttrJSON     string     `gorm:"type:text" json:"-"`                      // mã click quảng cáo + IP / trình duyệt lúc đặt (xem site_tracking.go)
-	AdsSent      string     `gorm:"size:10" json:"-"`                        // "" | sending | done | failed | skipped: đã gửi Purchase về Meta / GA4 chưa
-	AdsLog       string     `gorm:"size:300" json:"-"`
-	StockApplied bool       `json:"-"`
-	CreatedAt    time.Time  `gorm:"index" json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
+	Currency     string  `gorm:"size:3" json:"currency"`
+	ForeignMinor int64   `json:"foreign_minor"` // số nhỏ nhất, vd. cent
+	FxRate       float64 `json:"fx_rate"`
+	GatewayRef   string  `gorm:"size:120;index" json:"-"` // mã đơn PayPal / mã phiên Stripe
+	GatewayTxn   string  `gorm:"size:120" json:"gateway_txn"`
+	// Zelle / Venmo / Check (shop_manual_pay.go): tên khách ghi trên giao dịch, tài khoản nhận tiền đã hiện cho khách lúc đặt
+	PayerName    string           `gorm:"size:120" json:"payer_name"`
+	PayTo        string           `gorm:"size:300" json:"pay_to"`
+	Proofs       []orderProofMeta `gorm:"-" json:"proofs,omitempty"`
+	PaidAt       *time.Time       `json:"paid_at"`
+	TrackSID     string           `gorm:"column:track_sid;size:40;index" json:"-"` // phiên theo dõi (thống kê) đã tạo đơn này
+	AttrJSON     string           `gorm:"type:text" json:"-"`                      // mã click quảng cáo + IP / trình duyệt lúc đặt (xem site_tracking.go)
+	AdsSent      string           `gorm:"size:10" json:"-"`                        // "" | sending | done | failed | skipped: đã gửi Purchase về Meta / GA4 chưa
+	AdsLog       string           `gorm:"size:300" json:"-"`
+	StockApplied bool             `json:"-"`
+	CreatedAt    time.Time        `gorm:"index" json:"created_at"`
+	UpdatedAt    time.Time        `json:"updated_at"`
 }
 
 func (o *ShopOrder) AfterFind(tx *gorm.DB) error {
@@ -118,16 +123,29 @@ type ShopPaymentSettings struct {
 	VnpHashSecretEnc string `gorm:"type:text" json:"-"`
 	VnpSandbox       bool   `json:"vnp_sandbox"`
 	// Thanh toán quốc tế (ngoại tệ)
-	PaypalEnabled          bool      `json:"paypal_enabled"`
-	PaypalClientID         string    `gorm:"size:200" json:"paypal_client_id"`
-	PaypalSecretEnc        string    `gorm:"type:text" json:"-"`
-	PaypalSandbox          bool      `json:"paypal_sandbox"`
-	StripeEnabled          bool      `json:"stripe_enabled"`
-	StripeSecretEnc        string    `gorm:"type:text" json:"-"`
-	StripeWebhookSecretEnc string    `gorm:"type:text" json:"-"`
-	ShippingFee            int64     `json:"shipping_fee"`
-	FreeShipFrom           int64     `json:"free_ship_from"`
-	UpdatedAt              time.Time `json:"updated_at"`
+	PaypalEnabled          bool   `json:"paypal_enabled"`
+	PaypalClientID         string `gorm:"size:200" json:"paypal_client_id"`
+	PaypalSecretEnc        string `gorm:"type:text" json:"-"`
+	PaypalSandbox          bool   `json:"paypal_sandbox"`
+	StripeEnabled          bool   `json:"stripe_enabled"`
+	StripeSecretEnc        string `gorm:"type:text" json:"-"`
+	StripeWebhookSecretEnc string `gorm:"type:text" json:"-"`
+	// Zelle / Venmo / Check: chủ shop tự nhập tài khoản + ảnh QR và đổi được bất cứ lúc nào (không đặt default cho cột bool)
+	ZelleEnabled bool      `json:"zelle_enabled"`
+	ZelleQRURL   string    `gorm:"type:text" json:"zelle_qr_url"`
+	ZelleAccount string    `gorm:"size:300" json:"zelle_account"`
+	ZelleNote    string    `gorm:"size:600" json:"zelle_note"`
+	VenmoEnabled bool      `json:"venmo_enabled"`
+	VenmoQRURL   string    `gorm:"type:text" json:"venmo_qr_url"`
+	VenmoAccount string    `gorm:"size:300" json:"venmo_account"`
+	VenmoNote    string    `gorm:"size:600" json:"venmo_note"`
+	CheckEnabled bool      `json:"check_enabled"`
+	CheckQRURL   string    `gorm:"type:text" json:"check_qr_url"`
+	CheckAccount string    `gorm:"size:300" json:"check_account"`
+	CheckNote    string    `gorm:"size:600" json:"check_note"`
+	ShippingFee  int64     `json:"shipping_fee"`
+	FreeShipFrom int64     `json:"free_ship_from"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 type SiteSubscriber struct {
@@ -138,7 +156,7 @@ type SiteSubscriber struct {
 }
 
 func migrateShopTables(db *gorm.DB) {
-	_ = db.AutoMigrate(&ShopOrder{}, &ShopPaymentSettings{}, &SiteSubscriber{})
+	_ = db.AutoMigrate(&ShopOrder{}, &ShopPaymentSettings{}, &SiteSubscriber{}, &OrderPaymentProof{})
 }
 
 // ----------------------------------------------------------------- Tiện ích
@@ -297,10 +315,13 @@ func (h *StorefrontHandler) PublicCheckoutConfig(c *gin.Context) {
 	}
 	ps := h.paymentSettings(sf.ID)
 	c.JSON(http.StatusOK, gin.H{
-		"cod":            ps.CODEnabled || (!ps.VnpEnabled && !h.paypalReady(ps) && !h.stripeReady(ps)), // luôn có ít nhất 1 cách
+		"cod":            ps.CODEnabled || (!ps.VnpEnabled && !h.paypalReady(ps) && !h.stripeReady(ps) && !anyManualReady(ps)), // luôn có ít nhất 1 cách
 		"vnpay":          ps.VnpEnabled && ps.VnpTmnCode != "" && ps.VnpHashSecretEnc != "",
 		"paypal":         h.paypalReady(ps),
 		"stripe":         h.stripeReady(ps),
+		"zelle":          manualPublic(ps, "zelle"), // null nếu chưa bật; có thì kèm QR / tài khoản / lời nhắn để hiện cho khách
+		"venmo":          manualPublic(ps, "venmo"),
+		"check":          manualPublic(ps, "check"),
 		"shipping_fee":   ps.ShippingFee,
 		"free_ship_from": ps.FreeShipFrom,
 	})
@@ -319,9 +340,12 @@ type createOrderReq struct {
 	Address       string `json:"address"`
 	Note          string `json:"note"`
 	PaymentMethod string `json:"payment_method"`
-	ReturnBase    string `json:"return_base"` // origin của web công khai, để VNPay chuyển khách về
-	Currency      string `json:"currency"`    // tiền tệ khách đang xem (PayPal / Stripe)
-	TrackSID      string `json:"track_sid"`   // mã phiên của bộ thống kê (không bắt buộc)
+	// Zelle / Venmo / Check: tên khách ghi trên giao dịch + mã ảnh đã tải lên qua /public/payment-proofs (bắt buộc)
+	PayerName  string   `json:"payer_name"`
+	ProofRefs  []string `json:"proof_refs"`
+	ReturnBase string   `json:"return_base"` // origin của web công khai, để VNPay chuyển khách về
+	Currency   string   `json:"currency"`    // tiền tệ khách đang xem (PayPal / Stripe)
+	TrackSID   string   `json:"track_sid"`   // mã phiên của bộ thống kê (không bắt buộc)
 	// Mã click quảng cáo (fbc / gclid...) + đã đồng ý cookie chưa: để gửi đơn về Meta / Google (site_tracking.go)
 	Attr *orderAttr `json:"attr"`
 }
@@ -376,11 +400,19 @@ func (h *StorefrontHandler) CreatePublicOrder(c *gin.Context) {
 	req.Email = trimTo(req.Email, 160)
 	req.Address = trimTo(req.Address, 500)
 	req.Note = trimTo(req.Note, 1000)
+	req.PayerName = trimTo(req.PayerName, 120)
+	phoneOK := phoneRe.MatchString(req.Phone)
+	if !phoneOK && isManualMethod(req.PaymentMethod) {
+		// Khách Zelle / Venmo / Check ở Mỹ: nhận số điện thoại quốc tế (+1 (415) 555-1234)
+		if p := strings.NewReplacer("(", "", ")", "", "-", "").Replace(req.Phone); intlPhoneRe.MatchString(p) {
+			req.Phone, phoneOK = p, true
+		}
+	}
 	switch {
 	case req.CustomerName == "":
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Vui lòng nhập họ tên."})
 		return
-	case !phoneRe.MatchString(req.Phone):
+	case !phoneOK:
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Số điện thoại không hợp lệ."})
 		return
 	case req.Address == "":
@@ -400,8 +432,19 @@ func (h *StorefrontHandler) CreatePublicOrder(c *gin.Context) {
 
 	ps := h.paymentSettings(sf.ID)
 	vnpReady := ps.VnpEnabled && ps.VnpTmnCode != "" && ps.VnpHashSecretEnc != ""
-	codReady := ps.CODEnabled || (!vnpReady && !h.paypalReady(ps) && !h.stripeReady(ps))
+	codReady := ps.CODEnabled || (!vnpReady && !h.paypalReady(ps) && !h.stripeReady(ps) && !anyManualReady(ps))
+	var proofs []OrderPaymentProof // ảnh minh chứng Zelle / Venmo / Check đã kiểm tra, sẽ gắn vào đơn
 	switch req.PaymentMethod {
+	case "zelle", "venmo", "check":
+		if !manualReady(ps, req.PaymentMethod) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Cửa hàng chưa bật cách thanh toán này."})
+			return
+		}
+		var msg string
+		if proofs, msg = h.validateManualPayment(sf.ID, req.PaymentMethod, req.PayerName, req.ProofRefs); msg != "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+			return
+		}
 	case "paypal":
 		if !h.paypalReady(ps) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Cửa hàng chưa bật thanh toán PayPal."})
@@ -543,6 +586,15 @@ func (h *StorefrontHandler) CreatePublicOrder(c *gin.Context) {
 		PaymentStatus: "unpaid",
 		Status:        "new",
 	}
+	if isManualMethod(o.PaymentMethod) {
+		// Khách chuyển tiền thủ công bằng USD: chốt số tiền USD theo tỉ giá lúc đặt để chủ shop đối chiếu với ảnh chuyển khoản.
+		// Không lấy được tỉ giá thì vẫn nhận đơn (chủ shop xem số tiền trên ảnh).
+		if fa, err := h.quoteForeign(total, "USD", "paypal"); err == nil {
+			o.Currency, o.ForeignMinor, o.FxRate = fa.Currency, fa.Minor, fa.Rate
+		}
+		o.PayerName = req.PayerName
+		o.PayTo = manualPayTo(ps, o.PaymentMethod)
+	}
 	if trackIDRe.MatchString(req.TrackSID) {
 		o.TrackSID = req.TrackSID
 	}
@@ -550,8 +602,8 @@ func (h *StorefrontHandler) CreatePublicOrder(c *gin.Context) {
 	if raw, err := json.Marshal(cleanAttr(req.Attr, c.ClientIP(), c.Request.UserAgent())); err == nil {
 		o.AttrJSON = string(raw)
 	}
-	if o.PaymentMethod == "vnpay" || o.PaymentMethod == "paypal" || o.PaymentMethod == "stripe" {
-		o.PaymentStatus = "pending"
+	if o.PaymentMethod == "vnpay" || o.PaymentMethod == "paypal" || o.PaymentMethod == "stripe" || isManualMethod(o.PaymentMethod) {
+		o.PaymentStatus = "pending" // Zelle / Venmo / Check: chờ chủ shop xem ảnh và xác nhận đã nhận tiền
 	}
 	if cu := h.customerFromRequest(c, sf.ID); cu != nil {
 		cid := cu.ID
@@ -567,13 +619,20 @@ func (h *StorefrontHandler) CreatePublicOrder(c *gin.Context) {
 				break
 			}
 		}
-		if o.PaymentMethod == "cod" {
+		// COD và Zelle / Venmo / Check (khách đã chuyển tiền): giữ hàng ngay khi đặt
+		if o.PaymentMethod == "cod" || isManualMethod(o.PaymentMethod) {
 			if err := applyStock(tx, items, -1); err != nil {
 				return err
 			}
 			o.StockApplied = true
 		}
-		return tx.Create(&o).Error
+		if err := tx.Create(&o).Error; err != nil {
+			return err
+		}
+		if len(proofs) > 0 {
+			return attachProofs(tx, sf.ID, o.ID, proofs)
+		}
+		return nil
 	})
 	if err != nil {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
@@ -693,7 +752,7 @@ func (h *StorefrontHandler) GetPublicOrder(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"order": gin.H{
 		"code": o.Code, "customer_name": o.CustomerName, "phone": o.Phone, "address": o.Address,
 		"items": o.Items, "subtotal": o.Subtotal, "shipping_fee": o.ShippingFee, "total": o.Total,
-		"payment_method": o.PaymentMethod, "payment_status": o.PaymentStatus, "status": o.Status,
+		"payment_method": o.PaymentMethod, "payment_status": o.PaymentStatus, "status": o.Status, "payer_name": o.PayerName,
 		"created_at": o.CreatedAt, "currency": o.Currency, "foreign_minor": o.ForeignMinor,
 		"foreign_decimals": currencyDecimals(o.Currency, o.PaymentMethod),
 	}})
@@ -888,6 +947,7 @@ func (h *StorefrontHandler) ListOrders(c *gin.Context) {
 	for _, s := range stats {
 		counts[s.Status] = s.N
 	}
+	h.fillProofMeta(list)
 	c.JSON(http.StatusOK, gin.H{"orders": list, "counts": counts})
 }
 
@@ -915,6 +975,7 @@ func (h *StorefrontHandler) UpdateOrderStatus(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy đơn hàng."})
 		return
 	}
+	markedPaid := false
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
 		updates := map[string]any{}
 		if req.Status != "" && req.Status != o.Status {
@@ -925,18 +986,19 @@ func (h *StorefrontHandler) UpdateOrderStatus(c *gin.Context) {
 					return err
 				}
 				updates["stock_applied"] = false
-			} else if o.Status == "cancelled" && !o.StockApplied && (o.PaymentMethod == "cod" || o.PaymentStatus == "paid") {
+			} else if o.Status == "cancelled" && !o.StockApplied && (o.PaymentMethod == "cod" || isManualMethod(o.PaymentMethod) || o.PaymentStatus == "paid") {
 				if err := applyStock(tx, o.Items, -1); err != nil {
 					return err
 				}
 				updates["stock_applied"] = true
 			}
 		}
-		// Đơn COD: chủ shop đánh dấu đã thu tiền
-		if req.PaymentStatus == "paid" && o.PaymentMethod == "cod" && o.PaymentStatus != "paid" {
+		// Đơn COD / Zelle / Venmo / Check: chủ shop đánh dấu đã thu tiền
+		if req.PaymentStatus == "paid" && (o.PaymentMethod == "cod" || isManualMethod(o.PaymentMethod)) && o.PaymentStatus != "paid" {
 			now := time.Now()
 			updates["payment_status"] = "paid"
 			updates["paid_at"] = &now
+			markedPaid = isManualMethod(o.PaymentMethod)
 		}
 		if len(updates) == 0 {
 			return nil
@@ -947,8 +1009,13 @@ func (h *StorefrontHandler) UpdateOrderStatus(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		return
 	}
+	if markedPaid {
+		go h.sendOrderPurchase(o.ID) // đã nhận tiền thật: báo Meta / GA4 (mỗi đơn chỉ một lần)
+	}
 	h.DB.First(&o, o.ID)
-	c.JSON(http.StatusOK, gin.H{"order": o})
+	one := []ShopOrder{o}
+	h.fillProofMeta(one)
+	c.JSON(http.StatusOK, gin.H{"order": one[0]})
 }
 
 // GetPaymentSettings GET /api/v1/storefront/sites/:id/payment-settings
@@ -987,6 +1054,19 @@ func (h *StorefrontHandler) SavePaymentSettings(c *gin.Context) {
 		StripeEnabled       bool   `json:"stripe_enabled"`
 		StripeSecret        string `json:"stripe_secret"`
 		StripeWebhookSecret string `json:"stripe_webhook_secret"`
+		// Zelle / Venmo / Check (QR + tài khoản nhận tiền do chủ shop tự nhập, đổi lúc nào cũng được)
+		ZelleEnabled bool   `json:"zelle_enabled"`
+		ZelleQRURL   string `json:"zelle_qr_url"`
+		ZelleAccount string `json:"zelle_account"`
+		ZelleNote    string `json:"zelle_note"`
+		VenmoEnabled bool   `json:"venmo_enabled"`
+		VenmoQRURL   string `json:"venmo_qr_url"`
+		VenmoAccount string `json:"venmo_account"`
+		VenmoNote    string `json:"venmo_note"`
+		CheckEnabled bool   `json:"check_enabled"`
+		CheckQRURL   string `json:"check_qr_url"`
+		CheckAccount string `json:"check_account"`
+		CheckNote    string `json:"check_note"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Dữ liệu không hợp lệ."})
@@ -1065,7 +1145,15 @@ func (h *StorefrontHandler) SavePaymentSettings(c *gin.Context) {
 	}
 	ps.StripeEnabled = req.StripeEnabled
 
-	if !ps.CODEnabled && !ps.VnpEnabled && !ps.PaypalEnabled && !ps.StripeEnabled {
+	// Zelle / Venmo / Check
+	if msg := applyManualSettings(&ps, req.ZelleEnabled, req.ZelleQRURL, req.ZelleAccount, req.ZelleNote,
+		req.VenmoEnabled, req.VenmoQRURL, req.VenmoAccount, req.VenmoNote,
+		req.CheckEnabled, req.CheckQRURL, req.CheckAccount, req.CheckNote); msg != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+		return
+	}
+
+	if !ps.CODEnabled && !ps.VnpEnabled && !ps.PaypalEnabled && !ps.StripeEnabled && !ps.ZelleEnabled && !ps.VenmoEnabled && !ps.CheckEnabled {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Cần bật ít nhất một cách thanh toán."})
 		return
 	}

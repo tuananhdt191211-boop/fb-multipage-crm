@@ -23,6 +23,18 @@ const orders = ref<CustomerOrder[]>([])
 const ordersLoading = ref(false)
 const tab = ref<'orders' | 'profile'>('orders')
 const accent = computed(() => site.value?.primary_color || '#059669')
+// Tên cách thanh toán hiện ở danh sách đơn
+function payName(m: string): string {
+  switch (m) {
+    case 'vnpay': return 'VNPay'
+    case 'paypal': return 'PayPal'
+    case 'stripe': return t('card_intl')
+    case 'zelle': return t('method_zelle')
+    case 'venmo': return t('method_venmo')
+    case 'check': return t('method_check')
+    default: return t('pay_on_delivery')
+  }
+}
 
 const profile = ref({ name: '', email: '', address: '' })
 const saving = ref(false)
@@ -167,7 +179,7 @@ onMounted(async () => {
                     <span class="rounded-full px-2 py-0.5 text-[11px] font-bold" :class="statusText[o.status]?.cls || 'bg-slate-100 text-slate-600'">{{ statusText[o.status] ? t(statusText[o.status]!.k) : o.status }}</span>
                     <span v-if="o.payment_status === 'paid'" class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">{{ t('paid') }}</span>
                   </div>
-                  <div class="mt-1 text-xs text-slate-500">{{ formatDate(o.created_at) }} · {{ t('items_count', { n: o.qty }) }} · {{ o.payment_method === 'vnpay' ? 'VNPay' : t('pay_on_delivery') }}</div>
+                  <div class="mt-1 text-xs text-slate-500">{{ formatDate(o.created_at) }} · {{ t('items_count', { n: o.qty }) }} · {{ payName(o.payment_method) }}</div>
                 </div>
                 <div class="text-right font-extrabold" :style="{ color: accent }">{{ money(o.total) }}</div>
                 <ChevronRight class="h-4 w-4 shrink-0 text-slate-400" />

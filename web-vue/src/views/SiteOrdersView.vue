@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // Quản lý đơn hàng, cài đặt thanh toán & email đăng ký của một website
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, Copy, CreditCard, Loader2, Mail, Package, Phone, RefreshCw, Search, X } from 'lucide-vue-next'
 import { api } from '../lib/api'
+import ImageField from '../components/store/ImageField.vue'
 import { adminMoney, adminMoneyTitle, uiLocaleTag } from '../lib/uiI18n'
 import type { ShopOrder } from '../types/store'
 
@@ -27,6 +28,11 @@ const statusClass: Record<string, string> = {
   cancelled: 'bg-slate-100 text-slate-500 ring-slate-200'
 }
 const payLabels: Record<string, string> = { unpaid: 'Chưa thu tiền', pending: 'Chờ thanh toán', paid: 'Đã thanh toán', failed: 'Thanh toán lỗi' }
+// Zelle / Venmo / Check: khách đã gửi ảnh chuyển khoản, chờ chủ shop xem ảnh và xác nhận đã nhận tiền
+const isManualPay = (m: string) => m === 'zelle' || m === 'venmo' || m === 'check'
+function payStatusLabel(o: { payment_method: string; payment_status: string }) {
+  return isManualPay(o.payment_method) && o.payment_status === 'pending' ? 'Chờ xác nhận tiền' : payLabels[o.payment_status]
+}
 
 // ------------------------------------------------------------ Đơn hàng
 const orders = ref<ShopOrder[]>([])
@@ -97,7 +103,20 @@ const pay = ref({
   paypal_sandbox: true,
   stripe_enabled: false,
   stripe_secret: '',
-  stripe_webhook_secret: ''
+  stripe_webhook_secret: '',
+  // Zelle / Venmo / Check (tài khoản + QR do chủ shop tự nhập, đổi lúc nào cũng được)
+  zelle_enabled: false,
+  zelle_qr_url: '',
+  zelle_account: '',
+  zelle_note: '',
+  venmo_enabled: false,
+  venmo_qr_url: '',
+  venmo_account: '',
+  venmo_note: '',
+  check_enabled: false,
+  check_qr_url: '',
+  check_account: '',
+  check_note: ''
 })
 const secretSet = ref(false)
 const intl = ref({ paypal_secret_set: false, stripe_secret_set: false, stripe_webhook_set: false, stripe_webhook_url: '' })
@@ -118,8 +137,36 @@ function fmtForeign(o: { currency?: string; foreign_minor?: number; payment_meth
   return ' · ' + (zero ? String(o.foreign_minor) : (o.foreign_minor / 100).toFixed(2)) + ' ' + o.currency
 }
 function payLabel(m: string) {
-  return m === 'cod' ? 'COD' : m === 'paypal' ? 'PayPal' : m === 'stripe' ? 'Thẻ QT (Stripe)' : 'VNPay'
+  return m === 'cod' ? 'COD' : m === 'paypal' ? 'PayPal' : m === 'stripe' ? 'Thẻ QT (Stripe)' : m === 'zelle' ? 'Zelle' : m === 'venmo' ? 'Venmo' : m === 'check' ? 'Check' : 'VNPay'
 }
+
+// Ảnh minh chứng của đơn đang xem: tải qua API có đăng nhập (ảnh riêng tư, không có link công khai) rồi hiện bằng blob
+const proofUrls = ref<Record<number, string>>({})
+const proofFailed = ref(false)
+function clearProofUrls() {
+  for (const u of Object.values(proofUrls.value)) URL.revokeObjectURL(u)
+  proofUrls.value = {}
+  proofFailed.value = false
+}
+watch(
+  () => detail.value?.id,
+  async (id) => {
+    clearProofUrls()
+    const d = detail.value
+    if (!id || !d?.proofs?.length) return
+    for (const p of d.proofs) {
+      try {
+        const { data } = await api.get(`/storefront/sites/${siteId.value}/orders/${id}/proofs/${p.id}`, { responseType: 'blob' })
+        if (detail.value?.id !== id) return // đã chuyển sang đơn khác
+        proofUrls.value = { ...proofUrls.value, [p.id]: URL.createObjectURL(data as Blob) }
+      } catch {
+        proofFailed.value = true
+      }
+    }
+  }
+)
+onBeforeUnmount(clearProofUrls)
+const proofSideLabel: Record<string, string> = { proof: 'Ảnh chuyển khoản', front: 'Check: mặt trước', back: 'Check: mặt sau' }
 const ipnUrl = ref('')
 const savingPay = ref(false)
 
@@ -194,6 +241,7 @@ onMounted(loadOrders)
             :key="t.v"
             class="rounded-lg px-3 py-1.5 text-xs font-bold"
             :class="tab === t.v ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-50'"
+            :data-testid="'tab-' + t.v"
             @click="tab = t.v"
           >
             {{ t.l }}
@@ -245,7 +293,7 @@ onMounted(loadOrders)
               <div class="flex items-center justify-between text-xs text-slate-500">
                 <span>
                   {{ payLabel(o.payment_method) }} ·
-                  <span :class="o.payment_status === 'paid' ? 'text-emerald-600' : o.payment_status === 'failed' ? 'text-rose-600' : ''">{{ payLabels[o.payment_status] }}</span>
+                  <span :class="o.payment_status === 'paid' ? 'text-emerald-600' : o.payment_status === 'failed' ? 'text-rose-600' : ''">{{ payStatusLabel(o) }}</span>
                 </span>
                 <span>{{ fmtTime(o.created_at) }}</span>
               </div>
@@ -273,7 +321,7 @@ onMounted(loadOrders)
                   <td class="px-4 py-3 text-right font-bold" :title="adminMoneyTitle(o.total)">{{ adminMoney(o.total) }}</td>
                   <td class="px-4 py-3">
                     <div class="text-xs font-semibold">{{ payLabel(o.payment_method) }}</div>
-                    <div class="text-xs" :class="o.payment_status === 'paid' ? 'text-emerald-600' : o.payment_status === 'failed' ? 'text-rose-600' : 'text-slate-500'">{{ payLabels[o.payment_status] }}</div>
+                    <div class="text-xs" :class="o.payment_status === 'paid' ? 'text-emerald-600' : o.payment_status === 'failed' ? 'text-rose-600' : 'text-slate-500'">{{ payStatusLabel(o) }}</div>
                   </td>
                   <td class="px-4 py-3">
                     <span class="rounded-full px-2 py-0.5 text-xs font-bold ring-1" :class="statusClass[o.status]">{{ statusLabels[o.status] }}</span>
@@ -382,6 +430,59 @@ onMounted(loadOrders)
             </div>
           </section>
 
+          <!-- ===== Zelle / Venmo / Check: khách tự chuyển tiền, nhập tên của mình và gửi ảnh chuyển khoản ===== -->
+          <section class="space-y-3 rounded-2xl bg-white p-5 ring-1 ring-slate-200" data-testid="pay-card-zelle">
+            <h2 class="font-extrabold">Zelle · khách chuyển tiền bằng QR / tài khoản của bạn</h2>
+            <p class="text-xs leading-relaxed text-slate-500">
+              Nhập tài khoản Zelle nhận tiền (email hoặc số điện thoại) và/hoặc tải ảnh QR. Khách chuyển tiền xong <b>bắt buộc</b> nhập tên Zelle của họ và gửi ảnh chuyển khoản thành công;
+              bạn xem ảnh ở tab Đơn hàng rồi bấm xác nhận đã nhận tiền. Đổi tài khoản hoặc QR lúc nào cũng được: đơn cũ vẫn lưu tài khoản khách đã thấy.
+            </p>
+            <ImageField v-model="pay.zelle_qr_url" :site-id="siteId" label="Ảnh QR Zelle" />
+            <label class="block space-y-1">
+              <span class="text-xs font-bold text-slate-600">Tài khoản nhận tiền (hiện cho khách)</span>
+              <textarea v-model="pay.zelle_account" rows="2" maxlength="300" placeholder="vd. pay@shop.com — Shop LLC" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" data-testid="zelle-account" />
+            </label>
+            <label class="block space-y-1">
+              <span class="text-xs font-bold text-slate-600">Lời nhắn cho khách (không bắt buộc)</span>
+              <textarea v-model="pay.zelle_note" rows="2" maxlength="600" placeholder="vd. Ghi mã đơn hàng vào phần memo" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+            </label>
+            <label class="flex items-center gap-2 text-sm font-semibold"><input v-model="pay.zelle_enabled" type="checkbox" data-testid="zelle-enabled" /> Bật Zelle cho khách</label>
+          </section>
+
+          <section class="space-y-3 rounded-2xl bg-white p-5 ring-1 ring-slate-200" data-testid="pay-card-venmo">
+            <h2 class="font-extrabold">Venmo · khách chuyển tiền bằng QR / tài khoản của bạn</h2>
+            <p class="text-xs leading-relaxed text-slate-500">
+              Nhập tên Venmo nhận tiền (@tên) và/hoặc tải ảnh QR Venmo. Khách chuyển tiền xong <b>bắt buộc</b> nhập tên Venmo của họ và gửi ảnh chuyển khoản thành công.
+            </p>
+            <ImageField v-model="pay.venmo_qr_url" :site-id="siteId" label="Ảnh QR Venmo" />
+            <label class="block space-y-1">
+              <span class="text-xs font-bold text-slate-600">Tài khoản nhận tiền (hiện cho khách)</span>
+              <textarea v-model="pay.venmo_account" rows="2" maxlength="300" placeholder="vd. @shop-llc" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+            </label>
+            <label class="block space-y-1">
+              <span class="text-xs font-bold text-slate-600">Lời nhắn cho khách (không bắt buộc)</span>
+              <textarea v-model="pay.venmo_note" rows="2" maxlength="600" placeholder="vd. Chọn Friends and Family, ghi mã đơn hàng vào ghi chú" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+            </label>
+            <label class="flex items-center gap-2 text-sm font-semibold"><input v-model="pay.venmo_enabled" type="checkbox" /> Bật Venmo cho khách</label>
+          </section>
+
+          <section class="space-y-3 rounded-2xl bg-white p-5 ring-1 ring-slate-200" data-testid="pay-card-check">
+            <h2 class="font-extrabold">Check · khách ký check và gửi ảnh 2 mặt</h2>
+            <p class="text-xs leading-relaxed text-slate-500">
+              Nhập thông tin để khách ghi trên check (ghi trả cho ai, địa chỉ nhận check) và/hoặc tải ảnh QR. Khách <b>bắt buộc</b> nhập tên in trên check và gửi ảnh check đã ký, đủ mặt trước và mặt sau.
+            </p>
+            <ImageField v-model="pay.check_qr_url" :site-id="siteId" label="Ảnh QR (nếu có)" />
+            <label class="block space-y-1">
+              <span class="text-xs font-bold text-slate-600">Thông tin ghi trên check (hiện cho khách)</span>
+              <textarea v-model="pay.check_account" rows="3" maxlength="300" placeholder="vd. Pay to the order of: Shop LLC&#10;1 Main St, Austin TX 78701" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+            </label>
+            <label class="block space-y-1">
+              <span class="text-xs font-bold text-slate-600">Lời nhắn cho khách (không bắt buộc)</span>
+              <textarea v-model="pay.check_note" rows="2" maxlength="600" placeholder="vd. Ghi mã đơn hàng vào dòng Memo của check" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+            </label>
+            <label class="flex items-center gap-2 text-sm font-semibold"><input v-model="pay.check_enabled" type="checkbox" /> Bật Check cho khách</label>
+          </section>
+
           <div class="lg:col-span-2">
             <button type="submit" :disabled="savingPay" class="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
               <Loader2 v-if="savingPay" class="mr-1 inline h-4 w-4 animate-spin" /> Lưu cài đặt
@@ -437,7 +538,34 @@ onMounted(loadOrders)
             <div class="flex justify-between text-base font-extrabold"><span>Tổng</span><span :title="adminMoneyTitle(detail.total)">{{ adminMoney(detail.total) }}</span></div>
             <div class="flex justify-between text-xs">
               <span>{{ payLabel(detail.payment_method) }}{{ detail.vnp_transaction_no ? ' · GD ' + detail.vnp_transaction_no : '' }}{{ detail.gateway_txn ? ' · GD ' + detail.gateway_txn : '' }}{{ fmtForeign(detail) }}</span>
-              <span :class="detail.payment_status === 'paid' ? 'font-bold text-emerald-600' : 'text-slate-500'">{{ payLabels[detail.payment_status] }}</span>
+              <span :class="detail.payment_status === 'paid' ? 'font-bold text-emerald-600' : 'text-slate-500'">{{ payStatusLabel(detail) }}</span>
+            </div>
+          </section>
+          <!-- Zelle / Venmo / Check: tên khách ghi trên giao dịch + ảnh minh chứng để chủ shop đối chiếu với tiền đã nhận -->
+          <section v-if="isManualPay(detail.payment_method)" class="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-4 text-sm" data-testid="admin-manual-pay">
+            <div class="space-y-1">
+              <div class="text-xs font-bold text-slate-600">Tên trên giao dịch {{ payLabel(detail.payment_method) }}</div>
+              <div class="font-extrabold text-slate-900" data-i18n="skip" data-testid="admin-payer-name">{{ detail.payer_name || '—' }}</div>
+            </div>
+            <div v-if="detail.pay_to" class="space-y-1">
+              <div class="text-xs font-bold text-slate-600">Tài khoản nhận tiền đã hiện cho khách</div>
+              <div class="whitespace-pre-line break-words text-slate-700" data-i18n="skip">{{ detail.pay_to }}</div>
+            </div>
+            <div class="space-y-2">
+              <div class="text-xs font-bold text-slate-600">Ảnh minh chứng</div>
+              <p v-if="!detail.proofs?.length" class="text-xs text-rose-600">Đơn này không có ảnh minh chứng.</p>
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div v-for="p in detail.proofs || []" :key="p.id" class="space-y-1">
+                  <div class="text-[11px] font-semibold text-slate-500">{{ proofSideLabel[p.side] || p.side }}</div>
+                  <a v-if="proofUrls[p.id]" :href="proofUrls[p.id]" target="_blank" rel="noopener" class="block overflow-hidden rounded-lg border border-slate-200 bg-white">
+                    <img :src="proofUrls[p.id]" alt="" class="max-h-72 w-full object-contain" :data-testid="'admin-proof-' + p.side" />
+                  </a>
+                  <div v-else class="flex h-24 items-center justify-center rounded-lg bg-white text-xs text-slate-400 ring-1 ring-slate-200">
+                    <Loader2 v-if="!proofFailed" class="h-4 w-4 animate-spin" />
+                    <span v-else>Không tải được ảnh.</span>
+                  </div>
+                </div>
+              </div>
             </div>
           </section>
           <section class="space-y-2">
@@ -455,13 +583,15 @@ onMounted(loadOrders)
               </button>
             </div>
             <button
-              v-if="detail.payment_method === 'cod' && detail.payment_status !== 'paid'"
+              v-if="(detail.payment_method === 'cod' || isManualPay(detail.payment_method)) && detail.payment_status !== 'paid'"
               :disabled="updating"
               class="w-full rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+              data-testid="admin-confirm-paid"
               @click="updateOrder(orders.find((o) => o.id === detail!.id) || detail!, { payment_status: 'paid' })"
             >
-              Đánh dấu đã thu tiền
+              {{ isManualPay(detail.payment_method) ? 'Xác nhận đã nhận tiền' : 'Đánh dấu đã thu tiền' }}
             </button>
+            <p v-if="isManualPay(detail.payment_method) && detail.payment_status !== 'paid'" class="text-[11px] text-slate-400">Kiểm tra ảnh và tên người chuyển, chỉ bấm xác nhận khi tiền đã vào tài khoản của bạn.</p>
             <p class="text-[11px] text-slate-400">Huỷ đơn sẽ tự hoàn lại tồn kho.</p>
           </section>
         </div>

@@ -62,10 +62,13 @@ func newProductEnv(t *testing.T) *productEnv {
 		t.Fatalf("TỪ CHỐI chạy trên database %q: tên phải kết thúc bằng _test", name)
 	}
 	h := NewStorefrontHandler(db, &config.Config{FrontendURL: "http://localhost:4173"})
-	db.Exec("TRUNCATE products, product_variants, product_reviews, shop_orders, shop_payment_settings, site_media, storefront_pages, storefronts RESTART IDENTITY CASCADE")
+	db.Exec("TRUNCATE products, product_variants, product_reviews, shop_orders, shop_payment_settings, order_payment_proofs, site_media, storefront_pages, storefronts RESTART IDENTITY CASCADE")
 	orderLimiter.Lock()
 	orderLimiter.hits = map[string][]time.Time{} // giới hạn đặt hàng theo IP là biến toàn cục: mỗi test bắt đầu từ đầu
 	orderLimiter.Unlock()
+	proofLimiter.Lock()
+	proofLimiter.hits = map[string][]time.Time{}
+	proofLimiter.Unlock()
 	sf := models.Storefront{UserID: 7, Slug: "test-shop", SiteTitle: "Shop thử", IsPublished: true, PrimaryColor: "#059669"}
 	if err := db.Create(&sf).Error; err != nil {
 		t.Fatal(err)

@@ -422,7 +422,7 @@ const stageLabels: Record<number, string> = {
 
 const deviceLabels: Record<string, string> = { desktop: 'Máy tính', mobile: 'Điện thoại', tablet: 'Máy tính bảng', '-': 'Không rõ' }
 const mediumLabels: Record<string, string> = { direct: 'Trực tiếp', search: 'Tìm kiếm', social: 'Mạng xã hội', email: 'Email', paid: 'Quảng cáo', referral: 'Giới thiệu' }
-const payLabels: Record<string, string> = { cod: 'Thanh toán khi nhận hàng', vnpay: 'VNPay', stripe: 'Thẻ quốc tế', paypal: 'PayPal' }
+const payLabels: Record<string, string> = { cod: 'Thanh toán khi nhận hàng', vnpay: 'VNPay', stripe: 'Thẻ quốc tế', paypal: 'PayPal', zelle: 'Zelle', venmo: 'Venmo', check: 'Check' }
 const clickLabels: Record<string, string> = {
   header_cart: 'Biểu tượng giỏ hàng',
   header_search: 'Biểu tượng tìm kiếm',

@@ -102,11 +102,19 @@ const foreignPaid = computed(() => {
     return `${o.foreign_minor / 100} ${o.currency}`
   }
 })
+// Zelle / Venmo / Check: khách đã gửi ảnh chuyển khoản, chờ chủ shop xem và xác nhận (không có nút "thanh toán lại")
+const isManual = computed(() => ['zelle', 'venmo', 'check'].includes(order.value?.payment_method || ''))
 const methodLabel = computed(() => {
   const o = order.value
   if (!o) return ''
   if (o.payment_method === 'cod') return t('pay_on_delivery')
-  const name = o.payment_method === 'paypal' ? 'PayPal' : o.payment_method === 'stripe' ? t('card_intl') : 'VNPay'
+  const name =
+    o.payment_method === 'paypal' ? 'PayPal'
+    : o.payment_method === 'stripe' ? t('card_intl')
+    : o.payment_method === 'zelle' ? t('method_zelle')
+    : o.payment_method === 'venmo' ? t('method_venmo')
+    : o.payment_method === 'check' ? t('method_check')
+    : 'VNPay'
   return o.payment_status === 'paid' ? t('paid_via', { method: name }) : name
 })
 
@@ -170,11 +178,12 @@ onBeforeUnmount(() => pollTimer && clearTimeout(pollTimer))
           <p class="text-sm text-slate-500">
             <template v-if="state === 'ok'">{{ t('will_call', { phone: order.phone }) }}</template>
             <template v-else-if="state === 'failed'">{{ t('order_kept') }}</template>
+            <template v-else-if="isManual"><span data-testid="manual-received">{{ t('mp_received') }}</span></template>
             <template v-else>{{ t('auto_update') }}</template>
           </p>
           <p v-if="state === 'ok'" class="text-xs text-slate-400">{{ t('keep_order_code') }}</p>
           <button
-            v-if="state !== 'ok' && order.payment_method !== 'cod' && !confirming"
+            v-if="state !== 'ok' && order.payment_method !== 'cod' && !isManual && !confirming"
             :disabled="retrying"
             class="mt-2 rounded-full px-6 py-3 text-sm font-bold text-white disabled:opacity-60"
             :style="{ backgroundColor: accent }"
@@ -204,7 +213,8 @@ onBeforeUnmount(() => pollTimer && clearTimeout(pollTimer))
             <div class="flex justify-between"><span class="text-slate-500">{{ t('shipping_fee') }}</span><span>{{ order.shipping_fee ? money(order.shipping_fee) : t('free') }}</span></div>
             <div class="flex justify-between text-base"><span class="font-bold">{{ t('total') }}</span><span class="font-extrabold" :style="{ color: accent }">{{ money(order.total) }}</span></div>
             <div class="flex justify-between"><span class="text-slate-500">{{ t('payment') }}</span><span>{{ methodLabel }}</span></div>
-            <div v-if="foreignPaid" class="flex justify-between"><span class="text-slate-500">{{ t('amount_charged') }}</span><span class="font-semibold">{{ foreignPaid }}</span></div>
+            <div v-if="foreignPaid" class="flex justify-between"><span class="text-slate-500">{{ isManual ? t('mp_amount') : t('amount_charged') }}</span><span class="font-semibold">{{ foreignPaid }}</span></div>
+            <div v-if="isManual && order.payer_name" class="flex justify-between gap-3"><span class="shrink-0 text-slate-500">{{ t('mp_payer') }}</span><span class="break-words text-right font-semibold" data-testid="order-payer">{{ order.payer_name }}</span></div>
           </div>
           <div class="border-t border-slate-200 pt-3 text-sm text-slate-600">
             <div class="font-semibold text-slate-800">{{ order.customer_name }} · {{ order.phone }}</div>

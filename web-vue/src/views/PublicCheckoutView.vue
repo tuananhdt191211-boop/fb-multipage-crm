@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { currentSlug, storePath } from '../lib/storeHost'
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { CreditCard, Globe, Loader2, Lock, Minus, Plus, Trash2, Truck, Wallet } from 'lucide-vue-next'
+import { Check, Copy, CreditCard, FileText, Globe, ImagePlus, Loader2, Lock, Minus, Plus, Smartphone, Trash2, Truck, Wallet, X, Zap } from 'lucide-vue-next'
 import PublicShell from '../components/store/PublicShell.vue'
 import { api } from '../lib/api'
 import { flushNow, track, trackSid, type TrackType } from '../lib/analytics'
 import { getOrderAttr } from '../lib/adTracking'
+import { prepareProofImage } from '../lib/imageCompress'
 import { loadPublicProduct, loadPublicSite, localizeSite } from '../lib/publicSite'
 import { applyPublicSeo } from '../lib/seoHead'
-import { formatVndPlain, isForeignCurrency, locale, money, t, variantLabel } from '../lib/i18n'
+import { ensureRates, formatVndPlain, isForeignCurrency, locale, money, t, variantLabel } from '../lib/i18n'
 import { lineKey, useCart } from '../lib/cart'
 import { customerHeaders, useCustomer } from '../lib/customer'
 import { safeImg } from '../lib/safeUrl'
@@ -30,11 +31,102 @@ const loading = ref(true)
 const submitting = ref(false)
 const errorMsg = ref('')
 const cartNote = ref('') // giỏ vừa được làm mới: có dòng đã hết hàng / không còn bán
-const config = ref({ cod: true, vnpay: false, paypal: false, stripe: false, shipping_fee: 0, free_ship_from: 0 })
-type PayMethod = 'cod' | 'vnpay' | 'paypal' | 'stripe'
+// Zelle / Venmo / Check: null nếu chủ shop chưa bật; có thì kèm QR, tài khoản nhận tiền và lời nhắn của shop
+type ManualCfg = { qr_url: string; account: string; note: string } | null
+const config = ref({
+  cod: true, vnpay: false, paypal: false, stripe: false, shipping_fee: 0, free_ship_from: 0,
+  zelle: null as ManualCfg, venmo: null as ManualCfg, check: null as ManualCfg
+})
+type PayMethod = 'cod' | 'vnpay' | 'paypal' | 'stripe' | 'zelle' | 'venmo' | 'check'
+type ManualMethod = 'zelle' | 'venmo' | 'check'
 const intlMethod = computed(() => form.value.payment_method === 'paypal' || form.value.payment_method === 'stripe')
+const manualMethod = computed<ManualMethod | ''>(() => {
+  const m = form.value.payment_method
+  return m === 'zelle' || m === 'venmo' || m === 'check' ? m : ''
+})
+const manualCfg = computed(() => (manualMethod.value ? config.value[manualMethod.value] : null))
+const manualOptions = computed(() =>
+  ([{ m: 'zelle', icon: Zap }, { m: 'venmo', icon: Smartphone }, { m: 'check', icon: FileText }] as const).filter((o) => config.value[o.m])
+)
 
-const form = ref({ customer_name: '', phone: '', email: '', address: '', note: '', payment_method: 'cod' as PayMethod })
+const form = ref({ customer_name: '', phone: '', email: '', address: '', note: '', payment_method: 'cod' as PayMethod, payer_name: '' })
+
+// ----- Zelle / Venmo / Check: khách chuyển tiền xong thì bắt buộc nhập tên của mình + gửi ảnh chuyển khoản (check: ảnh 2 mặt) -----
+// Ảnh được tải lên ngay khi chọn (máy chủ trả về mã ảnh); đơn hàng chỉ gửi mã ảnh, máy chủ kiểm tra lại khi tạo đơn.
+type ProofSlot = 'proof' | 'front' | 'back'
+const emptySlot = () => ({ ref: '', preview: '', busy: false, error: '' })
+const proofs = reactive<Record<ProofSlot, ReturnType<typeof emptySlot>>>({ proof: emptySlot(), front: emptySlot(), back: emptySlot() })
+const methodName = computed(() => (manualMethod.value ? t(`method_${manualMethod.value}` as 'method_zelle') : ''))
+const proofSlots = computed<ProofSlot[]>(() => (manualMethod.value === 'check' ? ['front', 'back'] : manualMethod.value ? ['proof'] : []))
+const proofBusy = computed(() => proofSlots.value.some((s) => proofs[s].busy))
+const proofLabel: Record<ProofSlot, 'mp_proof_zv' | 'mp_proof_front' | 'mp_proof_back'> = { proof: 'mp_proof_zv', front: 'mp_proof_front', back: 'mp_proof_back' }
+
+function resetProofs() {
+  for (const s of ['proof', 'front', 'back'] as ProofSlot[]) {
+    if (proofs[s].preview) URL.revokeObjectURL(proofs[s].preview)
+    Object.assign(proofs[s], emptySlot())
+  }
+}
+// Đổi giữa Zelle / Venmo / Check: ảnh của cách cũ không dùng lại được
+watch(
+  () => form.value.payment_method,
+  (m, old) => {
+    if (m !== old) resetProofs()
+    if (m === 'zelle' || m === 'venmo' || m === 'check') void ensureRates() // cần tỉ giá USD kể cả khi đang xem bằng VND
+  }
+)
+onBeforeUnmount(resetProofs)
+
+async function pickProof(slot: ProofSlot, ev: Event) {
+  const input = ev.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  const s = proofs[slot]
+  s.error = ''
+  s.busy = true
+  try {
+    const prepared = await prepareProofImage(file)
+    const fd = new FormData()
+    fd.append('slug', slug.value)
+    fd.append('side', slot)
+    fd.append('file', prepared)
+    if (s.ref) fd.append('replace', s.ref) // ảnh cũ chưa dùng thì máy chủ xoá luôn
+    const { data } = await api.post('/storefront/public/payment-proofs', fd, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 60000 })
+    if (s.preview) URL.revokeObjectURL(s.preview)
+    s.ref = data.ref
+    s.preview = URL.createObjectURL(prepared)
+  } catch (e: any) {
+    s.error = e?.message === 'not-image' ? t('mp_not_image') : t('mp_upload_failed')
+  } finally {
+    s.busy = false
+  }
+}
+function removeProof(slot: ProofSlot) {
+  if (proofs[slot].preview) URL.revokeObjectURL(proofs[slot].preview)
+  Object.assign(proofs[slot], emptySlot())
+}
+
+// Số tiền khách phải chuyển, bằng USD theo tỉ giá hôm nay (cùng tỉ giá máy chủ dùng khi chốt đơn)
+const usdAmount = computed(() => {
+  const rate = locale.rates['USD']
+  if (!rate) return ''
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(total.value * rate)
+  } catch {
+    return ''
+  }
+})
+const copied = ref(false)
+async function copyAccount(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    copied.value = true
+    setTimeout(() => (copied.value = false), 1500)
+  } catch {
+    /* trình duyệt chặn: khách tự chọn chữ để sao chép */
+  }
+}
 const accent = computed(() => site.value?.primary_color || '#059669')
 
 const shipping = computed(() => {
@@ -106,9 +198,12 @@ async function load() {
     void applyPublicSeo(rawSite.value.slug, '/checkout') // giỏ hàng / thanh toán: noindex
     const { data } = await api.get('/storefront/public/checkout-config', { params: { slug: slug.value } })
     config.value = data
-    // Khách đang xem bằng ngoại tệ -> ưu tiên thẻ quốc tế / PayPal
-    if (locale.currency !== 'VND' && (data.stripe || data.paypal)) form.value.payment_method = data.stripe ? 'stripe' : 'paypal'
-    else form.value.payment_method = data.cod ? 'cod' : data.vnpay ? 'vnpay' : data.stripe ? 'stripe' : 'paypal'
+    // Khách đang xem bằng ngoại tệ -> ưu tiên thẻ quốc tế / PayPal / Zelle / Venmo / Check
+    const firstManual: PayMethod | '' = data.zelle ? 'zelle' : data.venmo ? 'venmo' : data.check ? 'check' : ''
+    const intlFirst: PayMethod | '' = data.stripe ? 'stripe' : data.paypal ? 'paypal' : ''
+    if (locale.currency !== 'VND' && (intlFirst || firstManual)) form.value.payment_method = (intlFirst || firstManual) as PayMethod
+    else form.value.payment_method = data.cod ? 'cod' : data.vnpay ? 'vnpay' : ((intlFirst || firstManual || 'cod') as PayMethod)
+    if (manualMethod.value) void ensureRates()
     restoreInfo()
     if (cart.state.lines.length) once('checkout_start', { v: cart.subtotal.value })
     // Đã đăng nhập: điền thông tin tài khoản vào ô còn trống
@@ -138,6 +233,18 @@ async function submit() {
     errorMsg.value = t('cart_is_empty')
     return
   }
+  // Zelle / Venmo / Check: bắt buộc có tên của khách trên giao dịch + ảnh chuyển khoản (check: đủ 2 mặt)
+  const manual = manualMethod.value
+  if (manual) {
+    const isCheck = manual === 'check'
+    const fail = (msg: string) => {
+      errorMsg.value = msg
+      track('checkout_error', { l: 'validation', path: '/checkout' })
+    }
+    if (f.payer_name.trim().length < 2) return fail(isCheck ? t('mp_err_name_check') : t('mp_err_name_zv', { method: methodName.value }))
+    if (proofBusy.value) return fail(t('mp_err_busy'))
+    if (!proofSlots.value.every((s) => proofs[s].ref)) return fail(isCheck ? t('mp_err_proof_check') : t('mp_err_proof_zv'))
+  }
   submitting.value = true
   // Bù các bước khách đã qua mà không gõ (thông tin điền sẵn, phương thức mặc định) rồi báo "đang đặt hàng"
   once('checkout_info')
@@ -149,6 +256,8 @@ async function submit() {
       slug: slug.value,
       items: cart.state.lines.map((l) => ({ product_id: l.product_id, variant_id: l.variant_id || 0, qty: l.qty })),
       ...f,
+      payer_name: manual ? f.payer_name.trim() : '',
+      proof_refs: manual ? proofSlots.value.map((s) => proofs[s].ref) : [],
       return_base: window.location.origin,
       currency: locale.currency,
       track_sid: trackSid(),
@@ -238,6 +347,69 @@ onMounted(load)
               <Wallet class="h-5 w-5 text-slate-500" />
               <span><span class="block font-semibold text-slate-900">PayPal</span><span class="block text-xs text-slate-500">{{ t('paypal_desc') }}</span></span>
             </label>
+            <label v-for="o in manualOptions" :key="o.m" class="flex cursor-pointer items-center gap-3 rounded-2xl border-2 p-4 transition" :style="form.payment_method === o.m ? { borderColor: accent } : undefined" :class="form.payment_method === o.m ? '' : 'border-slate-200'" :data-testid="'pay-' + o.m">
+              <input v-model="form.payment_method" type="radio" :value="o.m" class="h-4 w-4" @change="onPay" />
+              <component :is="o.icon" class="h-5 w-5 text-slate-500" />
+              <span><span class="block font-semibold text-slate-900">{{ t(`method_${o.m}`) }}</span><span class="block text-xs text-slate-500">{{ t(`${o.m}_desc`) }}</span></span>
+            </label>
+          </section>
+
+          <!-- Zelle / Venmo / Check: hướng dẫn chuyển tiền + bắt buộc nhập tên của khách và gửi ảnh chuyển khoản (check: 2 mặt) -->
+          <section v-if="manualMethod && manualCfg" class="space-y-5 rounded-3xl border-2 p-5 sm:p-6" :style="{ borderColor: accent }" data-testid="manual-pay">
+            <div class="space-y-3">
+              <h2 class="text-base font-bold text-slate-900">{{ manualMethod === 'check' ? t('mp_step_send_check') : t('mp_step_send', { method: methodName }) }}</h2>
+              <div class="rounded-2xl bg-slate-50 p-4">
+                <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ t('mp_amount') }}</div>
+                <div class="text-3xl font-extrabold" :style="{ color: accent }" data-testid="manual-amount">{{ usdAmount || money(total) }}</div>
+                <p class="mt-1 text-xs text-slate-500">{{ t('mp_usd_note') }}</p>
+              </div>
+              <div class="grid grid-cols-1 gap-4 sm:grid-cols-[auto_1fr] sm:items-start">
+                <a v-if="safeImg(manualCfg.qr_url)" :href="safeImg(manualCfg.qr_url)" target="_blank" rel="noopener noreferrer" class="mx-auto block w-48 shrink-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2" :title="t('mp_scan_qr')">
+                  <img :src="safeImg(manualCfg.qr_url)" :alt="t('mp_scan_qr')" class="h-auto w-full" data-testid="manual-qr" />
+                </a>
+                <div class="min-w-0 space-y-3 text-sm">
+                  <div v-if="manualCfg.account">
+                    <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ manualMethod === 'check' ? t('mp_check_details') : t('mp_send_to') }}</div>
+                    <div class="mt-1 flex items-start gap-2">
+                      <p class="min-w-0 flex-1 whitespace-pre-line break-words font-semibold text-slate-900" data-testid="manual-account">{{ manualCfg.account }}</p>
+                      <button type="button" class="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-300 px-3 py-1 text-xs font-bold text-slate-600 hover:bg-slate-50" @click="copyAccount(manualCfg.account)">
+                        <Check v-if="copied" class="h-3.5 w-3.5" /><Copy v-else class="h-3.5 w-3.5" /> {{ copied ? t('mp_copied') : t('mp_copy') }}
+                      </button>
+                    </div>
+                  </div>
+                  <p v-if="manualCfg.note" class="whitespace-pre-line rounded-xl bg-amber-50 px-3 py-2 text-amber-900">{{ manualCfg.note }}</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="space-y-4 border-t border-slate-200 pt-5">
+              <h2 class="text-base font-bold text-slate-900">{{ t('mp_step_confirm') }}</h2>
+              <label class="block space-y-1">
+                <span class="text-sm font-semibold text-slate-700">{{ manualMethod === 'check' ? t('mp_name_check') : t('mp_name_zv', { method: methodName }) }}</span>
+                <input v-model="form.payer_name" required minlength="2" maxlength="120" autocomplete="off" :placeholder="t('mp_name_ph')" class="w-full rounded-xl border border-slate-300 px-4 py-3 text-[15px] outline-none focus:border-slate-500" data-testid="payer-name" />
+              </label>
+              <div class="grid grid-cols-1 gap-4" :class="proofSlots.length > 1 ? 'sm:grid-cols-2' : ''">
+                <div v-for="s in proofSlots" :key="s" class="space-y-1.5">
+                  <span class="text-sm font-semibold text-slate-700">{{ t(proofLabel[s]) }}</span>
+                  <div v-if="proofs[s].preview" class="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-50" :data-testid="'proof-preview-' + s">
+                    <img :src="proofs[s].preview" alt="" class="max-h-56 w-full object-contain" />
+                    <div v-if="proofs[s].busy" class="absolute inset-0 flex items-center justify-center bg-white/70"><Loader2 class="h-6 w-6 animate-spin text-slate-500" /></div>
+                    <div class="absolute right-2 top-2 flex gap-1.5">
+                      <label class="cursor-pointer rounded-full bg-white/90 px-3 py-1 text-xs font-bold text-slate-700 shadow hover:bg-white">{{ t('mp_replace_photo') }}<input type="file" accept="image/*" class="sr-only" :disabled="proofs[s].busy" @change="pickProof(s, $event)" /></label>
+                      <button type="button" class="rounded-full bg-white/90 p-1.5 text-slate-600 shadow hover:bg-white" :aria-label="t('remove')" @click="removeProof(s)"><X class="h-3.5 w-3.5" /></button>
+                    </div>
+                  </div>
+                  <label v-else class="flex h-32 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-slate-300 text-sm font-semibold text-slate-500 hover:border-slate-400">
+                    <Loader2 v-if="proofs[s].busy" class="h-5 w-5 animate-spin" />
+                    <ImagePlus v-else class="h-5 w-5" />
+                    {{ proofs[s].busy ? t('mp_uploading') : t('mp_choose_photo') }}
+                    <input type="file" accept="image/*" class="sr-only" :disabled="proofs[s].busy" :data-testid="'proof-input-' + s" @change="pickProof(s, $event)" />
+                  </label>
+                  <p v-if="proofs[s].error" class="text-xs font-semibold text-rose-600">{{ proofs[s].error }}</p>
+                </div>
+              </div>
+              <p class="text-xs text-slate-400">{{ t('mp_privacy') }}</p>
+            </div>
           </section>
         </div>
 
@@ -278,12 +450,12 @@ onMounted(load)
           </div>
           <!-- Đang xem bằng ngoại tệ: ghi rõ số tiền VND thực thu -->
           <p v-if="isForeignCurrency() && intlMethod" class="rounded-xl bg-emerald-50 px-3 py-2 text-xs leading-relaxed text-emerald-800">{{ t('charged_in_currency', { amount: money(total) }) }}</p>
-          <p v-else-if="isForeignCurrency()" class="rounded-xl bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">{{ t('charged_in_vnd', { amount: formatVndPlain(total) }) }}</p>
+          <p v-else-if="isForeignCurrency() && !manualMethod" class="rounded-xl bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">{{ t('charged_in_vnd', { amount: formatVndPlain(total) }) }}</p>
           <p v-if="errorMsg" class="rounded-xl bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">{{ errorMsg }}</p>
-          <button type="submit" :disabled="submitting" class="flex w-full items-center justify-center gap-2 rounded-full py-4 text-base font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60" :style="{ backgroundColor: accent }">
+          <button type="submit" :disabled="submitting || proofBusy" class="flex w-full items-center justify-center gap-2 rounded-full py-4 text-base font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60" :style="{ backgroundColor: accent }" data-testid="place-order">
             <Loader2 v-if="submitting" class="h-5 w-5 animate-spin" />
             <Lock v-else class="h-4 w-4" />
-            {{ form.payment_method === 'vnpay' ? t('pay_vnpay') : form.payment_method === 'paypal' ? t('pay_paypal') : form.payment_method === 'stripe' ? t('pay_card') : t('place_order') }}
+            {{ form.payment_method === 'vnpay' ? t('pay_vnpay') : form.payment_method === 'paypal' ? t('pay_paypal') : form.payment_method === 'stripe' ? t('pay_card') : manualMethod ? t('mp_place_order') : t('place_order') }}
           </button>
           <p class="text-center text-xs text-slate-400">{{ t('privacy_note') }}</p>
         </aside>

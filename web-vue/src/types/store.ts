@@ -270,7 +270,10 @@ export interface ShopOrder {
   subtotal: number
   shipping_fee: number
   total: number
-  payment_method: 'cod' | 'vnpay' | 'paypal' | 'stripe'
+  payment_method: 'cod' | 'vnpay' | 'paypal' | 'stripe' | 'zelle' | 'venmo' | 'check'
+  payer_name?: string // Zelle / Venmo / Check: tên khách ghi trên giao dịch
+  pay_to?: string // Zelle / Venmo / Check: tài khoản nhận tiền đã hiện cho khách lúc đặt (chỉ chủ shop thấy)
+  proofs?: { id: number; side: 'proof' | 'front' | 'back' }[] // ảnh minh chứng (chỉ chủ shop thấy)
   currency?: string
   foreign_minor?: number
   foreign_decimals?: number
