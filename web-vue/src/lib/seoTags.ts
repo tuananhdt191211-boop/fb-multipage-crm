@@ -12,6 +12,7 @@ export interface SeoProduct {
   price: number
   currency: string
   in_stock: boolean
+  rating?: { value: number; count: number } | null // số sao đánh giá THẬT (chỉ khi trang đang hiện đánh giá của sản phẩm)
 }
 
 export interface SeoMeta {
@@ -24,6 +25,10 @@ export interface SeoMeta {
   path: string // đường dẫn trong website: "/", "/pages/<trang>", "/p/<id>"
   canonical_base: string // https://<tên miền riêng> khi đã kết nối xong; rỗng = dùng nơi đang truy cập
   product?: SeoProduct | null
+  breadcrumbs?: { name: string; path: string }[] // Trang chủ › Danh mục › Sản phẩm (Google hiện thay cho link dài)
+  faq?: { q: string; a: string }[] // câu hỏi thường gặp đang hiện trên trang
+  social?: string[] // trang chủ: mạng xã hội của cửa hàng
+  phone?: string // trang chủ: số điện thoại
 }
 
 export interface SeoTags {
@@ -65,9 +70,34 @@ export function buildSeoTags(m: SeoMeta, ctx: { origin: string; prefix: string }
   add('name', 'twitter:image', image)
 
   const jsonld: SeoTags['jsonld'] = []
+  const urlOf = (path: string) => base + (path === '/' ? '' : path) || ctx.origin + '/'
   if (!m.noindex && m.path === '/') {
-    jsonld.push({ '@context': 'https://schema.org', '@type': 'Organization', name: m.site_name, url: canonical, ...(image ? { logo: image } : {}) })
+    jsonld.push({
+      '@context': 'https://schema.org',
+      '@type': 'Organization',
+      name: m.site_name,
+      url: canonical,
+      ...(image ? { logo: image } : {}),
+      ...(m.social?.length ? { sameAs: m.social } : {}),
+      ...(m.phone ? { contactPoint: { '@type': 'ContactPoint', telephone: m.phone, contactType: 'customer service' } } : {})
+    })
     jsonld.push({ '@context': 'https://schema.org', '@type': 'WebSite', name: m.site_name, url: canonical })
+  }
+  // Đường dẫn breadcrumb (cần từ 2 cấp trở lên)
+  if (!m.noindex && m.breadcrumbs && m.breadcrumbs.length >= 2) {
+    jsonld.push({
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: m.breadcrumbs.map((c, i) => ({ '@type': 'ListItem', position: i + 1, name: c.name, item: urlOf(c.path) }))
+    })
+  }
+  // Câu hỏi thường gặp
+  if (!m.noindex && m.faq && m.faq.length) {
+    jsonld.push({
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: m.faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } }))
+    })
   }
   if (!m.noindex && m.product) {
     const p = m.product
@@ -78,6 +108,7 @@ export function buildSeoTags(m: SeoMeta, ctx: { origin: string; prefix: string }
       ...(abs(p.image) ? { image: [abs(p.image)] } : {}),
       ...(p.description ? { description: p.description } : {}),
       ...(p.sku ? { sku: p.sku } : {}),
+      ...(p.rating && p.rating.count > 0 ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: p.rating.value, reviewCount: p.rating.count, bestRating: 5, worstRating: 1 } } : {}),
       offers: {
         '@type': 'Offer',
         url: canonical,

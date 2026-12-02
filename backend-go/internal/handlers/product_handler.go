@@ -35,6 +35,9 @@ type productReq struct {
 	CostPrice    int64                 `json:"cost_price"`
 	SourceURL    string                `json:"source_url"`
 	Tags         string                `json:"tags"`
+	// SEO riêng của sản phẩm. Con trỏ: client cũ không gửi thì GIỮ NGUYÊN (không xoá nhầm); chuỗi rỗng = quay về tự lấy từ tên + mô tả
+	SEOTitle       *string `json:"seo_title"`
+	SEODescription *string `json:"seo_description"`
 	// Mẫu trang sản phẩm dùng cho sản phẩm này. Con trỏ: client cũ không gửi thì GIỮ NGUYÊN; 0 = mẫu mặc định
 	PageTemplateID *uint `json:"page_template_id"`
 
@@ -214,6 +217,14 @@ func (r *productReq) normalize() string {
 	r.Barcode = truncRunes(strings.TrimSpace(r.Barcode), 100)
 	r.SourceURL = cleanSourceURL(r.SourceURL)
 	r.Tags = cleanTags(r.Tags)
+	if r.SEOTitle != nil {
+		s := oneLine(*r.SEOTitle, 160)
+		r.SEOTitle = &s
+	}
+	if r.SEODescription != nil {
+		s := oneLine(*r.SEODescription, 320)
+		r.SEODescription = &s
+	}
 
 	if r.Options == nil {
 		r.keepVars = true
@@ -251,6 +262,12 @@ func (r *productReq) apply(p *models.Product) {
 	p.CostPrice = r.CostPrice
 	p.SourceURL = r.SourceURL
 	p.Tags = r.Tags
+	if r.SEOTitle != nil {
+		p.SEOTitle = *r.SEOTitle
+	}
+	if r.SEODescription != nil {
+		p.SEODescription = *r.SEODescription
+	}
 	if r.keepVars {
 		// client cũ: để nguyên nhóm phân loại / biến thể hiện có (handler tự tính lại số tổng hợp)
 		if p.Options == nil {
@@ -499,8 +516,10 @@ func (h *StorefrontHandler) PatchProduct(c *gin.Context) {
 		return
 	}
 	var req struct {
-		IsActive  *bool `json:"is_active"`
-		SortOrder *int  `json:"sort_order"`
+		IsActive       *bool   `json:"is_active"`
+		SortOrder      *int    `json:"sort_order"`
+		SEOTitle       *string `json:"seo_title"`       // sửa nhanh SEO ngay ở trang Kiểm tra SEO
+		SEODescription *string `json:"seo_description"` // rỗng = quay về tự lấy từ tên + mô tả
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Dữ liệu sản phẩm không hợp lệ."})
@@ -512,6 +531,12 @@ func (h *StorefrontHandler) PatchProduct(c *gin.Context) {
 	}
 	if req.SortOrder != nil {
 		updates["sort_order"] = *req.SortOrder
+	}
+	if req.SEOTitle != nil {
+		updates["seo_title"] = oneLine(*req.SEOTitle, 160)
+	}
+	if req.SEODescription != nil {
+		updates["seo_description"] = oneLine(*req.SEODescription, 320)
 	}
 	if len(updates) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Không có gì để cập nhật."})

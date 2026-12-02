@@ -57,9 +57,11 @@ Cài đặt trang: **ẩn dải thông báo + đầu trang** và / hoặc **ẩn
 - Nội dung gửi AI là **văn bản của trang kể cả phần chưa lưu** (tối đa 6000 ký tự), không gửi mã / liên kết. Lời nhắn yêu cầu: tiêu đề ≤ 60, mô tả 110–155 ký tự, đúng ngôn ngữ của trang, **không bịa giá / khuyến mãi / chứng nhận**. Kết quả được máy chủ làm sạch (bỏ thẻ HTML, ngoặc kép, cắt đúng độ dài tại ranh giới từ).
 - Giới hạn **40 lượt / giờ / khách hàng** (`429` mã `rate_limited`); chưa cấu hình AI trả `503`. Người dùng vẫn phải đọc lại trước khi lưu.
 
+> **Giai đoạn 5** (xem `seo-audit-themes.md`): trang **Kiểm tra SEO** toàn website, SEO riêng cho từng sản phẩm (`seo_title` / `seo_description`), JSON-LD mạnh hơn (breadcrumb, FAQ, số sao thật, mạng xã hội), đúng một thẻ H1 mỗi trang, và thư viện theme mặc định.
+
 ## Chưa làm
 
-SEO riêng cho từng sản phẩm (hiện tự lấy từ tên + mô tả), dịch tiêu đề / mô tả SEO sang ngôn ngữ khác và thẻ `hreflang`, AI viết mô tả cho ảnh (alt), chuyển hướng 301 khi đổi đường dẫn trang, tự gửi sitemap cho Google.
+Dịch tiêu đề / mô tả SEO sang ngôn ngữ khác và thẻ `hreflang`, AI viết mô tả cho ảnh (alt), chuyển hướng 301 khi đổi đường dẫn trang, tự gửi sitemap cho Google.
 
 ## Kiểm thử
 

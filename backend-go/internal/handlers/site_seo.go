@@ -115,6 +115,8 @@ type seoProduct struct {
 	Price       int64  `json:"price"`
 	Currency    string `json:"currency"`
 	InStock     bool   `json:"in_stock"`
+	// Số sao đánh giá THẬT, chỉ có khi trang sản phẩm đang hiện đánh giá của chính sản phẩm (xem productShowsReviews)
+	Rating *seoRating `json:"rating,omitempty"`
 }
 
 type seoMeta struct {
@@ -127,6 +129,11 @@ type seoMeta struct {
 	Path          string      `json:"path"`           // đường dẫn trong website: "/", "/pages/<trang>", "/p/<id>"
 	CanonicalBase string      `json:"canonical_base"` // https://<tên miền riêng> khi đã kết nối xong; rỗng = dùng nơi đang truy cập
 	Product       *seoProduct `json:"product,omitempty"`
+	// Dữ liệu có cấu trúc (site_seo_schema.go)
+	Breadcrumbs []seoCrumb `json:"breadcrumbs,omitempty"` // đường dẫn trang → Google hiện "Trang chủ › Danh mục › Sản phẩm" thay vì link dài
+	FAQ         []seoFAQ   `json:"faq,omitempty"`         // câu hỏi thường gặp hiện trên trang
+	Social      []string   `json:"social,omitempty"`      // trang chủ: mạng xã hội của cửa hàng (sameAs của Organization)
+	Phone       string     `json:"phone,omitempty"`       // trang chủ: số điện thoại (contactPoint của Organization)
 }
 
 // textOfBlocks lấy một đoạn chữ đầu tiên đáng làm mô tả (phụ đề hero, nội dung văn bản...)
@@ -217,6 +224,8 @@ func (h *StorefrontHandler) seoFor(sf *models.Storefront, path string) seoMeta {
 		m.Description = firstNonEmpty(st.SEODescription, site.Description, autoDescription(parseBlocks(home.PublishedBlocksJSON)))
 		m.Image = firstNonEmpty(st.SEOImage, m.Image)
 		m.NoIndex = m.NoIndex || st.NoIndex
+		m.FAQ = faqOfBlocks(parseBlocks(home.PublishedBlocksJSON))
+		m.Social, m.Phone = storeContact(sf.PublishedSharedJSON, home.PublishedBlocksJSON)
 	case segs[0] == "pages" && len(segs) == 2:
 		var p models.StorefrontPage
 		if h.DB.Where("storefront_id = ? AND published_slug = ? AND published_visible = ? AND kind IN ?", sf.ID, segs[1], true, routablePageKinds).
@@ -229,6 +238,8 @@ func (h *StorefrontHandler) seoFor(sf *models.Storefront, path string) seoMeta {
 		m.Description = firstNonEmpty(st.SEODescription, site.Description, autoDescription(parseBlocks(p.PublishedBlocksJSON)))
 		m.Image = firstNonEmpty(st.SEOImage, m.Image)
 		m.NoIndex = m.NoIndex || st.NoIndex
+		m.FAQ = faqOfBlocks(parseBlocks(p.PublishedBlocksJSON))
+		m.Breadcrumbs = []seoCrumb{{homeCrumbName, "/"}, {oneLine(p.PublishedTitle, 160), "/pages/" + p.PublishedSlug}}
 	case segs[0] == "p" && len(segs) == 2:
 		id, _ := strconv.Atoi(segs[1])
 		var p models.Product
@@ -238,10 +249,21 @@ func (h *StorefrontHandler) seoFor(sf *models.Storefront, path string) seoMeta {
 		}
 		sum := productSummary(p.Description)
 		m.Type = "product"
-		m.Title = p.Name + " – " + sf.SiteTitle
-		m.Description = firstNonEmpty(cutWords(sum, 155), site.Description)
+		m.Title = firstNonEmpty(p.SEOTitle, p.Name+" – "+sf.SiteTitle)
+		m.Description = firstNonEmpty(p.SEODescription, cutWords(sum, 155), site.Description)
 		m.Image = firstNonEmpty(p.ImageURL, m.Image)
 		m.Product = &seoProduct{Name: p.Name, Description: cutWords(sum, 300), Image: p.ImageURL, SKU: p.SKU, Price: p.Price, Currency: "VND", InStock: p.Stock != 0}
+		m.Breadcrumbs = []seoCrumb{{homeCrumbName, "/"}}
+		if cat, ok := h.firstCategoryOf(sf.ID, p.ID); ok {
+			m.Breadcrumbs = append(m.Breadcrumbs, seoCrumb{oneLine(cat.Name, 160), "/c/" + cat.Slug})
+		}
+		m.Breadcrumbs = append(m.Breadcrumbs, seoCrumb{oneLine(p.Name, 160), "/p/" + strconv.Itoa(int(p.ID))})
+		// Số sao: chỉ khi trang sản phẩm đang hiện đánh giá của chính sản phẩm (không đánh dấu thứ khách không thấy)
+		if h.productShowsReviews(sf, p) {
+			if st := h.reviewStats(sf.ID, p.ID); st.Count > 0 && st.Avg >= 1 {
+				m.Product.Rating = &seoRating{Value: st.Avg, Count: int(st.Count)}
+			}
+		}
 	case segs[0] == "c" && len(segs) == 2: // trang danh mục: tiêu đề "<tên danh mục> – <tên website>", mô tả = mô tả danh mục
 		cat, found := h.publicCategoryBySlug(sf.ID, segs[1])
 		if !found {
@@ -251,6 +273,7 @@ func (h *StorefrontHandler) seoFor(sf *models.Storefront, path string) seoMeta {
 		m.Title = cat.Name + " – " + sf.SiteTitle
 		m.Description = firstNonEmpty(cutWords(oneLine(cat.Description, 400), 155), site.Description)
 		m.Image = firstNonEmpty(cat.ImageURL, m.Image)
+		m.Breadcrumbs = []seoCrumb{{homeCrumbName, "/"}, {oneLine(cat.Name, 160), "/c/" + cat.Slug}}
 	default: // giỏ hàng (/cart), thanh toán, tài khoản, đơn hàng: không đưa lên công cụ tìm kiếm
 		m.Title, m.NoIndex = sf.SiteTitle, true
 	}

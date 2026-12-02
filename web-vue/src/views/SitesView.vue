@@ -221,6 +221,13 @@ onMounted(loadSites)
             </button>
             <button
               class="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold hover:bg-slate-50"
+              data-testid="site-seo-link"
+              @click="router.push({ name: 'site-seo-audit', params: { id: s.id } })"
+            >
+              Kiểm tra SEO
+            </button>
+            <button
+              class="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold hover:bg-slate-50"
               data-testid="site-analytics-link"
               @click="router.push({ name: 'site-analytics', params: { id: s.id } })"
             >

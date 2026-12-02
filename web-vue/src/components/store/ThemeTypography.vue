@@ -26,6 +26,23 @@ onMounted(() => {
   ensureFonts(s)
 })
 
+// Thiết lập "tông" của theme mẫu (tông xám, bo góc, nền, mã theme) — không thuộc kiểu chữ nên đổi font / đặt lại kiểu chữ không được xoá chúng
+function toneOf(t: SiteTheme): SiteTheme {
+  const { preset, radius, neutral, bg } = t
+  return JSON.parse(JSON.stringify({ preset, radius, neutral, bg }))
+}
+
+// Chỉ phần kiểu chữ của một theme
+function typoOf(t: SiteTheme): SiteTheme {
+  const { heading_font, body_font, tags } = t
+  return JSON.parse(JSON.stringify({ heading_font, body_font, tags }))
+}
+
+// Đặt lại phần kiểu chữ nhưng giữ nguyên tông của theme
+function resetTypography() {
+  setTheme(toneOf(theme.value))
+}
+
 function setTheme(next: SiteTheme) {
   theme.value = JSON.parse(JSON.stringify(next))
   ensureFonts([theme.value.heading_font, theme.value.body_font, ...Object.values(theme.value.tags || {}).map((t) => t?.font)])
@@ -58,7 +75,7 @@ function num(v: string): number | undefined {
 }
 
 function isPreset(p: SiteTheme) {
-  return JSON.stringify(p) === JSON.stringify(theme.value)
+  return JSON.stringify(typoOf(p)) === JSON.stringify(typoOf(theme.value))
 }
 
 // Font hiển thị thực tế của một thẻ (để xem trước)
@@ -93,7 +110,7 @@ async function copyCss() {
   <div class="space-y-4">
     <div class="flex items-center justify-between">
       <span class="text-xs font-extrabold uppercase tracking-wide text-slate-500">Kiểu chữ toàn trang</span>
-      <button v-if="Object.keys(theme).length" type="button" class="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-indigo-700" @click="setTheme({})">
+      <button v-if="Object.keys(typoOf(theme)).length" type="button" class="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-indigo-700" data-testid="typo-reset" @click="resetTypography">
         <RotateCcw class="h-3 w-3" /> Mặc định
       </button>
     </div>
@@ -105,8 +122,9 @@ async function copyCss() {
         :key="p.name"
         type="button"
         class="rounded-xl border p-2 text-left transition"
+        data-testid="font-preset"
         :class="isPreset(p.theme) ? 'border-indigo-600 bg-indigo-50' : 'border-slate-200 bg-white hover:border-indigo-300'"
-        @click="setTheme(p.theme)"
+        @click="setTheme({ ...toneOf(theme), ...p.theme })"
       >
         <div class="truncate text-lg leading-tight text-slate-900" :style="{ fontFamily: fontStack(p.theme.heading_font) || undefined, fontWeight: 700 }">Aa Bb</div>
         <div class="mt-0.5 text-[11px] font-bold text-slate-700">{{ p.name }}</div>

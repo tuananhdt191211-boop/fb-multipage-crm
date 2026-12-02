@@ -79,6 +79,16 @@ const props = defineProps<{
   siteId?: number // chỉ trình chỉnh sửa: để section Đánh giá xem trước được đánh giá thật (chưa xuất bản vẫn thấy)
 }>()
 
+// SEO: mỗi trang có ĐÚNG MỘT thẻ <h1> — tiêu đề của section "Banner chữ + ảnh" đầu tiên có tiêu đề; không có thì tiêu đề của section "Văn bản"
+// đầu tiên có tiêu đề; các tiêu đề còn lại là <h2>. Trang sản phẩm đã có <h1> là tên sản phẩm (ProductMain). Luật này khớp phần kiểm tra SEO ở máy chủ (h1Variant).
+const h1BlockId = computed(() => {
+  if (props.product) return ''
+  const on = props.blocks.filter((b) => b.enabled !== false)
+  const hero = on.find((b) => b.type === 'hero' && String(b.data.title || '').trim())
+  if (hero) return hero.id
+  return on.find((b) => b.type === 'richtext' && String(b.data.heading || '').trim())?.id || ''
+})
+
 // Liên kết trong section. "page:<đường-dẫn>" (liên kết tới một trang khác của website) → đường dẫn thật khi khách xem;
 // trong trình chỉnh sửa chỉ hiển thị, không chuyển trang. Mọi chỗ trong mẫu dùng hàm này thay cho safeHref gốc.
 function safeHref(raw?: string, fallback = '#'): string {
@@ -845,7 +855,7 @@ const inner = 'mx-auto w-full max-w-6xl px-5 @3xl:px-8'
                 <EditableText :fx="fx(blk, ['badge'])" :model-value="blk.data.badge" :editable="editable" placeholder="Nhãn nhỏ" @update:model-value="set(blk, ['badge'], $event)" />
               </span>
               <EditableText :fx="fx(blk, ['title'])"
-                tag="h1"
+                :tag="h1BlockId === blk.id ? 'h1' : 'h2'"
                 :model-value="blk.data.title"
                 :editable="editable"
                 placeholder="Tiêu đề chính"
@@ -1098,7 +1108,7 @@ const inner = 'mx-auto w-full max-w-6xl px-5 @3xl:px-8'
             <div class="max-w-3xl space-y-4" :class="alignOf(blk.data.align) === 'center' ? 'mx-auto' : alignOf(blk.data.align) === 'right' ? 'ml-auto' : ''" :style="{ textAlign: alignOf(blk.data.align) }">
               <EditableText :fx="fx(blk, ['heading'])"
                 v-if="blk.data.heading || editable"
-                tag="h2"
+                :tag="h1BlockId === blk.id ? 'h1' : 'h2'"
                 :model-value="blk.data.heading"
                 :editable="editable"
                 placeholder="Tiêu đề (không bắt buộc)"

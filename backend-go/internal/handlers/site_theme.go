@@ -7,6 +7,15 @@ package handlers
 import (
 	"encoding/json"
 	"math"
+	"regexp"
+)
+
+// Tông xám + bo góc + mã theme mẫu (web-vue/src/lib/theme.ts, themeLibrary.ts): chỉ nhận đúng tên đã định nghĩa,
+// frontend tự sinh giá trị CSS từ tên nên không có chuỗi CSS tự do nào đi qua đây.
+var (
+	allowedThemeNeutral = map[string]bool{"zinc": true, "stone": true, "sand": true, "sage": true, "rose": true, "ocean": true}
+	allowedThemeRadius  = map[string]bool{"sharp": true, "slight": true, "round": true}
+	themePresetRe       = regexp.MustCompile(`^[a-z0-9-]{1,30}$`)
 )
 
 // Phải khớp danh sách font trong web-vue/src/lib/fonts.ts
@@ -45,6 +54,18 @@ func sanitizeThemeJSON(raw string) string {
 		if s, ok := in[k].(string); ok && allowedThemeFonts[s] {
 			out[k] = s
 		}
+	}
+	if s, ok := in["neutral"].(string); ok && allowedThemeNeutral[s] {
+		out["neutral"] = s
+	}
+	if s, ok := in["radius"].(string); ok && allowedThemeRadius[s] {
+		out["radius"] = s
+	}
+	if s, ok := in["bg"].(string); ok && colorRe.MatchString(s) {
+		out["bg"] = s
+	}
+	if s, ok := in["preset"].(string); ok && themePresetRe.MatchString(s) {
+		out["preset"] = s
 	}
 	if tags, ok := in["tags"].(map[string]interface{}); ok {
 		cleanTags := map[string]interface{}{}

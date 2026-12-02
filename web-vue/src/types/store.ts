@@ -61,10 +61,18 @@ export interface ThemeTypo {
   upper?: boolean
   color?: string
 }
+// Bo góc chung (nút, thẻ, ảnh): sắc cạnh / hơi bo / bo tròn (không đặt = mặc định)
+export type ThemeRadius = 'sharp' | 'slight' | 'round'
+// Bảng màu xám trung tính (nền, viền, chữ phụ): không đặt = xám xanh mặc định
+export type ThemeNeutral = 'zinc' | 'stone' | 'sand' | 'sage' | 'rose' | 'ocean'
 export interface SiteTheme {
   heading_font?: string
   body_font?: string
   tags?: Partial<Record<ThemeTag, ThemeTypo>>
+  preset?: string // mã theme mẫu đang dùng (lib/themeLibrary.ts)
+  radius?: ThemeRadius
+  neutral?: ThemeNeutral
+  bg?: string // màu nền trang (#rrggbb)
 }
 
 export interface TextFx {

@@ -184,12 +184,16 @@ function reasonText(reason: string, minSubtotal = 0): string {
 }
 
 // silent: tự áp dụng mã đã lưu lúc mở trang / đổi giỏ: không báo lỗi trừ khi chỉ thiếu điều kiện mà khách có thể bù (đơn tối thiểu, chưa đến ngày)
+// discountSeq: mỗi lần kiểm tra mã tăng 1; khách bấm "Bỏ mã" thì tăng thêm để phản hồi của lần kiểm tra cũ (đang bay) không áp lại mã vừa bỏ
+let discountSeq = 0
 async function checkCode(raw: string, silent = false) {
   const code = raw.trim()
   if (!code) return
+  const seq = ++discountSeq
   discountBusy.value = true
   try {
     const { data } = await api.get('/storefront/public/discount', { params: { slug: slug.value, code, subtotal: cart.subtotal.value, shipping: shipping.value } })
+    if (seq !== discountSeq) return
     if (data.valid) {
       applied.value = { code: data.code, discount: Number(data.discount) || 0 }
       discountInput.value = data.code
@@ -202,10 +206,11 @@ async function checkCode(raw: string, silent = false) {
       if (!silent || fixable) discountMsg.value = reasonText(data.reason, Number(data.min_subtotal) || 0)
     }
   } catch (e: any) {
+    if (seq !== discountSeq) return
     applied.value = null
     discountMsg.value = e?.response?.status === 429 ? t('dr_too_many') : t('dr_invalid')
   } finally {
-    discountBusy.value = false
+    if (seq === discountSeq) discountBusy.value = false
   }
 }
 function applyTyped() {
@@ -213,6 +218,9 @@ function applyTyped() {
   void checkCode(discountInput.value)
 }
 function removeCode() {
+  discountSeq++ // bỏ qua phản hồi của lần kiểm tra đang chờ
+  clearTimeout(revalidateTimer) // và huỷ lượt "kiểm tra lại khi giỏ hàng đổi" đang hẹn giờ, nếu không mã vừa bỏ sẽ tự áp lại
+  discountBusy.value = false
   applied.value = null
   discountMsg.value = ''
   discountInput.value = ''

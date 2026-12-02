@@ -40,6 +40,32 @@ ok('trang chủ: Organization + WebSite; sản phẩm: Product + Offer; noindex:
   assert.equal(no.jsonld.length, 0)
   assert.equal(Object.fromEntries(no.metas.map((x) => [x.name, x.content])).robots, 'noindex, follow')
 })
+ok('dữ liệu có cấu trúc: breadcrumb (từ 2 cấp), FAQ, số sao thật, mạng xã hội + điện thoại; noindex thì không có', () => {
+  const ctx = { origin: 'https://x.com', prefix: '/s/shop-a' }
+  const crumbs = [{ name: 'Trang chủ', path: '/' }, { name: 'Da', path: '/c/da' }, { name: 'Kem', path: '/p/5' }]
+  const prod = buildSeoTags({ ...META, type: 'product', path: '/p/5', breadcrumbs: crumbs, product: { name: 'Kem', description: 'd', image: '', sku: '', price: 1, currency: 'VND', in_stock: true, rating: { value: 4.5, count: 2 } } }, ctx)
+  const bc = prod.jsonld.find((j) => j['@type'] === 'BreadcrumbList')
+  assert.equal(bc.itemListElement.length, 3)
+  assert.equal(bc.itemListElement[0].item, 'https://x.com/s/shop-a') // trang chủ không có dấu / thừa
+  assert.equal(bc.itemListElement[2].item, 'https://x.com/s/shop-a/p/5')
+  assert.deepEqual(bc.itemListElement.map((i) => i.position), [1, 2, 3])
+  const p = prod.jsonld.find((j) => j['@type'] === 'Product')
+  assert.deepEqual(p.aggregateRating, { '@type': 'AggregateRating', ratingValue: 4.5, reviewCount: 2, bestRating: 5, worstRating: 1 })
+  // chỉ một cấp → không có BreadcrumbList; không có đánh giá → không có aggregateRating
+  const one = buildSeoTags({ ...META, type: 'product', path: '/p/5', breadcrumbs: [crumbs[0]], product: { name: 'Kem', description: '', image: '', sku: '', price: 1, currency: 'VND', in_stock: true, rating: { value: 5, count: 0 } } }, ctx)
+  assert.ok(!one.jsonld.some((j) => j['@type'] === 'BreadcrumbList'))
+  assert.equal(one.jsonld.find((j) => j['@type'] === 'Product').aggregateRating, undefined)
+  const home = buildSeoTags({ ...META, path: '/', faq: [{ q: 'Giao bao lâu?', a: '2–4 ngày.' }], social: ['https://facebook.com/shop'], phone: '0901 234 567' }, ctx)
+  const faq = home.jsonld.find((j) => j['@type'] === 'FAQPage')
+  assert.equal(faq.mainEntity[0].acceptedAnswer.text, '2–4 ngày.')
+  const org = home.jsonld.find((j) => j['@type'] === 'Organization')
+  assert.deepEqual(org.sameAs, ['https://facebook.com/shop'])
+  assert.equal(org.contactPoint.telephone, '0901 234 567')
+  const bare = buildSeoTags({ ...META, path: '/' }, ctx).jsonld.find((j) => j['@type'] === 'Organization')
+  assert.ok(!('sameAs' in bare) && !('contactPoint' in bare)) // thiếu dữ liệu thì không đưa trường rỗng
+  const hidden = buildSeoTags({ ...META, noindex: true, path: '/', breadcrumbs: crumbs, faq: [{ q: 'a', a: 'b' }] }, ctx)
+  assert.equal(hidden.jsonld.length, 0)
+})
 ok('injectSeoIntoHtml: tiêu đề / mô tả chứa $& $\' $1 không làm hỏng HTML', () => {
   const html = injectSeoIntoHtml(INDEX, buildSeoTags({ ...META, title: "Chỉ từ US$5 $& $' $1", description: "Giá $& rẻ $' lắm" }, { origin: 'https://x.com', prefix: '' }))
   assert.ok(html.includes("<title>Chỉ từ US$5 $&amp; $&#39; $1</title>") || html.includes("<title>Chỉ từ US$5 $&amp; $' $1</title>"), html.slice(0, 260))

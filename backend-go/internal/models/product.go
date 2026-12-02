@@ -76,6 +76,9 @@ type Product struct {
 	CostPrice int64          `json:"cost_price"` // giá nhập — chỉ chủ shop thấy, không bao giờ công khai
 	SourceURL string         `gorm:"type:text" json:"source_url"`
 	Tags      string         `gorm:"type:text" json:"tags"` // phân cách bằng dấu phẩy
+	// SEO riêng của sản phẩm; trống = tự lấy từ tên sản phẩm + tóm tắt mô tả (xem seoFor)
+	SEOTitle       string `gorm:"size:160" json:"seo_title"`
+	SEODescription string `gorm:"size:320" json:"seo_description"`
 	// Mẫu trang sản phẩm (storefront_pages.kind = product) dùng cho sản phẩm này; 0 = mẫu mặc định của website
 	PageTemplateID uint `gorm:"default:0" json:"page_template_id"`
 

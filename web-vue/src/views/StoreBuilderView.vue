@@ -43,6 +43,7 @@ import { localizeBlocks, localizeProducts, parseI18n, previewLocale, type SiteI1
 import { missingCount, translateRows, translationRows } from '../lib/siteTranslate'
 import LanguagePanel from '../components/store/LanguagePanel.vue'
 import ThemeTypography from '../components/store/ThemeTypography.vue'
+import ThemeGallery from '../components/store/ThemeGallery.vue'
 import PageManager from '../components/store/PageManager.vue'
 import MenuEditor from '../components/store/MenuEditor.vue'
 import ShopPagesPanel from '../components/store/ShopPagesPanel.vue'
@@ -1008,6 +1009,10 @@ onMounted(async () => {
   document.addEventListener('touchmove', onDocTouchMove, { passive: false }) // phải không-passive thì preventDefault mới chặn được cuộn
   document.addEventListener('contextmenu', onDocContextMenu)
   await load()
+  // Từ trang "Kiểm tra SEO": mở thẳng trang cần sửa (?pg=<id trang>) và thẻ SEO (?tab=seo)
+  const wantPg = Number(route.query.pg) || 0
+  if (wantPg) switchPage(wantPg)
+  if (route.query.tab === 'seo') leftTab.value = 'seo'
   if (route.query.page === 'product' && site.value) {
     await nextTick()
     await openProductPage(Number(route.query.preview) || 0)
@@ -1113,6 +1118,7 @@ watch(selectedId, (id) => {
             class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold hover:bg-slate-50 disabled:opacity-50"
             :disabled="saving || publishing || !dirty"
             title="Lưu nháp (Ctrl+S)"
+            data-testid="save-draft"
             @click="saveDraft()"
           >
             <Loader2 v-if="saving && !publishing" class="mr-1 inline h-3.5 w-3.5 animate-spin" /> Lưu nháp
@@ -1120,6 +1126,7 @@ watch(selectedId, (id) => {
           <button
             class="rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
             :disabled="saving || publishing"
+            data-testid="publish-btn"
             @click="publish"
           >
             <Loader2 v-if="publishing" class="mr-1 inline h-3.5 w-3.5 animate-spin" /> {{ publishNote ? 'Đang dịch ' + publishNote : 'Xuất bản' }}
@@ -1142,6 +1149,7 @@ watch(selectedId, (id) => {
             <button
               v-for="t in [{ v: 'sections', i: LayoutList, t: 'Section' }, { v: 'add', i: Plus, t: 'Thêm' }, { v: 'theme', i: Palette, t: 'Giao diện' }, { v: 'menu', i: MenuIcon, t: 'Menu' }, { v: 'shop', i: ShopIcon, t: 'Mua hàng' }, { v: 'seo', i: SearchIcon, t: 'SEO' }, { v: 'lang', i: Languages, t: 'Ngôn ngữ' }] as const"
               :key="t.v"
+              :data-testid="`left-tab-${t.v}`"
               class="relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-bold leading-none"
               :class="leftTab === t.v ? 'bg-indigo-50 text-indigo-700' : 'text-slate-500 hover:bg-slate-50'"
               @click="leftTab = t.v"
@@ -1279,7 +1287,8 @@ watch(selectedId, (id) => {
             <!-- Cài đặt chung -->
             <template v-else>
               <div class="space-y-4">
-                <label class="block space-y-1">
+                <ThemeGallery v-model="theme" v-model:primary="site.primary_color" />
+                <label class="block space-y-1 border-t border-slate-100 pt-4">
                   <span class="text-xs font-bold text-slate-600">Tên website</span>
                   <input v-model="site.site_title" class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm" />
                 </label>

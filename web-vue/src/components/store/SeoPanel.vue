@@ -5,7 +5,7 @@
 //  - Chấm điểm SEO theo luật (không cần AI)
 //  - Landing page: ẩn đầu trang / chân trang
 import { computed, ref } from 'vue'
-import { AlertTriangle, CheckCircle2, Loader2, Sparkles, XCircle } from 'lucide-vue-next'
+import { AlertTriangle, CheckCircle2, Loader2, SearchCheck, Sparkles, XCircle } from 'lucide-vue-next'
 import { api } from '../../lib/api'
 import ImageField from './ImageField.vue'
 import { auditPage, DESC_MAX, effectiveTitle, TITLE_MAX, type PageSettings, type SiteSeo } from '../../lib/seo'
@@ -227,6 +227,9 @@ const counter = (n: number, max: number) => (n === 0 ? 'text-slate-400' : n > ma
         <span>Ẩn CẢ website khỏi Google<br /><span class="font-normal text-slate-400">Bật khi đang làm thử, chưa muốn công khai trên tìm kiếm.</span></span>
       </label>
       <p class="text-[11px] text-slate-400">Sơ đồ website (sitemap) tự tạo ở <code>/s/{{ siteSlug }}/sitemap.xml</code> — gửi địa chỉ này cho Google Search Console.</p>
+      <RouterLink :to="{ name: 'site-seo-audit', params: { id: siteId } }" target="_blank" class="flex items-center justify-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100" data-testid="open-seo-audit">
+        <SearchCheck class="h-4 w-4" /> Kiểm tra SEO toàn website
+      </RouterLink>
     </div>
   </div>
 </template>
