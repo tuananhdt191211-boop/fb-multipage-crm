@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // Thêm / sửa một đánh giá bằng tay: người đánh giá, số sao, nội dung, phân loại, ngày, ảnh & video khách gửi, nguồn, hiện / ghim.
 import { computed, ref } from 'vue'
-import { ImagePlus, Link2, Loader2, Play, Star, X } from 'lucide-vue-next'
-import { uploadImageFile } from '../../lib/productMedia'
+import { Film, ImagePlus, Link2, Loader2, Play, Star, X } from 'lucide-vue-next'
+import { fetchMediaConfig, makeVideoPoster, uploadImageFile, uploadVideoFile } from '../../lib/productMedia'
 import { reviewApi, resolveVideo, sourceOptions, type AdminReview, type ReviewMedia } from '../../lib/reviews'
 import { safeImg } from '../../lib/safeUrl'
 
@@ -30,6 +30,55 @@ const saving = ref(false)
 const uploading = ref(false)
 const error = ref('')
 const MAX_MEDIA = 6
+
+// Tải video từ máy lên: cần kho lưu trữ ngoài R2 / S3 (ổ đĩa của máy chủ bị xoá mỗi lần khởi động lại)
+const canVideo = ref(false)
+const cfgReady = ref(false) // đã biết kho có cấu hình hay chưa (chưa biết thì chưa hiện hướng dẫn, tránh nháy)
+const maxVideoMb = ref(80)
+fetchMediaConfig()
+  .then((c) => {
+    canVideo.value = !!c.video_upload
+    maxVideoMb.value = c.max_video_mb || 80
+  })
+  .catch(() => {})
+  .finally(() => (cfgReady.value = true))
+const videoPct = ref<number | null>(null)
+
+async function onPickVideos(e: Event) {
+  const input = e.target as HTMLInputElement
+  const files = Array.from(input.files || [])
+  input.value = ''
+  if (!files.length) return
+  error.value = ''
+  for (const f of files) {
+    if (media.value.length >= MAX_MEDIA) {
+      error.value = `Tối đa ${MAX_MEDIA} ảnh / video cho mỗi đánh giá.`
+      break
+    }
+    if (f.size > maxVideoMb.value * 1024 * 1024) {
+      error.value = `Video "${f.name}" (${(f.size / 1024 / 1024).toFixed(1)}MB) vượt quá giới hạn ${maxVideoMb.value}MB.`
+      continue
+    }
+    videoPct.value = 0
+    try {
+      const m = await uploadVideoFile(props.siteId, f, (pct) => (videoPct.value = pct))
+      let poster = ''
+      const pf = await makeVideoPoster(f) // ảnh bìa tự chụp từ video (nếu trình duyệt đọc được)
+      if (pf) {
+        try {
+          poster = (await uploadImageFile(props.siteId, pf)).url
+        } catch {
+          /* video vẫn dùng được khi không có ảnh bìa */
+        }
+      }
+      media.value.push({ type: 'video', url: m.url, poster: poster || undefined })
+    } catch (err: any) {
+      error.value = `${f.name}: ${err?.response?.data?.error || err?.message || 'tải video thất bại'}`
+    } finally {
+      videoPct.value = null
+    }
+  }
+}
 
 async function onPickImages(e: Event) {
   const input = e.target as HTMLInputElement
@@ -150,7 +199,7 @@ async function save() {
         <div class="space-y-2">
           <span class="block text-xs font-bold text-slate-600">Ảnh / video khách gửi kèm ({{ media.length }}/{{ MAX_MEDIA }})</span>
           <div v-if="media.length" class="flex flex-wrap gap-2">
-            <div v-for="(m, i) in media" :key="i" class="relative h-20 w-20 overflow-hidden rounded-lg bg-slate-900 ring-1 ring-slate-200">
+            <div v-for="(m, i) in media" :key="i" class="relative h-20 w-20 overflow-hidden rounded-lg bg-slate-900 ring-1 ring-slate-200" :data-media-type="m.type" data-testid="re-media-item">
               <img v-if="thumb(m)" :src="thumb(m)" alt="" referrerpolicy="no-referrer" class="h-full w-full object-cover" />
               <span v-if="m.type !== 'image'" class="absolute inset-0 flex items-center justify-center bg-black/35 text-white"><Play class="h-5 w-5 fill-white" /></span>
               <button type="button" class="absolute right-0.5 top-0.5 rounded-full bg-black/60 p-0.5 text-white hover:bg-rose-600" title="Bỏ" @click="media.splice(i, 1)"><X class="h-3 w-3" /></button>
@@ -161,12 +210,30 @@ async function save() {
               <Loader2 v-if="uploading" class="h-3.5 w-3.5 animate-spin" /><ImagePlus v-else class="h-3.5 w-3.5" /> Tải ảnh lên
               <input type="file" accept="image/*" multiple class="hidden" :disabled="uploading" @change="onPickImages" />
             </label>
+            <label
+              class="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold"
+              :class="[
+                canVideo ? 'cursor-pointer border-slate-200 text-slate-700 hover:border-emerald-400 hover:text-emerald-700' : 'cursor-not-allowed border-slate-100 text-slate-300',
+                media.length >= MAX_MEDIA ? 'pointer-events-none opacity-50' : ''
+              ]"
+              :title="canVideo ? 'Tải video MP4 / MOV / WEBM từ máy tính' : 'Cần cấu hình kho lưu trữ R2/S3 để tải video lên'"
+              data-testid="re-video-upload"
+            >
+              <Loader2 v-if="videoPct !== null" class="h-3.5 w-3.5 animate-spin" /><Film v-else class="h-3.5 w-3.5" />
+              {{ videoPct !== null ? `Đang tải ${videoPct}%` : 'Tải video lên' }}
+              <input type="file" accept="video/mp4,video/webm,video/quicktime" multiple class="hidden" :disabled="!canVideo || videoPct !== null" @change="onPickVideos" />
+            </label>
             <div class="flex min-w-[220px] flex-1 items-center gap-1.5">
               <input v-model="linkInput" class="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs" placeholder="Hoặc dán link ảnh / video (YouTube, TikTok, .mp4...)" @keydown.enter.prevent="addLink" />
               <button type="button" class="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50" @click="addLink"><Link2 class="h-3.5 w-3.5" /> Thêm</button>
             </div>
           </div>
         </div>
+
+        <p v-if="cfgReady && !canVideo" class="rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800" data-testid="re-video-hint">
+          Tải video lên cần kho lưu trữ ngoài (Cloudflare R2 miễn phí 10GB hoặc S3) vì ổ đĩa của máy chủ bị xoá mỗi lần khởi động lại.
+          Chưa cấu hình thì bạn vẫn thêm được video bằng link YouTube / Vimeo / .mp4. Cách bật: xem hướng dẫn trong tài liệu cài đặt (biến môi trường R2_*).
+        </p>
 
         <div class="grid gap-3 sm:grid-cols-2">
           <label class="space-y-1">

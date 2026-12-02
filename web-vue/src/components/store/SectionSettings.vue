@@ -4,7 +4,7 @@ import { computed, ref } from 'vue'
 import { GripVertical, Loader2, Plus, Trash2, Upload } from 'lucide-vue-next'
 import ImageField from './ImageField.vue'
 import { iconChoices } from '../../lib/blockFactory'
-import { fetchMediaConfig, uploadVideoFile } from '../../lib/productMedia'
+import { fetchMediaConfig, makeVideoPoster, uploadImageFile, uploadVideoFile } from '../../lib/productMedia'
 import { resolveVideo } from '../../lib/reviews'
 import { menuById, newMenuId, type SiteMenu } from '../../lib/menus'
 import type { PublicProduct, StoreBlock } from '../../types/store'
@@ -102,19 +102,45 @@ const productMainFlags: { k: string; t: string; def: boolean }[] = [
 ]
 // ----- Video khách review: nhận diện link, tải file video lên -----
 const canUploadVideo = ref(false)
-fetchMediaConfig().then((c) => (canUploadVideo.value = !!c.video_upload)).catch(() => {})
+const maxVideoMb = ref(80)
+const mediaCfgReady = ref(false) // chưa biết kho có cấu hình hay chưa thì chưa hiện hướng dẫn (tránh nháy)
+fetchMediaConfig()
+  .then((c) => {
+    canUploadVideo.value = !!c.video_upload
+    maxVideoMb.value = c.max_video_mb || 80
+  })
+  .catch(() => {})
+  .finally(() => (mediaCfgReady.value = true))
 const uploadingIdx = ref(-1)
+const uploadPct = ref(0)
 const uploadMsg = ref('')
 async function uploadReviewVideo(i: number, e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
-  uploadingIdx.value = i
   uploadMsg.value = ''
+  if (file.size > maxVideoMb.value * 1024 * 1024) {
+    uploadMsg.value = `Video "${file.name}" (${(file.size / 1024 / 1024).toFixed(1)}MB) vượt quá giới hạn ${maxVideoMb.value}MB.`
+    return
+  }
+  uploadingIdx.value = i
+  uploadPct.value = 0
   try {
-    const m = await uploadVideoFile(props.siteId, file)
-    list('items')[i].url = m.url
+    const m = await uploadVideoFile(props.siteId, file, (pct) => (uploadPct.value = pct))
+    const item = list('items')[i]
+    item.url = m.url
+    // Ảnh bìa tự chụp từ video (nếu trình duyệt đọc được); không có cũng không sao
+    if (!item.poster_url) {
+      const pf = await makeVideoPoster(file)
+      if (pf) {
+        try {
+          item.poster_url = (await uploadImageFile(props.siteId, pf)).url
+        } catch {
+          /* video vẫn dùng được khi không có ảnh bìa */
+        }
+      }
+    }
   } catch (err: any) {
     uploadMsg.value = err?.response?.data?.error || 'Tải video lên thất bại.'
   } finally {
@@ -881,9 +907,14 @@ function setStyle(key: 'bg' | 'pad' | 'css', val: string) {
         </div>
         <div class="flex items-center gap-1.5">
           <input v-model="it.url" data-testid="vr-url" placeholder="Dán link YouTube / TikTok / Facebook / Instagram / .mp4" class="min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1 text-sm" />
-          <label v-if="canUploadVideo" class="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold text-slate-700 hover:border-indigo-400 hover:text-indigo-700" title="Tải file video lên">
-            <Loader2 v-if="uploadingIdx === vi" class="h-3.5 w-3.5 animate-spin" /><Upload v-else class="h-3.5 w-3.5" /> Tải lên
-            <input type="file" accept="video/mp4,video/webm" class="hidden" :disabled="uploadingIdx >= 0" @change="uploadReviewVideo(vi, $event)" />
+          <label
+            class="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-xs font-bold"
+            :class="canUploadVideo ? 'cursor-pointer border-slate-200 text-slate-700 hover:border-indigo-400 hover:text-indigo-700' : 'cursor-not-allowed border-slate-100 text-slate-300'"
+            :title="canUploadVideo ? 'Tải video MP4 / MOV / WEBM từ máy tính' : 'Cần cấu hình kho lưu trữ R2/S3 để tải video lên'"
+            data-testid="vr-upload"
+          >
+            <Loader2 v-if="uploadingIdx === vi" class="h-3.5 w-3.5 animate-spin" /><Upload v-else class="h-3.5 w-3.5" /> {{ uploadingIdx === vi ? uploadPct + '%' : 'Tải lên' }}
+            <input type="file" accept="video/mp4,video/webm,video/quicktime" class="hidden" :disabled="!canUploadVideo || uploadingIdx >= 0" @change="uploadReviewVideo(vi, $event)" />
           </label>
         </div>
         <p v-if="videoStatus(it.url)" class="text-[11px]" :class="videoStatus(it.url)!.ok ? 'text-emerald-600' : 'text-rose-600'">{{ videoStatus(it.url)!.text }}</p>
@@ -895,6 +926,10 @@ function setStyle(key: 'bg' | 'pad' | 'css', val: string) {
         </div>
       </div>
       <p v-if="uploadMsg" class="text-[11px] text-rose-600">{{ uploadMsg }}</p>
+      <p v-if="mediaCfgReady && !canUploadVideo" class="rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800" data-testid="vr-upload-hint">
+        Tải video lên cần kho lưu trữ ngoài (Cloudflare R2 miễn phí 10GB hoặc S3) vì ổ đĩa của máy chủ bị xoá mỗi lần khởi động lại.
+        Chưa cấu hình thì bạn vẫn thêm được video bằng link YouTube / Vimeo / .mp4. Cách bật: xem hướng dẫn trong tài liệu cài đặt (biến môi trường R2_*).
+      </p>
       <button type="button" class="inline-flex items-center gap-1 text-xs font-bold text-indigo-700" data-testid="vr-add" @click="addTo('items', { name: '', caption: '', url: '' })">
         <Plus class="h-3.5 w-3.5" /> Thêm video
       </button>

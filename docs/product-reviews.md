@@ -54,7 +54,7 @@ Mẫu trang sản phẩm mặc định (`product-default`) tạo mới đã có 
 **`video_reviews`** (`VideoReviewsSection.vue`): danh sách tối đa 24 video, mỗi mục `name, caption, url, poster_url, link, link_label`. Máy chủ (`normalizeVideoReviews`) nhận diện `url` rồi ghi thêm `kind` (`file` | `embed`) + `src`:
 YouTube (`youtube-nocookie.com`, tự có ảnh bìa), Vimeo, TikTok (`/video/<id>`), Instagram (`reel`/`p`/`tv`), Facebook (`watch`, `reel`, `…/videos/<id>`), file `.mp4/.webm/.mov`. Link rút gọn (`fb.watch`, `vm.tiktok.com`) chưa hỗ trợ.
 Khách chỉ thấy mục có link hợp lệ; trình chỉnh sửa thấy đủ để sửa. Bấm khung mới nạp trình phát (trang nhẹ), mỗi lúc một video; khung nhúng chỉ nhận đúng các địa chỉ đã chuẩn hoá (`EMBED_OK`) và có `sandbox`.
-Tải file video lên cần cấu hình R2/S3 (xem `media-storage.md`); không có thì chỉ dán link. `lib/reviews.ts › resolveVideo` lặp lại phép nhận diện để xem trước ngay khi vừa dán; **máy chủ là bên quyết định**.
+**Tải video từ máy lên** (nút *Tải lên* ở từng mục của section và nút *Tải video lên* trong hộp thêm / sửa từng đánh giá): cần cấu hình R2/S3 (xem `media-storage.md`) vì ổ đĩa của máy chủ bị xoá mỗi lần khởi động lại; chưa cấu hình thì nút bị khoá kèm hướng dẫn và vẫn dán link được. Máy chủ nhận MP4 / MOV / M4V (nhận diện hộp `ftyp`, lưu thành `.mp4`) và WebM, tối đa 80MB; ảnh bìa tự chụp từ video nếu trình duyệt đọc được codec. `lib/reviews.ts › resolveVideo` lặp lại phép nhận diện để xem trước ngay khi vừa dán; **máy chủ là bên quyết định**.
 
 Các khoá `kind`, `src`, `sort`, `ratio` nằm trong `SKIP_KEYS` của `lib/i18n.ts` để không bị đưa đi dịch như chữ cho khách đọc.
 
@@ -69,3 +69,4 @@ thêm / sửa tay (`ReviewEditDialog.vue`: ảnh tải lên hoặc dán link, vi
   nhập CSV, nhập AliExpress (máy chủ giả với dữ liệu thật đã lưu), dán + AI giả, làm sạch block `video_reviews`.
 - Trình duyệt: `node web-vue/scripts/e2e-reviews.mjs` (backend thật + web build + Edge headless; tạo / xoá database `fbcrm_rev_e2e`, cần Docker Postgres `fb_crm_postgres`): trang sản phẩm (★, lọc, xem thêm, khung xem ảnh, nhãn nguồn, đánh giá ẩn không lộ),
   sản phẩm chưa có đánh giá (section tự ẩn), video (không nạp trình phát tới khi bấm, link sai bị ẩn), trang quản lý (lọc, ẩn, thêm, sửa, nhập CSV hai bước + chống trùng), trình chỉnh sửa xem trước đánh giá thật.
+  Thêm `S3_E2E=1` (kèm `docker run scality/s3server` ở cổng 18000 và bucket `pp-e2e` như `media-storage.md`) để thử **tải video từ máy lên** thật; không đặt thì kiểm tra trạng thái “chưa cấu hình kho” (nút khoá + hướng dẫn).

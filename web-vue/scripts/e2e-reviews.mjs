@@ -4,7 +4,9 @@
 // Dựng: go build backend → PORT 18291; vite build web → vite preview cổng 4274; Edge headless điều khiển bằng WebSocket thuần của Node.
 // Kiểm tra: trang sản phẩm (điểm ★, lọc, xem thêm, xem ảnh lớn, nhãn nguồn), section video (phát khi bấm, bỏ link sai),
 // trang quản lý đánh giá (lọc, ẩn hàng loạt, thêm tay, sửa, nhập CSV hai bước), trình chỉnh sửa xem trước đánh giá thật.
-// Biến môi trường: DEBUG=1 (in lỗi console / mạng), KEEP=1 (không xoá database tạm khi xong).
+// Biến môi trường: DEBUG=1 (in lỗi console / mạng), KEEP=1 (không xoá database tạm khi xong),
+//   S3_E2E=1 (dùng kho S3 thử ở cổng 18000 để thử tải video lên thật: docker run scality/s3server như docs/media-storage.md, bucket `pp-e2e` tạo sẵn).
+//   Không đặt S3_E2E thì kiểm tra trạng thái “chưa cấu hình kho”: nút tải video bị khoá kèm hướng dẫn.
 import { spawn, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -42,7 +44,8 @@ async function api(method, p, body, token) {
 function setup() {
   execFileSync('docker', ['exec', 'fb_crm_postgres', 'psql', '-U', 'fbcrm', '-d', 'postgres', '-c', `DROP DATABASE IF EXISTS ${DB}`, '-c', `CREATE DATABASE ${DB}`], { stdio: 'pipe' })
   execFileSync('go', ['build', '-o', path.join(SP, 'server.exe'), './cmd/server'], { cwd: REPO + '/backend-go', stdio: 'inherit' })
-  const env = { ...process.env, PORT: '18291', DATABASE_URL: `postgres://fbcrm:fbcrm_secret_password@localhost:5432/${DB}?sslmode=disable`, JWT_SECRET: 'e2e-secret', FRONTEND_URL: WEB }
+  const s3 = process.env.S3_E2E ? { S3_ENDPOINT: 'http://localhost:18000', S3_REGION: 'us-east-1', S3_BUCKET: 'pp-e2e', S3_ACCESS_KEY_ID: 'accessKey1', S3_SECRET_ACCESS_KEY: 'verySecretKey1', S3_PUBLIC_BASE_URL: 'http://localhost:18000/pp-e2e' } : {}
+  const env = { ...process.env, ...s3, PORT: '18291', DATABASE_URL: `postgres://fbcrm:fbcrm_secret_password@localhost:5432/${DB}?sslmode=disable`, JWT_SECRET: 'e2e-secret', FRONTEND_URL: WEB }
   const srv = spawn(path.join(SP, 'server.exe'), [], { cwd: SP, env, stdio: ['ignore', 'pipe', 'pipe'] })
   procs.push(srv)
   srv.stderr.on('data', () => {})
@@ -365,6 +368,48 @@ await B.click('[data-pp-type="video_reviews"]')
 ok(await B.waitFor(`document.querySelectorAll('[data-testid="vr-item"]').length === 3`), 'chọn section video: liệt kê 3 mục để sửa')
 const st = await B.ev(`document.querySelectorAll('[data-testid="vr-item"]')[2].innerText`)
 ok(/chưa hỗ trợ|not supported/i.test(st), 'mục link sai báo “Chưa hỗ trợ link này”')
+ok(B.errors.length === 0, 'không có lỗi JavaScript: ' + B.errors.join(' | '))
+B.close()
+
+
+// ---- F: tải video từ máy lên (cần kho R2/S3; không có thì nút bị khoá kèm hướng dẫn)
+console.log('\n[F] tải video từ máy lên' + (process.env.S3_E2E ? ' (kho S3 thử)' : ' (chưa cấu hình kho)'))
+const mp4Path = path.join(SP, 'sample.mp4').replace(/\\/g, '/')
+// "ftyp" ở byte 4..8 là đủ để máy chủ nhận ra MP4 (trình duyệt không phát được nhưng không cần)
+fs.writeFileSync(mp4Path, Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypmp42'), Buffer.alloc(4), Buffer.from('mp42isom'), Buffer.alloc(2048, 7)]))
+B = await launch({ w: 1500, h: 1000 })
+await B.goto(`${WEB}/login`)
+await B.ev(`localStorage.setItem('access_token', ${JSON.stringify(token)})`)
+await B.goto(`${WEB}/sites/${siteId}/reviews`)
+await B.waitFor(`!!document.querySelector('[data-testid="open-create"]')`)
+await B.click('[data-testid="open-create"]')
+ok(await B.waitFor(`!!document.querySelector('[data-testid="re-video-upload"]')`), 'hộp Thêm đánh giá có nút Tải video lên')
+if (!process.env.S3_E2E) {
+  ok(await B.waitFor(`!!document.querySelector('[data-testid="re-video-hint"]')`), 'chưa có kho: hiện hướng dẫn bật R2/S3 (vẫn dán link được)')
+  ok(await B.ev(`document.querySelector('[data-testid="re-video-upload"] input').disabled`), 'chưa có kho: nút tải video bị khoá')
+} else {
+  ok(await B.waitFor(`!document.querySelector('[data-testid="re-video-upload"] input').disabled`), 'có kho: nút tải video dùng được')
+  ok(!(await B.exists('[data-testid="re-video-hint"]')), 'có kho: không hiện hướng dẫn')
+  await B.set('[data-testid="re-author"]', 'Khach Video Upload')
+  await B.set('[data-testid="re-body"]', 'Danh gia co video tai tu may len')
+  ok(await B.file('[data-testid="re-video-upload"] input', mp4Path), 'chọn file video từ máy')
+  ok(await B.waitFor(`document.querySelectorAll('[data-testid="re-media-item"][data-media-type="video"]').length === 1`, 20000), 'tải lên xong: video xuất hiện trong danh sách đính kèm')
+  await B.click('[data-testid="re-save"]')
+  ok(await B.waitFor(`!document.querySelector('[data-testid="review-edit-dialog"]')`), 'lưu đánh giá có video')
+  const adm = await (await fetch(`${API}/storefront/sites/${siteId}/reviews?q=Video%20Upload`, { headers: { Authorization: 'Bearer ' + token } })).json()
+  const vm = adm.reviews?.[0]?.media?.[0]
+  ok(vm && vm.type === 'video' && /^http:\/\/localhost:18000\/pp-e2e\/sites\/\d+\/\d+\/[\w-]+\.mp4$/.test(vm.url), `video lưu ở kho ngoài, link .mp4 công khai (${vm?.url})`)
+  const got = await fetch(vm.url)
+  ok(got.status === 200 || got.status === 403, `file đã nằm trong kho (HTTP ${got.status})`)
+  // section Video khách review: tải lên ngay trong ô cài đặt
+  await B.goto(`${WEB}/sites/${siteId}/edit`)
+  await B.waitFor(`!!document.querySelector('[data-pp-type="video_reviews"]')`, 20000)
+  await B.click('[data-pp-type="video_reviews"]')
+  ok(await B.waitFor(`document.querySelectorAll('[data-testid="vr-item"]').length === 3`), 'mở cài đặt section video')
+  ok(!(await B.exists('[data-testid="vr-upload-hint"]')), 'có kho: không hiện hướng dẫn trong cài đặt section')
+  await B.file('[data-testid="vr-upload"] input', mp4Path)
+  ok(await B.waitFor(`/localhost:18000\\/pp-e2e\\/.*\\.mp4$/.test(document.querySelector('[data-testid="vr-url"]').value)`, 20000), 'section video: tải file lên điền sẵn link .mp4 của kho')
+}
 ok(B.errors.length === 0, 'không có lỗi JavaScript: ' + B.errors.join(' | '))
 B.close()
 
