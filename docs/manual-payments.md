@@ -9,10 +9,14 @@ Test: `shop_manual_pay_test.go` (Go, cần `TEST_DATABASE_URL`), `web-vue/script
 
 ## Chủ shop cài đặt (tab "Thanh toán & ship")
 
-Mỗi cách (Zelle / Venmo / Check) có: bật/tắt, **ảnh QR** (chọn từ thư viện ảnh hoặc tải lên), **tài khoản nhận tiền** (chữ hiện cho
-khách; Check thì ghi "trả cho ai" + địa chỉ), **lời nhắn** (không bắt buộc). Bật được khi có ít nhất tài khoản hoặc QR.
+Mỗi cách (Zelle / Venmo / Check) có: bật/tắt, **ảnh QR** (chọn từ thư viện ảnh hoặc tải lên), **tên tài khoản** (`*_account`, bắt buộc
+khi bật; Check là tên ghi ở dòng "trả cho"), **lời nhắn** (không bắt buộc; địa chỉ nhận check nếu có thì ghi ở đây).
+Riêng **Zelle** có thêm **số điện thoại hoặc Gmail** nhận tiền (`zelle_contact`, bắt buộc khi bật, đúng dạng email hoặc 7 – 15 chữ số;
+Venmo / Check không có ô này, máy chủ bỏ qua nếu gửi lên). Giao diện kiểm tra trước khi gửi, máy chủ kiểm tra lại (`cleanManual`).
+Cấu hình đã lưu trước khi có luật này (vd. chỉ có QR) vẫn chạy cho tới khi chủ shop lưu lại (`manualReady` cố ý dễ tính).
 Đổi tài khoản / QR lúc nào cũng được, khách thấy ngay (`GET /public/checkout-config` trả `zelle` / `venmo` / `check`, `null` nếu tắt).
-Đơn lưu lại tài khoản khách đã thấy lúc đặt (`shop_orders.pay_to`), nên đã đổi cổng vẫn đối chiếu được đơn cũ.
+Khách thấy từng dòng có nút sao chép: tên tài khoản (Check: "Make the check payable to"), và với Zelle thêm số điện thoại / Gmail.
+Đơn lưu lại thông tin khách đã thấy lúc đặt (`shop_orders.pay_to` = `Tên · số điện thoại/Gmail`), nên đã đổi cổng vẫn đối chiếu được đơn cũ.
 
 Bật Zelle / Venmo / Check **không** ép phải bật COD: nếu chỉ bật các cách này thì COD tự tắt (`anyManualReady`).
 

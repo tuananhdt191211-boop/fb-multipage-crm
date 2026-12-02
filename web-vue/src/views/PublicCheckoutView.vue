@@ -32,7 +32,8 @@ const submitting = ref(false)
 const errorMsg = ref('')
 const cartNote = ref('') // giỏ vừa được làm mới: có dòng đã hết hàng / không còn bán
 // Zelle / Venmo / Check: null nếu chủ shop chưa bật; có thì kèm QR, tài khoản nhận tiền và lời nhắn của shop
-type ManualCfg = { qr_url: string; account: string; note: string } | null
+// account = tên tài khoản nhận tiền (Check: tên ghi ở dòng "trả cho"); contact = số điện thoại / Gmail nhận tiền, chỉ Zelle có
+type ManualCfg = { qr_url: string; account: string; contact: string; note: string } | null
 const config = ref({
   cod: true, vnpay: false, paypal: false, stripe: false, shipping_fee: 0, free_ship_from: 0,
   zelle: null as ManualCfg, venmo: null as ManualCfg, check: null as ManualCfg
@@ -117,12 +118,24 @@ const usdAmount = computed(() => {
     return ''
   }
 })
-const copied = ref(false)
-async function copyAccount(text: string) {
+// Các dòng thông tin nhận tiền hiện cho khách, mỗi dòng có nút sao chép: tên tài khoản (Check: "trả cho") + số điện thoại / Gmail (Zelle)
+const manualRows = computed(() => {
+  const c = manualCfg.value
+  const m = manualMethod.value
+  if (!c || !m) return []
+  const rows: { key: string; label: string; value: string; testid: string }[] = []
+  if (c.account) rows.push({ key: 'account', label: m === 'check' ? t('mp_payable_to') : t('mp_account_name'), value: c.account, testid: 'manual-account' })
+  if (m === 'zelle' && c.contact) rows.push({ key: 'contact', label: t('mp_zelle_contact'), value: c.contact, testid: 'manual-contact' })
+  return rows
+})
+const copied = ref('')
+async function copyText(key: string, text: string) {
   try {
     await navigator.clipboard.writeText(text)
-    copied.value = true
-    setTimeout(() => (copied.value = false), 1500)
+    copied.value = key
+    setTimeout(() => {
+      if (copied.value === key) copied.value = ''
+    }, 1500)
   } catch {
     /* trình duyệt chặn: khách tự chọn chữ để sao chép */
   }
@@ -368,12 +381,12 @@ onMounted(load)
                   <img :src="safeImg(manualCfg.qr_url)" :alt="t('mp_scan_qr')" class="h-auto w-full" data-testid="manual-qr" />
                 </a>
                 <div class="min-w-0 space-y-3 text-sm">
-                  <div v-if="manualCfg.account">
-                    <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ manualMethod === 'check' ? t('mp_check_details') : t('mp_send_to') }}</div>
+                  <div v-for="r in manualRows" :key="r.key">
+                    <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ r.label }}</div>
                     <div class="mt-1 flex items-start gap-2">
-                      <p class="min-w-0 flex-1 whitespace-pre-line break-words font-semibold text-slate-900" data-testid="manual-account">{{ manualCfg.account }}</p>
-                      <button type="button" class="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-300 px-3 py-1 text-xs font-bold text-slate-600 hover:bg-slate-50" @click="copyAccount(manualCfg.account)">
-                        <Check v-if="copied" class="h-3.5 w-3.5" /><Copy v-else class="h-3.5 w-3.5" /> {{ copied ? t('mp_copied') : t('mp_copy') }}
+                      <p class="min-w-0 flex-1 break-words text-base font-semibold text-slate-900" :data-testid="r.testid">{{ r.value }}</p>
+                      <button type="button" class="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-300 px-3 py-1 text-xs font-bold text-slate-600 hover:bg-slate-50" @click="copyText(r.key, r.value)">
+                        <Check v-if="copied === r.key" class="h-3.5 w-3.5" /><Copy v-else class="h-3.5 w-3.5" /> {{ copied === r.key ? t('mp_copied') : t('mp_copy') }}
                       </button>
                     </div>
                   </div>

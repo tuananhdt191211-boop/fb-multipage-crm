@@ -19,7 +19,8 @@ const WEB = 'http://localhost:4275'
 const EDGE = process.env.EDGE_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
 const DB = 'fbcrm_mp_e2e'
 const SLUG = 'mp-shop'
-const ZELLE = 'pay@shop.example (Shop LLC)'
+const ZELLE = 'Shop LLC' // tên tài khoản (Zelle / Check dùng chung tên này)
+const ZELLE_CONTACT = 'pay@shop.example' // số điện thoại hoặc Gmail Zelle
 const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
 let fails = 0
@@ -187,9 +188,9 @@ const up = await fetch(`${API}/storefront/sites/${siteId}/media`, { method: 'POS
 const qrUrl = (await up.json()).media.url
 await api('PUT', `/storefront/sites/${siteId}/payment-settings`, {
   cod_enabled: false,
-  zelle_enabled: true, zelle_account: ZELLE, zelle_qr_url: qrUrl, zelle_note: 'Put the order number in the memo',
+  zelle_enabled: true, zelle_account: ZELLE, zelle_contact: ZELLE_CONTACT, zelle_qr_url: qrUrl, zelle_note: 'Put the order number in the memo',
   venmo_enabled: true, venmo_account: '@shop-llc',
-  check_enabled: true, check_account: 'Pay to the order of: Shop LLC\n1 Main St, Austin TX 78701'
+  check_enabled: true, check_account: 'Shop LLC'
 }, token)
 // thị trường Mỹ (tiếng Anh + USD) là mặc định
 await api('PUT', `/storefront/sites/${siteId}/draft`, { draft_i18n_json: JSON.stringify({ markets: ['us'], default: 'us', tr: {} }) }, token)
@@ -208,7 +209,11 @@ ok(!(await B.body()).includes('Cash on delivery'), 'COD đã tắt thì không h
 ok(await B.waitFor(`!!document.querySelector('[data-testid="manual-pay"]')`), 'mặc định chọn Zelle: hiện khung hướng dẫn chuyển tiền')
 ok(await B.waitFor(`(document.querySelector('[data-testid="manual-amount"]')||{}).innerText === '$10.00'`), 'số tiền phải chuyển hiện bằng USD ($10.00)')
 ok(await B.waitFor(`(document.querySelector('[data-testid="manual-qr"]')||{}).naturalWidth > 0`), 'ảnh QR của shop hiện ra')
-ok((await B.text('[data-testid="manual-account"]')) === ZELLE, 'hiện đúng tài khoản Zelle của shop')
+ok((await B.text('[data-testid="manual-account"]')) === ZELLE, 'Zelle: hiện đúng tên tài khoản của shop')
+ok((await B.text('[data-testid="manual-contact"]')) === ZELLE_CONTACT, 'Zelle: hiện số điện thoại / Gmail để khách nhập vào Zelle')
+// (nhãn hiện bằng CSS uppercase nên innerText trả chữ in hoa: so sánh không phân biệt hoa thường)
+const bodyA = (await B.body()).toLowerCase()
+ok(bodyA.includes('account name') && bodyA.includes('zelle phone number or email'), 'hai dòng có nhãn "Account name" và "Zelle phone number or email"')
 ok((await B.body()).includes('Put the order number in the memo'), 'hiện lời nhắn của shop')
 ok((await B.body()).includes('Name on your Zelle account'), 'có ô nhập tên Zelle của khách')
 
@@ -242,7 +247,8 @@ B = await launch({ lang: 'en-US', tz: 'America/Chicago' })
 await addToCartAndOpenCheckout(B, pid)
 await B.click('[data-testid="pay-check"] input')
 ok(await B.waitFor(`!!document.querySelector('[data-testid="proof-input-front"]') && !!document.querySelector('[data-testid="proof-input-back"]')`), 'chọn Check: có 2 ô ảnh (mặt trước, mặt sau)')
-ok((await B.text('[data-testid="manual-account"]')).includes('Pay to the order of: Shop LLC'), 'hiện thông tin ghi check của shop')
+ok((await B.text('[data-testid="manual-account"]')) === 'Shop LLC' && (await B.body()).toLowerCase().includes('make the check payable to'),'hiện tên tài khoản nhận check ("Make the check payable to")')
+ok(!(await B.has('[data-testid="manual-contact"]')), 'Check không có dòng số điện thoại / Gmail')
 ok((await B.body()).includes('Name printed on your check'), 'có ô nhập tên in trên check')
 await fillCustomer(B, 'John Check')
 await B.set('[data-testid="payer-name"]', 'John Check')
@@ -269,7 +275,7 @@ await B.upload('[data-testid="proof-input-proof"]', PNG_PATH)
 ok(await B.waitFor(`!!document.querySelector('[data-testid="proof-preview-proof"]')`), 'Zelle: đã có ảnh')
 await B.click('[data-testid="pay-venmo"] input')
 ok(await B.waitFor(`!!document.querySelector('[data-testid="proof-input-proof"]') && !document.querySelector('[data-testid="proof-preview-proof"]')`), 'chuyển sang Venmo: ảnh Zelle không còn, phải gửi ảnh Venmo')
-ok((await B.text('[data-testid="manual-account"]')) === '@shop-llc', 'hiện tài khoản Venmo')
+ok((await B.text('[data-testid="manual-account"]')) === '@shop-llc' && !(await B.has('[data-testid="manual-contact"]')), 'hiện tên tài khoản Venmo (không có dòng số điện thoại / Gmail)')
 ok((await B.has('[data-testid="manual-qr"]')) === false, 'Venmo chưa có QR thì không hiện khung QR')
 B.close()
 
@@ -286,7 +292,7 @@ ok((await B.text('[data-testid="admin-payer-name"]')) === 'John Check', 'hiện 
 ok(await B.waitFor(`(document.querySelector('[data-testid="admin-proof-front"]')||{}).naturalWidth > 0 && (document.querySelector('[data-testid="admin-proof-back"]')||{}).naturalWidth > 0`), 'xem được ảnh mặt trước + mặt sau (tải qua API có đăng nhập)')
 const list = (await api('GET', `/storefront/sites/${siteId}/orders`, null, token)).orders
 const chk = list.find((o) => o.payment_method === 'check')
-ok(chk && chk.payment_status === 'pending' && chk.pay_to.includes('Pay to the order of: Shop LLC'), 'đơn Check đang chờ xác nhận, lưu tài khoản đã hiện cho khách')
+ok(chk && chk.payment_status === 'pending' && chk.pay_to === 'Shop LLC', 'đơn Check đang chờ xác nhận, lưu tài khoản đã hiện cho khách')
 await B.click('[data-testid="admin-confirm-paid"]')
 await sleep(1200)
 const after = (await api('GET', `/storefront/sites/${siteId}/orders`, null, token)).orders.find((o) => o.id === chk.id)
@@ -297,14 +303,28 @@ ok(!(await B.has('[data-testid="admin-confirm-paid"]')), 'đã xác nhận: nút
 await B.goto(`${WEB}/sites/${siteId}/orders`)
 await B.waitFor(`!!document.querySelector('[data-testid="tab-payment"]')`)
 await B.click('[data-testid="tab-payment"]')
-ok(await B.waitFor(`(document.querySelector('[data-testid="zelle-account"]')||{}).value === ${JSON.stringify(ZELLE)}`), 'tab Thanh toán: hiện tài khoản Zelle đang dùng')
-await B.set('[data-testid="zelle-account"]', 'new@shop.example (Shop LLC)')
+ok(await B.waitFor(`(document.querySelector('[data-testid="zelle-account"]')||{}).value === ${JSON.stringify(ZELLE)} && (document.querySelector('[data-testid="zelle-contact"]')||{}).value === ${JSON.stringify(ZELLE_CONTACT)}`), 'tab Thanh toán: có ô tên tài khoản + ô số điện thoại / Gmail Zelle, đã điền sẵn')
+ok((await B.has('[data-testid="venmo-account"]')) && (await B.has('[data-testid="check-account"]')), 'Venmo và Check đều có ô tên tài khoản')
+// bỏ trống số điện thoại / Gmail của Zelle đang bật: không lưu được
+await B.set('[data-testid="zelle-contact"]', '')
+await B.click('form button[type="submit"]')
+ok(await B.waitFor(`!!document.querySelector('p.bg-rose-50')`), 'bỏ trống số điện thoại / Gmail Zelle: báo lỗi ngay')
+let cfg = await (await fetch(`${API}/storefront/public/checkout-config?slug=${SLUG}`)).json()
+ok(cfg.zelle && cfg.zelle.contact === ZELLE_CONTACT, 'thông tin cũ vẫn nguyên (chưa lưu)')
+// nhập sai dạng
+await B.set('[data-testid="zelle-contact"]', 'khong-phai-email')
+await B.click('form button[type="submit"]')
+await sleep(600)
+cfg = await (await fetch(`${API}/storefront/public/checkout-config?slug=${SLUG}`)).json()
+ok(cfg.zelle && cfg.zelle.contact === ZELLE_CONTACT, 'nhập sai dạng số điện thoại / Gmail: không lưu')
+// đổi sang Gmail mới
+await B.set('[data-testid="zelle-contact"]', 'new@gmail.com')
 await B.click('form button[type="submit"]')
 await sleep(1200)
-const cfg = await (await fetch(`${API}/storefront/public/checkout-config?slug=${SLUG}`)).json()
-ok(cfg.zelle && cfg.zelle.account === 'new@shop.example (Shop LLC)', 'đổi tài khoản Zelle: khách thấy tài khoản mới ngay')
+cfg = await (await fetch(`${API}/storefront/public/checkout-config?slug=${SLUG}`)).json()
+ok(cfg.zelle && cfg.zelle.contact === 'new@gmail.com' && cfg.zelle.account === ZELLE, 'đổi Gmail Zelle: khách thấy thông tin mới ngay, tên tài khoản giữ nguyên')
 const zOrder = (await api('GET', `/storefront/sites/${siteId}/orders`, null, token)).orders.find((o) => o.payment_method === 'zelle')
-ok(zOrder && zOrder.pay_to === ZELLE, 'đơn Zelle cũ vẫn lưu tài khoản cũ khách đã thấy lúc đặt')
+ok(zOrder && zOrder.pay_to === `${ZELLE} · ${ZELLE_CONTACT}`, 'đơn Zelle cũ vẫn lưu tên + số điện thoại / Gmail cũ khách đã thấy lúc đặt')
 ok(B.st.errors.length === 0, 'không có lỗi JavaScript: ' + B.st.errors.join(' | '))
 B.close()
 

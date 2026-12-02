@@ -133,7 +133,8 @@ type ShopPaymentSettings struct {
 	// Zelle / Venmo / Check: chủ shop tự nhập tài khoản + ảnh QR và đổi được bất cứ lúc nào (không đặt default cho cột bool)
 	ZelleEnabled bool      `json:"zelle_enabled"`
 	ZelleQRURL   string    `gorm:"type:text" json:"zelle_qr_url"`
-	ZelleAccount string    `gorm:"size:300" json:"zelle_account"`
+	ZelleAccount string    `gorm:"size:300" json:"zelle_account"` // tên tài khoản nhận tiền
+	ZelleContact string    `gorm:"size:160" json:"zelle_contact"` // số điện thoại hoặc Gmail khách nhập vào Zelle để chuyển tiền
 	ZelleNote    string    `gorm:"size:600" json:"zelle_note"`
 	VenmoEnabled bool      `json:"venmo_enabled"`
 	VenmoQRURL   string    `gorm:"type:text" json:"venmo_qr_url"`
@@ -1058,6 +1059,7 @@ func (h *StorefrontHandler) SavePaymentSettings(c *gin.Context) {
 		ZelleEnabled bool   `json:"zelle_enabled"`
 		ZelleQRURL   string `json:"zelle_qr_url"`
 		ZelleAccount string `json:"zelle_account"`
+		ZelleContact string `json:"zelle_contact"`
 		ZelleNote    string `json:"zelle_note"`
 		VenmoEnabled bool   `json:"venmo_enabled"`
 		VenmoQRURL   string `json:"venmo_qr_url"`
@@ -1146,9 +1148,10 @@ func (h *StorefrontHandler) SavePaymentSettings(c *gin.Context) {
 	ps.StripeEnabled = req.StripeEnabled
 
 	// Zelle / Venmo / Check
-	if msg := applyManualSettings(&ps, req.ZelleEnabled, req.ZelleQRURL, req.ZelleAccount, req.ZelleNote,
-		req.VenmoEnabled, req.VenmoQRURL, req.VenmoAccount, req.VenmoNote,
-		req.CheckEnabled, req.CheckQRURL, req.CheckAccount, req.CheckNote); msg != "" {
+	if msg := applyManualSettings(&ps,
+		manualCfg{req.ZelleEnabled, req.ZelleQRURL, req.ZelleAccount, req.ZelleContact, req.ZelleNote},
+		manualCfg{req.VenmoEnabled, req.VenmoQRURL, req.VenmoAccount, "", req.VenmoNote},
+		manualCfg{req.CheckEnabled, req.CheckQRURL, req.CheckAccount, "", req.CheckNote}); msg != "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
 		return
 	}

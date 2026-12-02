@@ -21,6 +21,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/mail"
 	"regexp"
 	"strings"
 	"sync"
@@ -64,22 +65,34 @@ type orderProofMeta struct {
 
 // ----------------------------------------------------------------- Cài đặt của chủ shop
 
-func manualFields(ps ShopPaymentSettings, m string) (enabled bool, qr, account, note string) {
-	switch m {
-	case "zelle":
-		return ps.ZelleEnabled, ps.ZelleQRURL, ps.ZelleAccount, ps.ZelleNote
-	case "venmo":
-		return ps.VenmoEnabled, ps.VenmoQRURL, ps.VenmoAccount, ps.VenmoNote
-	case "check":
-		return ps.CheckEnabled, ps.CheckQRURL, ps.CheckAccount, ps.CheckNote
-	}
-	return false, "", "", ""
+// manualCfg: cấu hình một cách thanh toán thủ công do chủ shop nhập
+//   - Account: TÊN TÀI KHOẢN nhận tiền (Zelle / Venmo: tên tài khoản hoặc @tên; Check: tên ghi ở dòng "trả cho")
+//   - Contact: chỉ Zelle, SỐ ĐIỆN THOẠI hoặc GMAIL mà khách nhập vào Zelle để chuyển tiền
+type manualCfg struct {
+	Enabled bool
+	QR      string
+	Account string
+	Contact string
+	Note    string
 }
 
-// manualReady: đã bật và có gì đó để khách thanh toán tới (tài khoản hoặc ảnh QR)
+func manualOf(ps ShopPaymentSettings, m string) manualCfg {
+	switch m {
+	case "zelle":
+		return manualCfg{ps.ZelleEnabled, ps.ZelleQRURL, ps.ZelleAccount, ps.ZelleContact, ps.ZelleNote}
+	case "venmo":
+		return manualCfg{ps.VenmoEnabled, ps.VenmoQRURL, ps.VenmoAccount, "", ps.VenmoNote}
+	case "check":
+		return manualCfg{ps.CheckEnabled, ps.CheckQRURL, ps.CheckAccount, "", ps.CheckNote}
+	}
+	return manualCfg{}
+}
+
+// manualReady: đã bật và có gì đó để khách thanh toán tới. Cố ý dễ tính (tên, số điện thoại / Gmail hoặc QR đều được):
+// cấu hình đã lưu từ trước vẫn chạy; luật đầy đủ (bắt buộc tên, Zelle bắt buộc số điện thoại / Gmail) áp dụng khi chủ shop lưu.
 func manualReady(ps ShopPaymentSettings, m string) bool {
-	en, qr, acc, _ := manualFields(ps, m)
-	return en && (qr != "" || acc != "")
+	c := manualOf(ps, m)
+	return c.Enabled && (c.QR != "" || c.Account != "" || c.Contact != "")
 }
 
 func anyManualReady(ps ShopPaymentSettings) bool {
@@ -91,51 +104,76 @@ func manualPublic(ps ShopPaymentSettings, m string) any {
 	if !manualReady(ps, m) {
 		return nil
 	}
-	_, qr, acc, note := manualFields(ps, m)
-	return gin.H{"qr_url": qr, "account": acc, "note": note}
+	c := manualOf(ps, m)
+	return gin.H{"qr_url": c.QR, "account": c.Account, "contact": c.Contact, "note": c.Note}
 }
 
-// manualPayTo: tài khoản nhận tiền đang hiện cho khách, chụp lại vào đơn
+// manualPayTo: tài khoản nhận tiền đang hiện cho khách, chụp lại vào đơn ("Shop LLC · pay@shop.com")
 func manualPayTo(ps ShopPaymentSettings, m string) string {
-	_, qr, acc, _ := manualFields(ps, m)
-	if acc != "" {
-		return trimTo(acc, 300)
+	c := manualOf(ps, m)
+	parts := make([]string, 0, 2)
+	for _, p := range []string{c.Account, c.Contact} {
+		if p != "" {
+			parts = append(parts, p)
+		}
 	}
-	return trimTo("QR: "+qr, 300)
+	if len(parts) == 0 {
+		return trimTo("QR: "+c.QR, 300)
+	}
+	return trimTo(strings.Join(parts, " · "), 300)
 }
 
-// cleanManual chuẩn hoá một cách thanh toán; trả (qr, tài khoản, lời nhắn, lỗi)
-func cleanManual(label string, enabled bool, qr, acc, note string) (string, string, string, string) {
-	qr = strings.TrimSpace(qr)
-	if qr != "" && (len(qr) > 600 || safeMediaURL(qr) == "") {
-		return "", "", "", fmt.Sprintf("Link ảnh QR của %s không hợp lệ.", label)
+// zelleContactOK: số điện thoại (có thể có dấu cách, ngoặc, gạch nối) hoặc email (Gmail hay email khác)
+func zelleContactOK(v string) bool {
+	if a, err := mail.ParseAddress(v); err == nil && a.Address == v {
+		at := strings.LastIndex(v, "@")
+		return at > 0 && strings.Contains(v[at+1:], ".")
 	}
-	acc = trimTo(acc, 300)
-	note = trimTo(note, 600)
-	if enabled && qr == "" && acc == "" {
-		return "", "", "", fmt.Sprintf("Cần nhập tài khoản nhận tiền hoặc ảnh QR để bật %s.", label)
+	digits := strings.NewReplacer(" ", "", "(", "", ")", "", "-", "", ".", "").Replace(v)
+	return intlPhoneRe.MatchString(digits)
+}
+
+// cleanManual chuẩn hoá một cách thanh toán; trả cấu hình đã làm sạch hoặc thông báo lỗi
+func cleanManual(method string, c manualCfg) (manualCfg, string) {
+	label := manualLabel(method)
+	c.QR = strings.TrimSpace(c.QR)
+	if c.QR != "" && (len(c.QR) > 600 || safeMediaURL(c.QR) == "") {
+		return c, fmt.Sprintf("Link ảnh QR của %s không hợp lệ.", label)
 	}
-	return qr, acc, note, ""
+	c.Account = trimTo(c.Account, 120)
+	c.Note = trimTo(c.Note, 600)
+	if method == "zelle" {
+		c.Contact = trimTo(c.Contact, 160)
+		if c.Contact != "" && !zelleContactOK(c.Contact) {
+			return c, "Số điện thoại hoặc Gmail của Zelle không hợp lệ."
+		}
+	} else {
+		c.Contact = ""
+	}
+	if c.Enabled && c.Account == "" {
+		return c, fmt.Sprintf("Cần nhập tên tài khoản để bật %s.", label)
+	}
+	if c.Enabled && method == "zelle" && c.Contact == "" {
+		return c, "Cần nhập số điện thoại hoặc Gmail nhận tiền để bật Zelle."
+	}
+	return c, ""
 }
 
 // applyManualSettings ghi cài đặt Zelle / Venmo / Check vào ps; trả thông báo lỗi (rỗng = ổn)
-func applyManualSettings(ps *ShopPaymentSettings,
-	ze bool, zqr, zacc, znote string,
-	ve bool, vqr, vacc, vnote string,
-	ce bool, cqr, cacc, cnote string) string {
+func applyManualSettings(ps *ShopPaymentSettings, z, v, c manualCfg) string {
 	var msg string
-	if zqr, zacc, znote, msg = cleanManual("Zelle", ze, zqr, zacc, znote); msg != "" {
+	if z, msg = cleanManual("zelle", z); msg != "" {
 		return msg
 	}
-	if vqr, vacc, vnote, msg = cleanManual("Venmo", ve, vqr, vacc, vnote); msg != "" {
+	if v, msg = cleanManual("venmo", v); msg != "" {
 		return msg
 	}
-	if cqr, cacc, cnote, msg = cleanManual("Check", ce, cqr, cacc, cnote); msg != "" {
+	if c, msg = cleanManual("check", c); msg != "" {
 		return msg
 	}
-	ps.ZelleEnabled, ps.ZelleQRURL, ps.ZelleAccount, ps.ZelleNote = ze, zqr, zacc, znote
-	ps.VenmoEnabled, ps.VenmoQRURL, ps.VenmoAccount, ps.VenmoNote = ve, vqr, vacc, vnote
-	ps.CheckEnabled, ps.CheckQRURL, ps.CheckAccount, ps.CheckNote = ce, cqr, cacc, cnote
+	ps.ZelleEnabled, ps.ZelleQRURL, ps.ZelleAccount, ps.ZelleContact, ps.ZelleNote = z.Enabled, z.QR, z.Account, z.Contact, z.Note
+	ps.VenmoEnabled, ps.VenmoQRURL, ps.VenmoAccount, ps.VenmoNote = v.Enabled, v.QR, v.Account, v.Note
+	ps.CheckEnabled, ps.CheckQRURL, ps.CheckAccount, ps.CheckNote = c.Enabled, c.QR, c.Account, c.Note
 	return ""
 }
 

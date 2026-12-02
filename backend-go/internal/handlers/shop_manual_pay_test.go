@@ -48,9 +48,9 @@ func (e *productEnv) saveManualSettings(t *testing.T, extra map[string]any) {
 	t.Helper()
 	body := map[string]any{
 		"cod_enabled":   true,
-		"zelle_enabled": true, "zelle_account": "pay@shop.example (Shop LLC)", "zelle_qr_url": "https://cdn.example.com/zelle-qr.png", "zelle_note": "Ghi mã đơn vào memo",
+		"zelle_enabled": true, "zelle_account": "Shop LLC", "zelle_contact": "pay@shop.example", "zelle_qr_url": "https://cdn.example.com/zelle-qr.png", "zelle_note": "Ghi mã đơn vào memo",
 		"venmo_enabled": true, "venmo_account": "@shop-llc",
-		"check_enabled": true, "check_account": "Pay to: Shop LLC, 1 Main St, Austin TX 78701",
+		"check_enabled": true, "check_account": "Shop LLC",
 	}
 	for k, v := range extra {
 		body[k] = v
@@ -99,18 +99,41 @@ func TestManualPaySettingsAndConfig(t *testing.T) {
 		t.Fatalf("chưa bật mà đã hiện: %v", cfg)
 	}
 
-	// Bật mà không có tài khoản lẫn QR -> từ chối
-	w, _ := e.do("PUT", e.base()+"/payment-settings", map[string]any{"cod_enabled": true, "zelle_enabled": true})
-	if w.Code != 400 {
-		t.Errorf("bật Zelle không có tài khoản/QR phải 400, được %d", w.Code)
+	save := func(body map[string]any) int {
+		body["cod_enabled"] = true
+		w, _ := e.do("PUT", e.base()+"/payment-settings", body)
+		return w.Code
+	}
+	// Bật mà không có tên tài khoản -> từ chối (cả ba cách), kể cả khi đã có QR
+	for _, m := range []string{"zelle", "venmo", "check"} {
+		if code := save(map[string]any{m + "_enabled": true}); code != 400 {
+			t.Errorf("bật %s không có tên tài khoản phải 400, được %d", m, code)
+		}
+		if code := save(map[string]any{m + "_enabled": true, m + "_qr_url": "https://cdn.example.com/qr.png"}); code != 400 {
+			t.Errorf("bật %s chỉ có QR (thiếu tên tài khoản) phải 400, được %d", m, code)
+		}
+	}
+	// Zelle: có tên nhưng thiếu số điện thoại / Gmail -> từ chối
+	if code := save(map[string]any{"zelle_enabled": true, "zelle_account": "Shop LLC"}); code != 400 {
+		t.Errorf("bật Zelle thiếu số điện thoại / Gmail phải 400, được %d", code)
+	}
+	// Số điện thoại / Gmail của Zelle phải đúng dạng
+	for _, bad := range []string{"not-an-email", "a@b", "Shop <a@b.com>", "12345", "abc-def-ghij"} {
+		if code := save(map[string]any{"zelle_enabled": true, "zelle_account": "Shop LLC", "zelle_contact": bad}); code != 400 {
+			t.Errorf("liên hệ Zelle %q phải bị từ chối (400), được %d", bad, code)
+		}
+	}
+	for _, good := range []string{"pay@shop.example", "Shop.LLC@gmail.com", "(415) 555-1234", "+1 415 555 1234", "415-555-1234", "4155551234"} {
+		if code := save(map[string]any{"zelle_enabled": true, "zelle_account": "Shop LLC", "zelle_contact": good}); code != 200 {
+			t.Errorf("liên hệ Zelle %q phải được nhận (200), được %d", good, code)
+		}
 	}
 	// Link QR không an toàn -> từ chối
-	w, _ = e.do("PUT", e.base()+"/payment-settings", map[string]any{"cod_enabled": true, "venmo_qr_url": "javascript:alert(1)"})
-	if w.Code != 400 {
-		t.Errorf("link QR javascript: phải 400, được %d", w.Code)
+	if code := save(map[string]any{"venmo_account": "@shop", "venmo_qr_url": "javascript:alert(1)"}); code != 400 {
+		t.Errorf("link QR javascript: phải 400, được %d", code)
 	}
 	// Chỉ bật Zelle, tắt COD: vẫn hợp lệ (có ít nhất một cách thanh toán)
-	w, _ = e.do("PUT", e.base()+"/payment-settings", map[string]any{"zelle_enabled": true, "zelle_account": "pay@shop.example"})
+	w, _ := e.do("PUT", e.base()+"/payment-settings", map[string]any{"zelle_enabled": true, "zelle_account": "Shop LLC", "zelle_contact": "pay@shop.example"})
 	if w.Code != 200 {
 		t.Fatalf("chỉ Zelle: %d %s", w.Code, w.Body.String())
 	}
@@ -119,16 +142,37 @@ func TestManualPaySettingsAndConfig(t *testing.T) {
 		t.Errorf("chỉ bật Zelle thì COD phải tắt và Zelle hiện: %v", cfg)
 	}
 
-	// Đổi cổng nhận tiền: khách thấy ngay thông tin mới
+	// Đổi cổng nhận tiền: khách thấy ngay thông tin mới (tên tài khoản + số điện thoại / Gmail tách riêng)
 	e.saveManualSettings(t, nil)
 	_, cfg = e.do("GET", "/api/v1/storefront/public/checkout-config?slug=test-shop", nil)
 	z := vtMap(cfg["zelle"])
-	if z["account"] != "pay@shop.example (Shop LLC)" || z["qr_url"] != "https://cdn.example.com/zelle-qr.png" || z["note"] != "Ghi mã đơn vào memo" {
+	if z["account"] != "Shop LLC" || z["contact"] != "pay@shop.example" || z["qr_url"] != "https://cdn.example.com/zelle-qr.png" || z["note"] != "Ghi mã đơn vào memo" {
 		t.Errorf("thông tin Zelle công khai sai: %v", z)
 	}
-	if v := vtMap(cfg["venmo"]); v["account"] != "@shop-llc" || v["qr_url"] != "" {
+	if v := vtMap(cfg["venmo"]); v["account"] != "@shop-llc" || v["contact"] != "" || v["qr_url"] != "" {
 		t.Errorf("Venmo sai: %v", v)
 	}
+	if c := vtMap(cfg["check"]); c["account"] != "Shop LLC" || c["contact"] != "" {
+		t.Errorf("Check sai: %v", c)
+	}
+	// Chỉ Zelle có số điện thoại / Gmail: Venmo và Check gửi kèm cũng bị bỏ
+	e.saveManualSettings(t, map[string]any{"venmo_contact": "x@y.com", "check_contact": "x@y.com"})
+	_, cfg = e.do("GET", "/api/v1/storefront/public/checkout-config?slug=test-shop", nil)
+	if vtMap(cfg["venmo"])["contact"] != "" || vtMap(cfg["check"])["contact"] != "" {
+		t.Errorf("Venmo / Check không có ô số điện thoại / Gmail: %v %v", cfg["venmo"], cfg["check"])
+	}
+	// Mở lại cài đặt: chủ shop thấy lại đủ các ô đã nhập
+	_, got := e.do("GET", e.base()+"/payment-settings", nil)
+	if s := vtMap(got["settings"]); s["zelle_account"] != "Shop LLC" || s["zelle_contact"] != "pay@shop.example" || s["venmo_account"] != "@shop-llc" || s["check_account"] != "Shop LLC" {
+		t.Errorf("cài đặt đọc lại sai: %v", s)
+	}
+	// Cấu hình cũ (đã lưu trước khi có ô số điện thoại / Gmail) vẫn chạy cho tới khi chủ shop lưu lại
+	e.db.Exec("UPDATE shop_payment_settings SET zelle_contact = '', zelle_account = 'pay@old.example (Old LLC)'")
+	_, cfg = e.do("GET", "/api/v1/storefront/public/checkout-config?slug=test-shop", nil)
+	if cfg["zelle"] == nil {
+		t.Errorf("Zelle cấu hình cũ không được biến mất")
+	}
+	e.saveManualSettings(t, nil) // trả lại cấu hình đầy đủ
 	if cfg["check"] == nil || cfg["cod"] != true {
 		t.Errorf("Check phải hiện, COD vẫn bật: %v", cfg)
 	}
@@ -188,7 +232,7 @@ func TestManualPayOrderRequiresNameAndProof(t *testing.T) {
 	// Chủ shop thấy: tên, tài khoản đã hiện cho khách, số USD, ảnh; trạng thái chờ xác nhận
 	_, list := e.do("GET", e.base()+"/orders", nil)
 	o := vtMap(vtList(list["orders"])[0])
-	if o["payer_name"] != "John Smith" || o["pay_to"] != "pay@shop.example (Shop LLC)" || o["payment_status"] != "pending" || o["status"] != "new" {
+	if o["payer_name"] != "John Smith" || o["pay_to"] != "Shop LLC · pay@shop.example" || o["payment_status"] != "pending" || o["status"] != "new" {
 		t.Errorf("đơn Zelle sai: %v", o)
 	}
 	if o["phone"] != "+14155551234" {
@@ -217,7 +261,7 @@ func TestManualPayOrderRequiresNameAndProof(t *testing.T) {
 			chk = vtMap(x)
 		}
 	}
-	if chk == nil || len(vtList(chk["proofs"])) != 2 || chk["pay_to"] != "Pay to: Shop LLC, 1 Main St, Austin TX 78701" {
+	if chk == nil || len(vtList(chk["proofs"])) != 2 || chk["pay_to"] != "Shop LLC" {
 		t.Fatalf("đơn Check sai: %v", chk)
 	}
 	if e.pendingProofs() != 0 {
