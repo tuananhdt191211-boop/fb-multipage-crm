@@ -213,6 +213,35 @@ export const UI_VI = {
   mp_place_order: 'Gửi đơn hàng & xác nhận thanh toán',
   mp_received: 'Shop đã nhận được ảnh xác nhận của bạn và sẽ kiểm tra, xác nhận đơn hàng trong thời gian sớm nhất.',
   mp_payer: 'Tên trên giao dịch',
+  // Mã giảm giá (trang thanh toán + trang cảm ơn)
+  discount_code: 'Mã giảm giá',
+  discount_ph: 'Nhập mã giảm giá',
+  discount_apply: 'Áp dụng',
+  discount_remove: 'Bỏ mã',
+  discount_applied: 'Đã áp dụng mã {code}',
+  discount_line: 'Giảm giá ({code})',
+  dr_not_found: 'Mã giảm giá không tồn tại.',
+  dr_paused: 'Mã giảm giá đang tạm dừng.',
+  dr_not_started: 'Mã giảm giá chưa đến thời gian áp dụng.',
+  dr_expired: 'Mã giảm giá đã hết hạn.',
+  dr_used_up: 'Mã giảm giá đã hết lượt sử dụng.',
+  dr_min_subtotal: 'Đơn hàng cần tối thiểu {amount} để dùng mã này.',
+  dr_no_shipping: 'Đơn này đã được miễn phí vận chuyển nên không cần mã.',
+  dr_invalid: 'Mã giảm giá không hợp lệ.',
+  dr_too_many: 'Bạn thử mã quá nhiều lần, vui lòng thử lại sau ít phút.',
+  zero_total_cod: 'Đơn 0đ chỉ đặt được với thanh toán khi nhận hàng (COD).',
+  // Đếm ngược flash sale + popup mã giảm giá
+  cd_days: 'Ngày',
+  cd_hours: 'Giờ',
+  cd_minutes: 'Phút',
+  cd_seconds: 'Giây',
+  cd_ended: 'Chương trình đã kết thúc',
+  cd_no_deadline: 'Chưa đặt thời gian kết thúc',
+  pp_get_code: 'Nhận mã giảm giá',
+  pp_your_code: 'Mã của bạn',
+  pp_saved: 'Mã {code} sẽ tự áp dụng khi bạn thanh toán.',
+  pp_no_thanks: 'Để sau',
+  pp_continue: 'Tiếp tục mua sắm',
   // Đơn hàng
   order_not_found: 'Không tìm thấy đơn hàng.',
   pay_link_failed: 'Không tạo được liên kết thanh toán.',
@@ -499,6 +528,7 @@ const SKIP_KEYS = new Set([
   'tags', // thẻ lọc sản phẩm của section Sản phẩm: so khớp với thẻ gốc của sản phẩm nên không dịch
   'default_sort', // kiểu sắp xếp mặc định của trang danh mục (manual / newest / price_asc / price_desc)
   'kind', 'src', 'sort', 'ratio', // section đánh giá / video review: loại video, địa chỉ phát, kiểu sắp xếp, tỉ lệ khung — không phải chữ cho khách đọc
+  'end_at', 'expired_mode', 'trigger', 'code', // đếm ngược / popup mã giảm giá: hạn kết thúc, kiểu hết hạn, thời điểm hiện, MÃ giảm giá (dịch thì khách gõ sai mã)
   // tên riêng / địa chỉ: giữ nguyên
   'brand_name', 'company', 'address'
 ])

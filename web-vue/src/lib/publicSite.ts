@@ -4,6 +4,7 @@ import { parseTheme } from './theme'
 import { initLocale, localizeBlocks, localizeProducts, parseI18n } from './i18n'
 import { startTracking } from './analytics'
 import { initAdTracking } from './adTracking'
+import { captureDiscountFromUrl } from './discountCode'
 import { composeForSettings, parseBlockList, type PageKind, type PublicPageRef } from './pages'
 import { localizeMenus, parseMenus } from './menus'
 import { emptySettings, parsePageSettings, parseSiteSeo, type PageSettings } from './seo'
@@ -74,6 +75,7 @@ export function loadPublicSite(params: { slug?: string; domain?: string }): Prom
       setSiteCategories(site.slug, site.categories) // để liên kết category:<id> đổi được thành /c/<slug>
       startTracking(site.slug) // thống kê: bắt đầu gửi sự kiện đã xếp hàng
       void initAdTracking(site.slug) // pixel quảng cáo (Meta / Google), đồng ý cookie, mã click quảng cáo
+      captureDiscountFromUrl(site.slug) // link ?discount=MÃ: nhớ mã, trang thanh toán tự áp dụng
       return site
     })
   p.catch(() => cache.delete(key))

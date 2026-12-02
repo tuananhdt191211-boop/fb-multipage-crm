@@ -11,6 +11,8 @@ export type BlockType =
   | 'testimonials'
   | 'reviews' // đánh giá thật của sản phẩm (nhập từ AliExpress / 1688 hoặc tự thêm), có lọc + phân trang
   | 'video_reviews' // video khách hàng review / trải nghiệm
+  | 'countdown' // đếm ngược flash sale (hạn thật do chủ shop đặt)
+  | 'popup' // popup mã giảm giá (hiện theo thời gian / cuộn trang / sắp rời trang), có thể xin email trước khi hiện mã
   | 'cta'
   | 'richtext'
   | 'image'
@@ -271,6 +273,8 @@ export interface ShopOrder {
   shipping_fee: number
   total: number
   payment_method: 'cod' | 'vnpay' | 'paypal' | 'stripe' | 'zelle' | 'venmo' | 'check'
+  discount_code?: string // mã giảm giá khách đã dùng
+  discount_amount?: number // số tiền đã giảm (VND)
   payer_name?: string // Zelle / Venmo / Check: tên khách ghi trên giao dịch
   pay_to?: string // Zelle / Venmo / Check: tài khoản nhận tiền đã hiện cho khách lúc đặt (chỉ chủ shop thấy)
   proofs?: { id: number; side: 'proof' | 'front' | 'back' }[] // ảnh minh chứng (chỉ chủ shop thấy)

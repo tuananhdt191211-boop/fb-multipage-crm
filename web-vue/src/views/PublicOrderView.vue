@@ -211,6 +211,7 @@ onBeforeUnmount(() => pollTimer && clearTimeout(pollTimer))
           </div>
           <div class="space-y-1.5 border-t border-slate-200 pt-3 text-sm">
             <div class="flex justify-between"><span class="text-slate-500">{{ t('shipping_fee') }}</span><span>{{ order.shipping_fee ? money(order.shipping_fee) : t('free') }}</span></div>
+            <div v-if="order.discount_amount" class="flex justify-between text-emerald-700" data-testid="order-discount"><span>{{ t('discount_line', { code: order.discount_code || '' }) }}</span><span class="font-semibold">−{{ money(order.discount_amount) }}</span></div>
             <div class="flex justify-between text-base"><span class="font-bold">{{ t('total') }}</span><span class="font-extrabold" :style="{ color: accent }">{{ money(order.total) }}</span></div>
             <div class="flex justify-between"><span class="text-slate-500">{{ t('payment') }}</span><span>{{ methodLabel }}</span></div>
             <div v-if="foreignPaid" class="flex justify-between"><span class="text-slate-500">{{ isManual ? t('mp_amount') : t('amount_charged') }}</span><span class="font-semibold">{{ foreignPaid }}</span></div>

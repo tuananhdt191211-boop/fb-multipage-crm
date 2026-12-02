@@ -4,6 +4,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { Loader2, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-vue-next'
 import PublicShell from '../components/store/PublicShell.vue'
+import FreeShipBar from '../components/store/FreeShipBar.vue'
 import ProductGrid from '../components/store/ProductGrid.vue'
 import { api } from '../lib/api'
 import { track } from '../lib/analytics'
@@ -34,9 +35,6 @@ function nameOf(l: { product_id: number; name: string }) {
 
 const title = computed(() => site.value?.shop.cart.title || t('cart'))
 
-// Miễn phí vận chuyển: còn thiếu bao nhiêu (chỉ hiện khi cửa hàng có đặt mức miễn phí)
-const freeShipMissing = computed(() => (freeShipFrom.value > 0 ? Math.max(0, freeShipFrom.value - cart.subtotal.value) : 0))
-const freeShipPct = computed(() => (freeShipFrom.value > 0 ? Math.min(100, Math.round((cart.subtotal.value / freeShipFrom.value) * 100)) : 0))
 
 // Gợi ý: sản phẩm còn hàng chưa có trong giỏ, ưu tiên cùng thẻ / danh mục với món khách đã chọn
 const suggestions = computed(() => {
@@ -137,9 +135,8 @@ onMounted(load)
             <span class="text-slate-600">{{ t('subtotal') }}</span>
             <span class="text-2xl font-extrabold" :style="{ color: accent }" data-testid="cart-page-subtotal">{{ money(cart.subtotal.value) }}</span>
           </div>
-          <div v-if="freeShipFrom > 0" class="space-y-1.5" data-testid="cart-free-ship">
-            <div class="h-2 overflow-hidden rounded-full bg-slate-200"><div class="h-full rounded-full transition-all" :style="{ width: freeShipPct + '%', backgroundColor: accent }" /></div>
-            <p class="text-xs text-slate-600">{{ freeShipMissing > 0 ? t('free_ship_more', { amount: money(freeShipMissing) }) : t('free_ship_reached') }}</p>
+          <div v-if="freeShipFrom > 0" data-testid="cart-free-ship">
+            <FreeShipBar :subtotal="cart.subtotal.value" :free-from="freeShipFrom" :accent="accent" />
           </div>
           <p class="text-xs text-slate-400">{{ t('shipping_at_checkout') }}</p>
           <p v-if="site.shop.cart.note" class="whitespace-pre-line rounded-xl bg-white px-3 py-2.5 text-sm leading-relaxed text-slate-600" data-testid="cart-shop-note">{{ site.shop.cart.note }}</p>

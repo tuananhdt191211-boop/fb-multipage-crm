@@ -5,13 +5,14 @@ import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, Copy, CreditCard, Loader2, Mail, Package, Phone, RefreshCw, Search, X } from 'lucide-vue-next'
 import { api } from '../lib/api'
 import ImageField from '../components/store/ImageField.vue'
+import DiscountsPanel from '../components/store/DiscountsPanel.vue'
 import { adminMoney, adminMoneyTitle, uiLocaleTag } from '../lib/uiI18n'
 import type { ShopOrder } from '../types/store'
 
 const route = useRoute()
 const router = useRouter()
 const siteId = computed(() => String(route.params.id || ''))
-const tab = ref<'orders' | 'payment' | 'subscribers'>('orders')
+const tab = ref<'orders' | 'payment' | 'discounts' | 'subscribers'>('orders')
 
 const statusLabels: Record<string, string> = {
   new: 'Mới',
@@ -259,7 +260,7 @@ onMounted(loadOrders)
         </div>
         <div class="flex rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200">
           <button
-            v-for="t in [{ v: 'orders', l: 'Đơn hàng' }, { v: 'payment', l: 'Thanh toán & ship' }, { v: 'subscribers', l: 'Email đăng ký' }] as const"
+            v-for="t in [{ v: 'orders', l: 'Đơn hàng' }, { v: 'payment', l: 'Thanh toán & ship' }, { v: 'discounts', l: 'Mã giảm giá' }, { v: 'subscribers', l: 'Email đăng ký' }] as const"
             :key="t.v"
             class="rounded-lg px-3 py-1.5 text-xs font-bold"
             :class="tab === t.v ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-50'"
@@ -526,6 +527,11 @@ onMounted(loadOrders)
         </form>
       </template>
 
+      <!-- ===================== MÃ GIẢM GIÁ ===================== -->
+      <template v-else-if="tab === 'discounts'">
+        <DiscountsPanel :site-id="siteId" />
+      </template>
+
       <!-- ===================== EMAIL ĐĂNG KÝ ===================== -->
       <template v-else>
         <div class="rounded-2xl bg-white ring-1 ring-slate-200">
@@ -570,6 +576,10 @@ onMounted(loadOrders)
               <span class="font-semibold" :title="adminMoneyTitle(it.line_total)">{{ adminMoney(it.line_total) }}</span>
             </div>
             <div class="flex justify-between border-t border-slate-200 pt-2 text-slate-500"><span>Phí ship</span><span :title="adminMoneyTitle(detail.shipping_fee)">{{ adminMoney(detail.shipping_fee) }}</span></div>
+            <div v-if="detail.discount_amount" class="flex justify-between text-emerald-700" data-testid="admin-order-discount">
+              <span>Giảm giá <span class="font-mono text-xs" data-i18n="skip">{{ detail.discount_code }}</span></span>
+              <span :title="adminMoneyTitle(detail.discount_amount)">−{{ adminMoney(detail.discount_amount) }}</span>
+            </div>
             <div class="flex justify-between text-base font-extrabold"><span>Tổng</span><span :title="adminMoneyTitle(detail.total)">{{ adminMoney(detail.total) }}</span></div>
             <div class="flex justify-between text-xs">
               <span>{{ payLabel(detail.payment_method) }}{{ detail.vnp_transaction_no ? ' · GD ' + detail.vnp_transaction_no : '' }}{{ detail.gateway_txn ? ' · GD ' + detail.gateway_txn : '' }}{{ fmtForeign(detail) }}</span>

@@ -2,8 +2,10 @@
 import { currentSlug, storePath } from '../lib/storeHost'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Check, Copy, CreditCard, FileText, Globe, ImagePlus, Loader2, Lock, Minus, Plus, Smartphone, Trash2, Truck, Wallet, X, Zap, ZoomIn } from 'lucide-vue-next'
+import { Check, Copy, CreditCard, FileText, Globe, ImagePlus, Loader2, Lock, Minus, Plus, Smartphone, Tag, Trash2, Truck, Wallet, X, Zap, ZoomIn } from 'lucide-vue-next'
 import PublicShell from '../components/store/PublicShell.vue'
+import FreeShipBar from '../components/store/FreeShipBar.vue'
+import { clearDiscount, saveDiscount, savedDiscount } from '../lib/discountCode'
 import ImageZoom from '../components/store/ImageZoom.vue'
 import { api } from '../lib/api'
 import { flushNow, track, trackSid, type TrackType } from '../lib/analytics'
@@ -160,7 +162,71 @@ const shipping = computed(() => {
   if (c.free_ship_from > 0 && cart.subtotal.value >= c.free_ship_from) return 0
   return c.shipping_fee
 })
-const total = computed(() => cart.subtotal.value + shipping.value)
+// ----- Mã giảm giá: nhập tay hoặc tự áp dụng mã đã lưu (từ popup / link ?discount=MÃ). Máy chủ tính lại số tiền giảm khi đặt hàng. -----
+const discountInput = ref('')
+const applied = ref<{ code: string; discount: number } | null>(null)
+const discountMsg = ref('')
+const discountBusy = ref(false)
+const discountAmount = computed(() => applied.value?.discount ?? 0)
+const total = computed(() => Math.max(0, cart.subtotal.value + shipping.value - discountAmount.value))
+
+function reasonText(reason: string, minSubtotal = 0): string {
+  switch (reason) {
+    case 'not_found': return t('dr_not_found')
+    case 'paused': return t('dr_paused')
+    case 'not_started': return t('dr_not_started')
+    case 'expired': return t('dr_expired')
+    case 'used_up': return t('dr_used_up')
+    case 'min_subtotal': return t('dr_min_subtotal', { amount: money(minSubtotal) })
+    case 'no_shipping': return t('dr_no_shipping')
+    default: return t('dr_invalid')
+  }
+}
+
+// silent: tự áp dụng mã đã lưu lúc mở trang / đổi giỏ: không báo lỗi trừ khi chỉ thiếu điều kiện mà khách có thể bù (đơn tối thiểu, chưa đến ngày)
+async function checkCode(raw: string, silent = false) {
+  const code = raw.trim()
+  if (!code) return
+  discountBusy.value = true
+  try {
+    const { data } = await api.get('/storefront/public/discount', { params: { slug: slug.value, code, subtotal: cart.subtotal.value, shipping: shipping.value } })
+    if (data.valid) {
+      applied.value = { code: data.code, discount: Number(data.discount) || 0 }
+      discountInput.value = data.code
+      discountMsg.value = ''
+      saveDiscount(slug.value, data.code)
+    } else {
+      applied.value = null
+      const fixable = data.reason === 'min_subtotal' || data.reason === 'not_started'
+      if (!fixable) clearDiscount(slug.value) // mã hết hạn / không có / hết lượt: quên luôn, khỏi hỏi lại lần sau
+      if (!silent || fixable) discountMsg.value = reasonText(data.reason, Number(data.min_subtotal) || 0)
+    }
+  } catch (e: any) {
+    applied.value = null
+    discountMsg.value = e?.response?.status === 429 ? t('dr_too_many') : t('dr_invalid')
+  } finally {
+    discountBusy.value = false
+  }
+}
+function applyTyped() {
+  discountMsg.value = ''
+  void checkCode(discountInput.value)
+}
+function removeCode() {
+  applied.value = null
+  discountMsg.value = ''
+  discountInput.value = ''
+  clearDiscount(slug.value)
+}
+// Giỏ hàng / phí ship đổi: tính lại số tiền giảm (mã không còn đủ điều kiện thì gỡ; mã đã lưu mà trước đó thiếu đơn tối thiểu thì tự áp lại)
+let revalidateTimer = 0
+watch([() => cart.subtotal.value, shipping], () => {
+  const code = applied.value?.code || savedDiscount(slug.value)
+  if (!code) return
+  clearTimeout(revalidateTimer)
+  revalidateTimer = window.setTimeout(() => checkCode(code, true), 300)
+})
+onBeforeUnmount(() => clearTimeout(revalidateTimer))
 
 // ----- Thống kê: nhận biết khách đang ở bước nào của thanh toán (không gửi họ tên / số điện thoại / địa chỉ) -----
 const reached = new Set<string>()
@@ -231,6 +297,12 @@ async function load() {
     if (manualMethod.value) void ensureRates()
     restoreInfo()
     if (cart.state.lines.length) once('checkout_start', { v: cart.subtotal.value })
+    // Mã khách đã nhận (popup / link quảng cáo): tự áp dụng
+    const saved = savedDiscount(slug.value)
+    if (saved && cart.state.lines.length) {
+      discountInput.value = saved
+      await checkCode(saved, true)
+    }
     // Đã đăng nhập: điền thông tin tài khoản vào ô còn trống
     const c = useCustomer(slug.value).state.customer
     if (c) {
@@ -270,6 +342,10 @@ async function submit() {
     if (proofBusy.value) return fail(t('mp_err_busy'))
     if (!proofSlots.value.every((s) => proofs[s].ref)) return fail(isCheck ? t('mp_err_proof_check') : t('mp_err_proof_zv'))
   }
+  if (total.value <= 0 && f.payment_method !== 'cod') {
+    errorMsg.value = t('zero_total_cod')
+    return
+  }
   submitting.value = true
   // Bù các bước khách đã qua mà không gõ (thông tin điền sẵn, phương thức mặc định) rồi báo "đang đặt hàng"
   once('checkout_info')
@@ -283,6 +359,7 @@ async function submit() {
       ...f,
       payer_name: manual ? f.payer_name.trim() : '',
       proof_refs: manual ? proofSlots.value.map((s) => proofs[s].ref) : [],
+      discount_code: applied.value?.code || '',
       return_base: window.location.origin,
       currency: locale.currency,
       track_sid: trackSid(),
@@ -298,7 +375,15 @@ async function submit() {
     cart.clear()
     router.replace({ name: 'public-order', params: { slug: slug.value, code: data.code }, query: { t: data.token } })
   } catch (e: any) {
-    errorMsg.value = e?.response?.data?.error || t('order_failed')
+    const de = e?.response?.data?.discount_error
+    if (de) {
+      // Mã vừa hết hạn / hết lượt / không đủ điều kiện: gỡ mã, báo bằng ngôn ngữ của khách để khách đặt lại
+      applied.value = null
+      clearDiscount(slug.value)
+      discountMsg.value = errorMsg.value = reasonText(String(de))
+    } else {
+      errorMsg.value = e?.response?.data?.error || t('order_failed')
+    }
     track('checkout_error', { l: 'order_failed', path: '/checkout' })
   } finally {
     submitting.value = false
@@ -476,16 +561,44 @@ onMounted(load)
               <button type="button" class="self-start p-1 text-slate-400 hover:text-rose-600" :aria-label="t('remove')" @click="cart.remove(l)"><Trash2 class="h-4 w-4" /></button>
             </li>
           </ul>
+          <!-- Mã giảm giá -->
+          <div class="space-y-2 border-t border-slate-200 pt-4" data-testid="discount-box">
+            <label class="block text-sm font-semibold text-slate-700" for="pp-discount">{{ t('discount_code') }}</label>
+            <div v-if="applied" class="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800" data-testid="discount-applied">
+              <span class="flex min-w-0 items-center gap-1.5"><Tag class="h-4 w-4 shrink-0" /> <span class="truncate">{{ t('discount_applied', { code: applied.code }) }}</span></span>
+              <button type="button" class="shrink-0 text-xs font-bold underline" data-testid="discount-remove" @click="removeCode">{{ t('discount_remove') }}</button>
+            </div>
+            <div v-else class="flex gap-2">
+              <input
+                id="pp-discount"
+                v-model="discountInput"
+                :placeholder="t('discount_ph')"
+                autocomplete="off"
+                autocapitalize="characters"
+                maxlength="32"
+                class="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm uppercase outline-none placeholder:normal-case focus:border-slate-500"
+                data-testid="discount-input"
+                @keydown.enter.prevent="applyTyped"
+              />
+              <button type="button" :disabled="discountBusy || !discountInput.trim()" class="rounded-xl border-2 px-4 py-2.5 text-sm font-bold disabled:opacity-50" :style="{ borderColor: accent, color: accent }" data-testid="discount-apply" @click="applyTyped">
+                <Loader2 v-if="discountBusy" class="h-4 w-4 animate-spin" /><template v-else>{{ t('discount_apply') }}</template>
+              </button>
+            </div>
+            <p v-if="discountMsg" class="text-xs font-semibold text-rose-600" data-testid="discount-msg">{{ discountMsg }}</p>
+          </div>
+          <FreeShipBar v-if="config.shipping_fee > 0" :subtotal="cart.subtotal.value" :free-from="config.free_ship_from" :accent="accent" />
           <div class="space-y-2 border-t border-slate-200 pt-4 text-sm">
             <div class="flex justify-between"><span class="text-slate-600">{{ t('subtotal') }}</span><span class="font-semibold">{{ money(cart.subtotal.value) }}</span></div>
             <div class="flex justify-between">
               <span class="text-slate-600">{{ t('shipping_fee') }}</span>
               <span class="font-semibold">{{ shipping ? money(shipping) : t('free') }}</span>
             </div>
-            <p v-if="config.free_ship_from > 0 && shipping > 0" class="text-xs text-slate-500">{{ t('free_ship_more', { amount: money(config.free_ship_from - cart.subtotal.value) }) }}</p>
+            <div v-if="applied" class="flex justify-between text-emerald-700" data-testid="discount-line">
+              <span>{{ t('discount_line', { code: applied.code }) }}</span><span class="font-semibold">−{{ money(applied.discount) }}</span>
+            </div>
             <div class="flex items-baseline justify-between border-t border-slate-200 pt-3">
               <span class="font-bold text-slate-900">{{ t('total') }}</span>
-              <span class="text-2xl font-extrabold" :style="{ color: accent }">{{ money(total) }}</span>
+              <span class="text-2xl font-extrabold" :style="{ color: accent }" data-testid="checkout-total">{{ money(total) }}</span>
             </div>
           </div>
           <!-- Đang xem bằng ngoại tệ: ghi rõ số tiền VND thực thu -->

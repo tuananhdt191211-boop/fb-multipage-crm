@@ -21,6 +21,8 @@ export const blockLabels: Record<string, string> = {
   testimonials: 'Đánh giá khách hàng',
   reviews: 'Đánh giá sản phẩm',
   video_reviews: 'Video khách review',
+  countdown: 'Đếm ngược flash sale',
+  popup: 'Popup mã giảm giá',
   cta: 'Kêu gọi hành động',
   richtext: 'Văn bản',
   image: 'Ảnh lớn',
@@ -53,6 +55,8 @@ export const blockCatalog: BlockMeta[] = [
   { type: 'testimonials', label: 'Đánh giá khách hàng', desc: 'Lời khen từ khách, dạng lưới hoặc trượt', group: 'Bán hàng' },
   { type: 'reviews', label: 'Đánh giá sản phẩm', desc: 'Số sao, ảnh khách, lọc & phân trang — nhập từ AliExpress / 1688 hoặc tự thêm', group: 'Bán hàng' },
   { type: 'video_reviews', label: 'Video khách review', desc: 'Video khách hàng dùng thử, trải nghiệm (YouTube, TikTok, Facebook, file mp4)', group: 'Bán hàng' },
+  { type: 'countdown', label: 'Đếm ngược flash sale', desc: 'Đồng hồ đếm ngược tới hạn kết thúc khuyến mãi, kèm nút mua ngay', group: 'Bán hàng' },
+  { type: 'popup', label: 'Popup mã giảm giá', desc: 'Hộp thoại tặng mã giảm giá (có thể xin email trước), hiện sau vài giây / khi cuộn trang / khi khách sắp rời đi', group: 'Bán hàng' },
   { type: 'cta', label: 'Kêu gọi hành động', desc: 'Khung màu nổi bật với nút bấm', group: 'Bán hàng' },
   { type: 'faq', label: 'Câu hỏi thường gặp', desc: 'Hỏi đáp, bấm để mở ra', group: 'Khác' },
   { type: 'contact', label: 'Liên hệ', desc: 'Số điện thoại, email, địa chỉ, Zalo', group: 'Khác' },
@@ -172,6 +176,30 @@ const defaults: Record<BlockType, () => Record<string, any>> = {
     show_name: true,
     show_caption: true,
     items: [{ name: 'Khách hàng', caption: '', url: '' }]
+  }),
+  // Hạn kết thúc mặc định: 3 ngày nữa (chủ shop đổi ở bảng cài đặt; hạn là THẬT, hết giờ thì ẩn / báo kết thúc)
+  countdown: () => ({
+    heading: 'Flash sale sắp kết thúc',
+    subtitle: 'Nhanh tay đặt hàng trước khi hết giờ!',
+    end_at: new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString(),
+    expired_mode: 'message', // message: hiện dòng "đã kết thúc" | hide: ẩn cả section với khách
+    expired_text: 'Chương trình đã kết thúc.',
+    button_text: 'Mua ngay',
+    button_link: '#products',
+    show_days: true
+  }),
+  popup: () => ({
+    heading: 'Tặng bạn mã giảm giá',
+    text: 'Đăng ký email để nhận mã giảm giá cho đơn hàng đầu tiên.',
+    code: '',
+    collect_email: true,
+    button_text: 'Nhận mã giảm giá',
+    success_text: 'Cảm ơn bạn! Đây là mã giảm giá của bạn:',
+    image_url: '',
+    trigger: 'delay', // delay: sau N giây | scroll: khi cuộn tới N% trang | exit: khi chuột rời lên mép trên (điện thoại: sau 20 giây)
+    delay_seconds: 5,
+    scroll_percent: 40,
+    show_again_days: 7
   }),
   cta: () => ({
     title: 'Sẵn sàng đặt hàng?',

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 // Giỏ hàng trượt ra từ bên phải
-import { watch } from 'vue'
+import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { track } from '../../lib/analytics'
 import { Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-vue-next'
+import FreeShipBar from './FreeShipBar.vue'
+import { loadFreeShipFrom } from '../../lib/checkoutConfig'
 import { lineKey, useCart } from '../../lib/cart'
 import { money, t, variantLabel } from '../../lib/i18n'
 import type { PublicProduct } from '../../types/store'
@@ -19,6 +21,14 @@ const router = useRouter()
 const cart = useCart(props.slug)
 // Thống kê: khách mở giỏ hàng
 watch(() => cart.state.open, (open) => open && track('cart_open', { v: cart.subtotal.value }))
+// Thanh "mua thêm X để miễn phí ship": lấy mức miễn phí của cửa hàng khi khách mở giỏ
+const freeShipFrom = ref(0)
+watch(
+  () => cart.state.open,
+  async (open) => {
+    if (open) freeShipFrom.value = await loadFreeShipFrom(props.slug)
+  }
+)
 
 function checkout() {
   cart.state.open = false
@@ -72,6 +82,7 @@ function viewCart() {
             </li>
           </ul>
           <div class="space-y-3 border-t border-slate-100 p-5">
+            <FreeShipBar :subtotal="cart.subtotal.value" :free-from="freeShipFrom" :accent="accent" />
             <div class="flex items-center justify-between text-base">
               <span class="text-slate-600">{{ t('subtotal') }}</span>
               <span class="text-lg font-extrabold">{{ money(cart.subtotal.value) }}</span>

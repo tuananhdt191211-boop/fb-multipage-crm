@@ -14,6 +14,7 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
@@ -105,8 +106,12 @@ type ShopOrder struct {
 	AdsSent      string           `gorm:"size:10" json:"-"`                        // "" | sending | done | failed | skipped: đã gửi Purchase về Meta / GA4 chưa
 	AdsLog       string           `gorm:"size:300" json:"-"`
 	StockApplied bool             `json:"-"`
-	CreatedAt    time.Time        `gorm:"index" json:"created_at"`
-	UpdatedAt    time.Time        `json:"updated_at"`
+	// Mã giảm giá (shop_discounts.go): mã + số tiền đã giảm lúc đặt; DiscountReleased = lượt dùng đã được hoàn lại vì đơn bị huỷ
+	DiscountCode     string    `gorm:"size:32" json:"discount_code"`
+	DiscountAmount   int64     `json:"discount_amount"`
+	DiscountReleased bool      `json:"-"`
+	CreatedAt        time.Time `gorm:"index" json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 func (o *ShopOrder) AfterFind(tx *gorm.DB) error {
@@ -161,6 +166,7 @@ type SiteSubscriber struct {
 
 func migrateShopTables(db *gorm.DB) {
 	_ = db.AutoMigrate(&ShopOrder{}, &ShopPaymentSettings{}, &SiteSubscriber{}, &OrderPaymentProof{})
+	migrateDiscounts(db)
 }
 
 // ----------------------------------------------------------------- Tiện ích
@@ -345,11 +351,12 @@ type createOrderReq struct {
 	Note          string `json:"note"`
 	PaymentMethod string `json:"payment_method"`
 	// Zelle / Venmo / Check: tên khách ghi trên giao dịch + mã ảnh đã tải lên qua /public/payment-proofs (bắt buộc)
-	PayerName  string   `json:"payer_name"`
-	ProofRefs  []string `json:"proof_refs"`
-	ReturnBase string   `json:"return_base"` // origin của web công khai, để VNPay chuyển khách về
-	Currency   string   `json:"currency"`    // tiền tệ khách đang xem (PayPal / Stripe)
-	TrackSID   string   `json:"track_sid"`   // mã phiên của bộ thống kê (không bắt buộc)
+	PayerName    string   `json:"payer_name"`
+	ProofRefs    []string `json:"proof_refs"`
+	DiscountCode string   `json:"discount_code"` // mã giảm giá khách đã nhập / được tự áp dụng (máy chủ tra lại và tính lại)
+	ReturnBase   string   `json:"return_base"`   // origin của web công khai, để VNPay chuyển khách về
+	Currency     string   `json:"currency"`      // tiền tệ khách đang xem (PayPal / Stripe)
+	TrackSID     string   `json:"track_sid"`     // mã phiên của bộ thống kê (không bắt buộc)
 	// Mã click quảng cáo (fbc / gclid...) + đã đồng ý cookie chưa: để gửi đơn về Meta / Google (site_tracking.go)
 	Attr *orderAttr `json:"attr"`
 }
@@ -565,7 +572,26 @@ func (h *StorefrontHandler) CreatePublicOrder(c *gin.Context) {
 		items = append(items, ShopOrderItem{ProductID: p.ID, Name: p.Name, ImageURL: p.ImageURL, Price: p.Price, Qty: q, LineTotal: line})
 	}
 	ship := shippingFor(ps, subtotal)
-	total := subtotal + ship
+	// Mã giảm giá: tra lại và tính lại ở máy chủ (không tin số tiền giảm từ trình duyệt)
+	var disc *ShopDiscount
+	var discAmt int64
+	if code := normalizeDiscountCode(req.DiscountCode); code != "" {
+		d, found := h.findDiscount(sf.ID, code)
+		reason := discNotFound
+		if found {
+			discAmt, reason = d.compute(subtotal, ship, time.Now())
+			disc = d
+		}
+		if reason != "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": discountReasonText(reason, d), "discount_error": reason})
+			return
+		}
+	}
+	total := subtotal + ship - discAmt
+	if total <= 0 && req.PaymentMethod != "cod" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Đơn 0đ không thanh toán online được, vui lòng chọn thanh toán khi nhận hàng (COD)."})
+		return
+	}
 	if req.PaymentMethod == "vnpay" && total < 5000 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Đơn tối thiểu 5.000đ để thanh toán VNPay."})
 		return
@@ -589,6 +615,9 @@ func (h *StorefrontHandler) CreatePublicOrder(c *gin.Context) {
 		PaymentMethod: req.PaymentMethod,
 		PaymentStatus: "unpaid",
 		Status:        "new",
+	}
+	if disc != nil {
+		o.DiscountCode, o.DiscountAmount = disc.Code, discAmt
 	}
 	if isManualMethod(o.PaymentMethod) {
 		// Khách chuyển tiền thủ công bằng USD: chốt số tiền USD theo tỉ giá lúc đặt để chủ shop đối chiếu với ảnh chuyển khoản.
@@ -630,6 +659,10 @@ func (h *StorefrontHandler) CreatePublicOrder(c *gin.Context) {
 			}
 			o.StockApplied = true
 		}
+		// Trừ lượt dùng của mã trong cùng transaction với việc tạo đơn: hai đơn cùng lúc không thể vượt giới hạn lượt dùng
+		if disc != nil && !useDiscount(tx, disc.ID) {
+			return errDiscountGone
+		}
 		if err := tx.Create(&o).Error; err != nil {
 			return err
 		}
@@ -639,6 +672,10 @@ func (h *StorefrontHandler) CreatePublicOrder(c *gin.Context) {
 		return nil
 	})
 	if err != nil {
+		if errors.Is(err, errDiscountGone) {
+			c.JSON(http.StatusConflict, gin.H{"error": "Mã giảm giá vừa hết lượt dùng hoặc bị tạm dừng.", "discount_error": discUsedUp})
+			return
+		}
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		return
 	}
@@ -757,6 +794,7 @@ func (h *StorefrontHandler) GetPublicOrder(c *gin.Context) {
 		"code": o.Code, "customer_name": o.CustomerName, "phone": o.Phone, "address": o.Address,
 		"items": o.Items, "subtotal": o.Subtotal, "shipping_fee": o.ShippingFee, "total": o.Total,
 		"payment_method": o.PaymentMethod, "payment_status": o.PaymentStatus, "status": o.Status, "payer_name": o.PayerName,
+		"discount_code": o.DiscountCode, "discount_amount": o.DiscountAmount,
 		"created_at": o.CreatedAt, "currency": o.Currency, "foreign_minor": o.ForeignMinor,
 		"foreign_decimals": currencyDecimals(o.Currency, o.PaymentMethod),
 	}})
@@ -996,8 +1034,18 @@ func (h *StorefrontHandler) UpdateOrderStatus(c *gin.Context) {
 				}
 				updates["stock_applied"] = true
 			}
+			// Huỷ đơn -> hoàn lại lượt dùng mã giảm giá (một lần); mở lại đơn đã huỷ -> trừ lại
+			if o.DiscountCode != "" {
+				if req.Status == "cancelled" && !o.DiscountReleased {
+					releaseDiscount(tx, o.StorefrontID, o.DiscountCode)
+					updates["discount_released"] = true
+				} else if o.Status == "cancelled" && o.DiscountReleased {
+					reuseDiscount(tx, o.StorefrontID, o.DiscountCode)
+					updates["discount_released"] = false
+				}
+			}
 		}
-		// Đơn COD / Zelle / Venmo / Check: chủ shop đánh dấu đã thu tiền
+		//Đơn COD / Zelle / Venmo / Check: chủ shop đánh dấu đã thu tiền
 		if req.PaymentStatus == "paid" && (o.PaymentMethod == "cod" || isManualMethod(o.PaymentMethod)) && o.PaymentStatus != "paid" {
 			now := time.Now()
 			updates["payment_status"] = "paid"

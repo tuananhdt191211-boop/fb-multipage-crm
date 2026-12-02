@@ -41,6 +41,8 @@ import { customerState, useCustomer } from '../../lib/customer'
 import EditableText from './EditableText.vue'
 import BannerSlider from './BannerSlider.vue'
 import NewsletterForm from './NewsletterForm.vue'
+import CountdownSection from './CountdownSection.vue'
+import DiscountPopup from './DiscountPopup.vue'
 import AccountMenu from './AccountMenu.vue'
 import ProductCarousel from './ProductCarousel.vue'
 import { readableOn } from '../../lib/color'
@@ -1383,6 +1385,19 @@ const inner = 'mx-auto w-full max-w-6xl px-5 @3xl:px-8'
             ></iframe>
           </div>
         </section>
+
+        <!-- ===================== ĐẾM NGƯỢC FLASH SALE ===================== -->
+        <CountdownSection
+          v-else-if="blk.type === 'countdown'"
+          :blk="blk"
+          :editable="editable"
+          :accent="accent"
+          :href="safeHref(blk.data.button_link, '#products')"
+          @edit="(p, v) => set(blk, p, v)"
+        />
+
+        <!-- ===================== POPUP MÃ GIẢM GIÁ (web công khai: hộp thoại; trình chỉnh sửa: thẻ + nút xem thử) ===================== -->
+        <DiscountPopup v-else-if="blk.type === 'popup'" :blk="blk" :editable="editable" :accent="accent" :site-slug="siteSlug" />
 
         <!-- ===================== KÊU GỌI HÀNH ĐỘNG & CHÂN TRANG ===================== -->
         <footer v-else-if="blk.type === 'cta'" :id="blocks.some((b) => b.type === 'contact' && b.enabled) ? undefined : 'contact'">

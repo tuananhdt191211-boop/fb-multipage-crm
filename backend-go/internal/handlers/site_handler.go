@@ -43,6 +43,8 @@ var (
 		"product_main": true, "product_description": true, "product_related": true,
 		// đánh giá sản phẩm + video khách hàng review (dùng được ở mọi trang)
 		"reviews": true, "video_reviews": true,
+		// bán hàng: đếm ngược flash sale + popup mã giảm giá (site_sales_blocks.go)
+		"countdown": true, "popup": true,
 	}
 )
 
@@ -313,6 +315,12 @@ func sanitizeBlocksJSON(raw string) (string, error) {
 
 		if blocks[i].Type == "header" {
 			normalizeHeader(blocks[i].Data)
+		}
+		if blocks[i].Type == "countdown" {
+			normalizeCountdown(blocks[i].Data)
+		}
+		if blocks[i].Type == "popup" {
+			normalizePopup(blocks[i].Data)
 		}
 		if blocks[i].Type == "video_reviews" {
 			normalizeVideoReviews(blocks[i].Data) // chuẩn hoá link YouTube / TikTok / Facebook / Instagram / file thành địa chỉ nhúng an toàn

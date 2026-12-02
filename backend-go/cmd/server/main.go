@@ -135,6 +135,7 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	r.GET("/api/v1/storefront/media/:mid", storefrontHandler.ServeSiteMedia)
 	// Giỏ hàng & đặt hàng trên web công khai
 	r.GET("/api/v1/storefront/public/checkout-config", storefrontHandler.PublicCheckoutConfig)
+	r.GET("/api/v1/storefront/public/discount", storefrontHandler.PublicCheckDiscount) // xem trước số tiền giảm của một mã (giới hạn số lần thử / IP)
 	r.POST("/api/v1/storefront/public/orders", storefrontHandler.CreatePublicOrder)
 	r.POST("/api/v1/storefront/public/payment-proofs", storefrontHandler.UploadPaymentProof) // ảnh chuyển tiền Zelle / Venmo / Check
 	r.GET("/api/v1/storefront/public/orders/:code", storefrontHandler.GetPublicOrder)
@@ -220,6 +221,11 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		storefrontGroup.GET("/sites/:id/orders", storefrontHandler.ListOrders)
 		storefrontGroup.PATCH("/sites/:id/orders/:oid", storefrontHandler.UpdateOrderStatus)
 		storefrontGroup.GET("/sites/:id/orders/:oid/proofs/:pid", storefrontHandler.GetOrderProof)
+		// Mã giảm giá: ai trong nhóm cũng xem được, chỉ chủ shop tạo / sửa / xoá (ảnh hưởng doanh thu)
+		storefrontGroup.GET("/sites/:id/discounts", storefrontHandler.ListDiscounts)
+		storefrontGroup.POST("/sites/:id/discounts", middleware.OwnerOnly(), storefrontHandler.CreateDiscount)
+		storefrontGroup.PUT("/sites/:id/discounts/:did", middleware.OwnerOnly(), storefrontHandler.UpdateDiscount)
+		storefrontGroup.DELETE("/sites/:id/discounts/:did", middleware.OwnerOnly(), storefrontHandler.DeleteDiscount)
 		storefrontGroup.GET("/sites/:id/payment-settings", storefrontHandler.GetPaymentSettings)
 		storefrontGroup.PUT("/sites/:id/payment-settings", middleware.OwnerOnly(), storefrontHandler.SavePaymentSettings)
 		storefrontGroup.GET("/sites/:id/tracking", storefrontHandler.GetTracking)

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Bảng cài đặt cho section đang chọn (cột phải của trình chỉnh sửa)
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { GripVertical, Loader2, Plus, Trash2, Upload } from 'lucide-vue-next'
+import { api } from '../../lib/api'
 import ImageField from './ImageField.vue'
 import { iconChoices } from '../../lib/blockFactory'
 import { fetchMediaConfig, makeVideoPoster, uploadImageFile, uploadVideoFile } from '../../lib/productMedia'
@@ -66,6 +67,41 @@ const inp = 'w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 te
 const lbl = 'block text-xs font-bold text-slate-600'
 
 const d = () => props.block.data
+
+// ----- Đếm ngược: hạn kết thúc lưu dạng ISO (UTC), ô nhập giờ địa phương -----
+const pad2 = (n: number) => String(n).padStart(2, '0')
+function isoToLocal(iso: unknown): string {
+  const ms = Date.parse(String(iso || ''))
+  if (!Number.isFinite(ms)) return ''
+  const x = new Date(ms)
+  return `${x.getFullYear()}-${pad2(x.getMonth() + 1)}-${pad2(x.getDate())}T${pad2(x.getHours())}:${pad2(x.getMinutes())}`
+}
+function setEndLocal(v: string) {
+  const ms = Date.parse(v) // dạng YYYY-MM-DDTHH:mm không có múi giờ = giờ địa phương
+  d().end_at = v && Number.isFinite(ms) ? new Date(ms).toISOString() : ''
+}
+function endIn(days: number) {
+  d().end_at = new Date(Date.now() + days * 86400_000).toISOString()
+}
+
+// ----- Popup mã giảm giá: gợi ý các mã đang có của website, cảnh báo nếu gõ mã chưa tạo -----
+const discountCodes = ref<{ code: string; label: string }[]>([])
+const discountsLoaded = ref(false)
+async function loadDiscountCodes() {
+  if (props.block.type !== 'popup' || discountsLoaded.value) return
+  try {
+    const { data } = await api.get(`/storefront/sites/${props.siteId}/discounts`)
+    discountCodes.value = (data.discounts || []).filter((x: any) => !x.paused).map((x: any) => ({ code: x.code, label: x.note || '' }))
+    discountsLoaded.value = true
+  } catch {
+    /* không tải được danh sách thì thôi, không cảnh báo */
+  }
+}
+watch(() => props.block.type, loadDiscountCodes, { immediate: true })
+const popupCodeUnknown = computed(() => {
+  const c = String(d().code || '').trim().toUpperCase()
+  return discountsLoaded.value && !!c && !discountCodes.value.some((x) => x.code === c)
+})
 
 // ----- Đầu trang: hiện logo, tên chữ hay cả hai -----
 const hasLogo = computed(() => !!String(d().logo_url || props.siteLogo || '').trim())
@@ -934,6 +970,81 @@ function setStyle(key: 'bg' | 'pad' | 'css', val: string) {
         <Plus class="h-3.5 w-3.5" /> Thêm video
       </button>
       <p class="rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-500">Dùng video của khách thật (đã được khách đồng ý). Tối đa 24 video; khách chỉ thấy video có link hợp lệ. Bấm vào khung mới tải trình phát nên trang vẫn nhẹ.</p>
+    </template>
+
+    <!-- ===== Đếm ngược flash sale ===== -->
+    <template v-else-if="block.type === 'countdown'">
+      <label class="space-y-1"><span :class="lbl">Tiêu đề</span><input v-model="block.data.heading" :class="inp" /></label>
+      <label class="space-y-1"><span :class="lbl">Mô tả</span><textarea v-model="block.data.subtitle" rows="2" :class="inp" /></label>
+      <label class="space-y-1">
+        <span :class="lbl">Thời điểm kết thúc</span>
+        <input type="datetime-local" :value="isoToLocal(block.data.end_at)" :class="inp" data-testid="cd-end" @input="setEndLocal(($event.target as HTMLInputElement).value)" />
+      </label>
+      <div class="flex flex-wrap gap-1.5">
+        <button v-for="n in [1, 3, 7]" :key="n" type="button" class="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-600 hover:border-indigo-400 hover:text-indigo-700" @click="endIn(n)">Kết thúc sau {{ n }} ngày</button>
+      </div>
+      <p class="rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-500">Giờ theo múi giờ máy bạn đang dùng. Khách ở nước khác vẫn thấy đếm ngược tới đúng cùng một thời điểm. Đây là hạn thật, hết giờ thì không tự lặp lại.</p>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="space-y-1">
+          <span :class="lbl">Khi hết giờ</span>
+          <select :value="block.data.expired_mode || 'message'" :class="inp" @change="block.data.expired_mode = ($event.target as HTMLSelectElement).value">
+            <option value="message">Hiện dòng thông báo</option>
+            <option value="hide">Ẩn section với khách</option>
+          </select>
+        </label>
+        <label class="space-y-1"><span :class="lbl">Dòng thông báo</span><input v-model="block.data.expired_text" :class="inp" /></label>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="space-y-1"><span :class="lbl">Chữ trên nút</span><input v-model="block.data.button_text" :class="inp" /></label>
+        <label class="space-y-1"><span :class="lbl">Liên kết nút</span><input v-model="block.data.button_link" list="pp-page-links" placeholder="#products, https://..." :class="inp" /></label>
+      </div>
+      <label class="flex items-center gap-2 text-xs font-bold text-slate-600">
+        <input type="checkbox" :checked="block.data.show_days !== false" @change="block.data.show_days = ($event.target as HTMLInputElement).checked" /> Hiện số ngày
+      </label>
+      <label class="flex items-center gap-2 text-xs font-bold text-slate-600">
+        <input type="color" :value="block.data.text_color || '#ffffff'" class="h-7 w-9 rounded border border-slate-200" @input="block.data.text_color = ($event.target as HTMLInputElement).value" /> Màu chữ
+      </label>
+    </template>
+
+    <!-- ===== Popup mã giảm giá ===== -->
+    <template v-else-if="block.type === 'popup'">
+      <label class="space-y-1"><span :class="lbl">Tiêu đề</span><input v-model="block.data.heading" :class="inp" /></label>
+      <label class="space-y-1"><span :class="lbl">Mô tả</span><textarea v-model="block.data.text" rows="2" :class="inp" /></label>
+      <label class="space-y-1">
+        <span :class="lbl">Mã giảm giá sẽ hiện ra</span>
+        <input v-model="block.data.code" list="pp-discount-codes" placeholder="vd. SALE10" autocomplete="off" :class="inp" class="uppercase" data-testid="popup-code-input" />
+        <datalist id="pp-discount-codes"><option v-for="c in discountCodes" :key="c.code" :value="c.code">{{ c.label }}</option></datalist>
+      </label>
+      <p v-if="popupCodeUnknown" class="rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800" data-testid="popup-code-warn">Mã này chưa có trong danh sách mã giảm giá của website. Hãy tạo ở trang Đơn hàng → Mã giảm giá, nếu không khách sẽ nhận được một mã không dùng được.</p>
+      <p v-else-if="!block.data.code" class="rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-500">Chưa nhập mã: popup chỉ cảm ơn khách đã để lại email.</p>
+      <label class="flex items-center gap-2 text-xs font-bold text-slate-600">
+        <input type="checkbox" :checked="block.data.collect_email !== false" @change="block.data.collect_email = ($event.target as HTMLInputElement).checked" /> Xin email trước khi hiện mã
+      </label>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="space-y-1"><span :class="lbl">Chữ trên nút</span><input v-model="block.data.button_text" :class="inp" /></label>
+        <label v-if="block.data.collect_email !== false" class="space-y-1"><span :class="lbl">Lời cảm ơn (trước mã)</span><input v-model="block.data.success_text" :class="inp" /></label>
+      </div>
+      <ImageField v-model="block.data.image_url" :site-id="siteId" label="Ảnh trên popup (không bắt buộc)" />
+      <div class="space-y-1.5">
+        <span :class="lbl">Khi nào hiện popup</span>
+        <div class="flex gap-1">
+          <button
+            v-for="m in [{ v: 'delay', t: 'Sau vài giây' }, { v: 'scroll', t: 'Khi cuộn trang' }, { v: 'exit', t: 'Sắp rời trang' }]"
+            :key="m.v"
+            type="button"
+            class="flex-1 rounded-lg border px-1.5 py-1.5 text-xs font-bold"
+            :class="(block.data.trigger || 'delay') === m.v ? 'border-indigo-600 bg-indigo-50 text-indigo-700' : 'border-slate-200 text-slate-600'"
+            @click="block.data.trigger = m.v"
+          >
+            {{ m.t }}
+          </button>
+        </div>
+      </div>
+      <label v-if="(block.data.trigger || 'delay') === 'delay'" class="space-y-1"><span :class="lbl">Hiện sau (giây)</span><input v-model.number="block.data.delay_seconds" type="number" min="1" max="120" :class="inp" /></label>
+      <label v-else-if="block.data.trigger === 'scroll'" class="space-y-1"><span :class="lbl">Hiện khi cuộn tới (% trang)</span><input v-model.number="block.data.scroll_percent" type="number" min="10" max="90" :class="inp" /></label>
+      <p v-else class="rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-500">Máy tính: hiện khi chuột đưa lên mép trên trình duyệt. Điện thoại không có chuột nên hiện sau 20 giây.</p>
+      <label class="space-y-1"><span :class="lbl">Một khách thấy lại sau (ngày)</span><input v-model.number="block.data.show_again_days" type="number" min="1" max="60" :class="inp" /></label>
+      <p class="rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-500">Popup không chiếm chỗ trong trang, chỉ hiện trên website thật; bấm "Xem thử popup" trên trang để xem. Email khách để lại xem ở <b>Đơn hàng → Email đăng ký</b>. Mã khách nhận được tự áp dụng ở trang thanh toán.</p>
     </template>
 
     <!-- ===== Kêu gọi hành động ===== -->
