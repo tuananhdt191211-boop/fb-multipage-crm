@@ -67,6 +67,8 @@ const props = defineProps<{
   editable?: boolean
   selectedId?: string | null
   dragActive?: boolean
+  // Kéo bằng ngón tay / bút (cảm ứng): trình chỉnh sửa tự tính vị trí thả rồi báo ở đây (section + thả phía trên hay phía dưới nó)
+  externalDrop?: { id: string; after: boolean } | null
   theme?: SiteTheme | null
   product?: PublicProduct | null // mẫu trang sản phẩm: sản phẩm đang hiển thị (đã dịch); các section product_* dùng dữ liệu này
   rawProduct?: PublicProduct | null // bản chưa dịch của sản phẩm (giỏ hàng lưu chữ gốc)
@@ -107,6 +109,7 @@ const emit = defineEmits<{
   (e: 'drop', index: number): void
   (e: 'section-dragstart', index: number, ev: DragEvent): void
   (e: 'section-dragend'): void
+  (e: 'section-pointerdown', index: number, ev: PointerEvent): void // bấm giữ tay cầm bằng cảm ứng: bắt đầu kéo
   (e: 'add-at', index: number): void
 }>()
 
@@ -496,7 +499,7 @@ const inner = 'mx-auto w-full max-w-6xl px-5 @3xl:px-8'
       v-if="editable && !blocks.length"
       data-i18n="on"
       class="m-6 flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed py-24 text-center text-sm"
-      :class="dragActive && dropIndex === 0 ? 'border-indigo-500 bg-indigo-50 text-indigo-700' : 'border-slate-300 text-slate-500'"
+      :class="dragActive && (dropIndex === 0 || externalDrop?.id === '__empty__') ? 'border-indigo-500 bg-indigo-50 text-indigo-700' : 'border-slate-300 text-slate-500'"
     >
       <p class="font-semibold">Trang đang trống</p>
       <p class="text-xs">Kéo một section từ thư viện bên trái thả vào đây, hoặc</p>
@@ -519,22 +522,33 @@ const inner = 'mx-auto w-full max-w-6xl px-5 @3xl:px-8'
         <component :is="'style'" v-if="sectionCss(blk)">{{ sectionCss(blk) }}</component>
         <!-- ===== Khung chọn & thanh công cụ (chỉ trong trình chỉnh sửa) ===== -->
         <template v-if="editable">
-          <div v-if="dragActive && dropIndex === index" class="pointer-events-none absolute inset-x-0 -top-[3px] z-40 h-[6px] rounded-full bg-indigo-500 shadow-[0_0_0_3px_rgba(99,102,241,0.25)]" />
-          <div v-if="dragActive && dropIndex === index + 1" class="pointer-events-none absolute inset-x-0 -bottom-[3px] z-40 h-[6px] rounded-full bg-indigo-500 shadow-[0_0_0_3px_rgba(99,102,241,0.25)]" />
+          <div v-if="dragActive && (dropIndex === index || (externalDrop && externalDrop.id === blk.id && !externalDrop.after))" class="pointer-events-none absolute inset-x-0 -top-[3px] z-40 h-[6px] rounded-full bg-indigo-500 shadow-[0_0_0_3px_rgba(99,102,241,0.25)]" data-testid="drop-line" />
+          <div v-if="dragActive && (dropIndex === index + 1 || (externalDrop && externalDrop.id === blk.id && externalDrop.after))" class="pointer-events-none absolute inset-x-0 -bottom-[3px] z-40 h-[6px] rounded-full bg-indigo-500 shadow-[0_0_0_3px_rgba(99,102,241,0.25)]" data-testid="drop-line" />
           <div
             class="pointer-events-none absolute inset-0 z-30 transition-shadow"
             :class="selectedId === blk.id ? 'shadow-[inset_0_0_0_2px_rgb(79,70,229)]' : hoverId === blk.id && !dragActive ? 'shadow-[inset_0_0_0_1px_rgb(129,140,248)]' : ''"
           />
+          <!-- Khi đang kéo chỉ ẩn (invisible) chứ không gỡ khỏi trang: tay cầm đang kéo mà bị gỡ thì Chrome không báo "kết thúc kéo" và trạng thái kéo bị kẹt -->
           <div
-            v-if="(selectedId === blk.id || hoverId === blk.id) && !dragActive"
+            v-if="selectedId === blk.id || hoverId === blk.id"
             data-i18n="on"
             class="absolute left-3 top-0 z-40 flex -translate-y-1/2 items-center gap-0.5 rounded-lg bg-indigo-600 px-1 py-0.5 text-white shadow-lg"
+            :class="dragActive ? 'invisible' : ''"
             @click.stop
           >
-            <span class="cursor-grab rounded p-1 hover:bg-white/20 active:cursor-grabbing" draggable="true" title="Kéo để đổi vị trí" @dragstart="emit('section-dragstart', index, $event)" @dragend="emit('section-dragend')">
-              <GripVertical class="h-3.5 w-3.5" />
+            <!-- Cả tay cầm lẫn tên section đều kéo được (chuột: kéo thả; cảm ứng: bấm giữ rồi kéo) -->
+            <span
+              class="flex cursor-grab touch-none select-none items-center rounded hover:bg-white/10 active:cursor-grabbing"
+              draggable="true"
+              title="Kéo để đổi vị trí"
+              data-testid="section-grip"
+              @dragstart="emit('section-dragstart', index, $event)"
+              @dragend="emit('section-dragend')"
+              @pointerdown="emit('section-pointerdown', index, $event)"
+            >
+              <span class="p-1.5"><GripVertical class="h-4 w-4" /></span>
+              <span class="pr-1.5 text-[11px] font-bold">{{ blockLabels[blk.type] || blk.type }}</span>
             </span>
-            <span class="px-1 text-[11px] font-bold">{{ blockLabels[blk.type] || blk.type }}</span>
             <span v-if="!blk.enabled" class="rounded bg-white/20 px-1 text-[10px] font-semibold">Đang ẩn</span>
             <button type="button" class="rounded p-1 hover:bg-white/20 disabled:opacity-30" :disabled="index === 0" title="Lên" @click="emit('action', 'up', index)"><ArrowUp class="h-3.5 w-3.5" /></button>
             <button type="button" class="rounded p-1 hover:bg-white/20 disabled:opacity-30" :disabled="index === blocks.length - 1" title="Xuống" @click="emit('action', 'down', index)"><ArrowDown class="h-3.5 w-3.5" /></button>

@@ -6,7 +6,9 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   Copy,
   ExternalLink,
   Eye,
@@ -708,23 +710,197 @@ type DragPayload = { kind: 'new'; type: BlockType } | { kind: 'move'; index: num
 const drag = ref<DragPayload | null>(null)
 const dragActive = computed(() => drag.value !== null)
 
+// Hình "ma" đi theo chuột khi kéo: một thẻ nhỏ ghi tên section (kéo nguyên ảnh của một section dài cả nghìn px thì che hết trang, rất khó nhìn)
+function setPillDragImage(e: DragEvent, label: string) {
+  if (!e.dataTransfer) return
+  const pill = document.createElement('div')
+  pill.textContent = `⋮⋮  ${label}`
+  pill.style.cssText =
+    'position:fixed;top:-300px;left:-300px;padding:8px 14px;border-radius:12px;background:#4f46e5;color:#fff;font:700 13px system-ui,sans-serif;box-shadow:0 8px 24px rgba(79,70,229,.45);white-space:nowrap'
+  document.body.appendChild(pill)
+  e.dataTransfer.setDragImage(pill, 18, 18)
+  setTimeout(() => pill.remove(), 0)
+}
+
 function startNewDrag(type: BlockType, e: DragEvent) {
   drag.value = { kind: 'new', type }
   e.dataTransfer?.setData('text/plain', 'pp-section')
   if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copyMove'
+  setPillDragImage(e, blockLabels[type] || type)
 }
 
 function startMoveDrag(index: number, e: DragEvent) {
   drag.value = { kind: 'move', index }
   e.dataTransfer?.setData('text/plain', 'pp-section')
   if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
-  const el = document.querySelector(`[data-block-id="${blocks.value[index]?.id}"]`) as HTMLElement | null
-  if (el && e.dataTransfer) e.dataTransfer.setDragImage(el, 20, 20)
+  const b = blocks.value[index]
+  setPillDragImage(e, b ? blockLabels[b.type] || b.type : '')
 }
 
 function endDrag() {
   drag.value = null
   listDropIndex.value = null
+  canvasDrop.value = null
+}
+
+// ---------------------------------------------------------------- Kéo bằng ngón tay / bút (màn hình cảm ứng)
+// Kéo thả HTML5 không chạy trên cảm ứng (iPad, điện thoại) nên tự xử lý bằng pointer events: bấm giữ rồi kéo.
+//   - Tay cầm ⋮⋮: kéo gần như ngay (tay cầm đã khoá cuộn bằng touch-action: none).
+//   - Cả hàng section / thẻ trong thư viện: bấm giữ ~0,3 giây mới kéo, để vuốt nhanh vẫn cuộn danh sách được.
+// Vị trí thả hiện bằng cùng vạch xanh như khi kéo bằng chuột; kéo gần mép khung thì tự cuộn.
+const touchGhost = ref<{ x: number; y: number; label: string } | null>(null)
+const canvasDrop = ref<{ id: string; after: boolean } | null>(null) // vị trí thả trên trang (section + phía trên / dưới nó)
+const justDragged = ref(false) // vừa kéo xong: bỏ qua cú "bấm" ngay sau đó (không để thẻ thư viện tự thêm section)
+interface TouchDrag {
+  payload: DragPayload
+  label: string
+  eager: boolean
+  startX: number
+  startY: number
+  x: number
+  y: number
+  id: number
+  active: boolean
+  timer: number
+}
+let touch: TouchDrag | null = null
+let scrollRaf = 0
+
+function onDragPointerDown(e: PointerEvent, payload: DragPayload, label: string, holdMs = 300, eager = false) {
+  if (e.pointerType === 'mouse' || !e.isPrimary || touch) return // chuột dùng kéo thả HTML5; tay cầm xử lý trước rồi sự kiện nổi lên hàng: bỏ qua lần hai
+  touch = { payload, label, eager, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, id: e.pointerId, active: false, timer: window.setTimeout(startTouchDrag, holdMs) }
+  window.addEventListener('pointermove', onTouchMove)
+  window.addEventListener('pointerup', onTouchEnd)
+  window.addEventListener('pointercancel', onTouchCancel)
+}
+
+function startTouchDrag() {
+  if (!touch || touch.active) return
+  clearTimeout(touch.timer)
+  touch.active = true
+  drag.value = touch.payload
+  touchGhost.value = { x: touch.x, y: touch.y, label: touch.label }
+  navigator.vibrate?.(12)
+  updateTouchTarget()
+  scrollRaf = requestAnimationFrame(autoScrollTick)
+}
+
+function onTouchMove(e: PointerEvent) {
+  if (!touch || e.pointerId !== touch.id) return
+  touch.x = e.clientX
+  touch.y = e.clientY
+  if (!touch.active) {
+    const moved = Math.hypot(e.clientX - touch.startX, e.clientY - touch.startY)
+    if (touch.eager && moved > 6) startTouchDrag() // tay cầm: kéo là bắt đầu luôn
+    else if (moved > 10) cleanupTouch() // chưa giữ đủ lâu mà ngón tay đã trượt = đang cuộn trang, không phải kéo
+    return
+  }
+  touchGhost.value = { x: e.clientX, y: e.clientY, label: touch.label }
+  updateTouchTarget()
+}
+
+// Tính chỗ thả dưới ngón tay: trong danh sách ở cột trái (theo từng hàng) hoặc trên trang (theo từng section)
+function updateTouchTarget() {
+  if (!touch) return
+  const el = document.elementFromPoint(touch.x, touch.y) as HTMLElement | null
+  let list: number | null = null
+  let canvas: { id: string; after: boolean } | null = null
+  const listEl = document.querySelector('[data-list-area]') as HTMLElement | null
+  if (el && listEl && listEl.contains(el)) {
+    // Gần hàng nào nhất theo chiều dọc (cả khe giữa các hàng và vùng dưới hàng cuối)
+    const rows = Array.from(listEl.querySelectorAll<HTMLElement>('[data-list-row]'))
+    list = rows.length
+    for (const r of rows) {
+      const box = r.getBoundingClientRect()
+      if (touch.y < box.top + box.height / 2) {
+        list = Number(r.dataset.listRow)
+        break
+      }
+    }
+  } else if (el?.closest('[data-canvas-area]')) {
+    const sec = el.closest('[data-pp-sec]') as HTMLElement | null
+    if (sec?.dataset.ppSec) {
+      const box = sec.getBoundingClientRect()
+      canvas = { id: sec.dataset.ppSec, after: touch.y >= box.top + box.height / 2 }
+    } else if (!blocks.value.length) {
+      canvas = { id: '__empty__', after: false }
+    }
+  }
+  listDropIndex.value = list
+  canvasDrop.value = canvas
+}
+
+function autoScrollTick() {
+  if (!touch?.active) return
+  const sc = (document.elementFromPoint(touch.x, touch.y) as HTMLElement | null)?.closest('[data-scroll]') as HTMLElement | null
+  if (sc) {
+    const box = sc.getBoundingClientRect()
+    const edge = 56
+    let dy = 0
+    if (touch.y < box.top + edge) dy = -Math.ceil((box.top + edge - touch.y) / 4)
+    else if (touch.y > box.bottom - edge) dy = Math.ceil((touch.y - (box.bottom - edge)) / 4)
+    if (dy) {
+      sc.scrollTop += Math.max(-18, Math.min(18, dy))
+      updateTouchTarget()
+    }
+  }
+  scrollRaf = requestAnimationFrame(autoScrollTick)
+}
+
+function onTouchEnd(e: PointerEvent) {
+  if (!touch || e.pointerId !== touch.id) return
+  const wasActive = touch.active
+  if (wasActive) {
+    let index: number | null = null
+    if (listDropIndex.value !== null) index = listDropIndex.value
+    else if (canvasDrop.value) {
+      if (canvasDrop.value.id === '__empty__') index = 0
+      else {
+        const r = blocks.value.findIndex((b) => b.id === canvasDrop.value!.id)
+        if (r >= 0) index = canvasDrop.value.after ? r + 1 : r
+      }
+    }
+    if (index !== null) dropAt(index)
+    else endDrag() // thả ra ngoài: huỷ
+    justDragged.value = true
+    setTimeout(() => (justDragged.value = false), 400)
+  }
+  cleanupTouch()
+}
+
+function onTouchCancel(e: PointerEvent) {
+  if (!touch || e.pointerId !== touch.id) return
+  if (touch.active) endDrag()
+  cleanupTouch()
+}
+
+function cleanupTouch() {
+  if (touch) clearTimeout(touch.timer)
+  touch = null
+  cancelAnimationFrame(scrollRaf)
+  touchGhost.value = null
+  canvasDrop.value = null
+  window.removeEventListener('pointermove', onTouchMove)
+  window.removeEventListener('pointerup', onTouchEnd)
+  window.removeEventListener('pointercancel', onTouchCancel)
+}
+
+// Đang kéo bằng cảm ứng thì không cho trang cuộn theo ngón tay, và không hiện menu chuột phải / chọn chữ khi giữ
+function onDocTouchMove(e: TouchEvent) {
+  if (touch?.active && e.cancelable) e.preventDefault()
+}
+function onDocContextMenu(e: Event) {
+  if (touch) e.preventDefault()
+}
+
+const sectionLabelAt = (i: number) => {
+  const b = blocks.value[i]
+  return b ? blockLabels[b.type] || b.type : ''
+}
+
+function onCatalogClick(type: BlockType) {
+  if (justDragged.value) return
+  insertBlock(type, blocks.value.length)
 }
 
 function dropAt(index: number) {
@@ -790,8 +966,18 @@ function onKeydown(e: KeyboardEvent) {
   } else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) {
     e.preventDefault()
     redo()
+  } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && selectedId.value) {
+    // Alt + ↑ / ↓: đổi vị trí section đang chọn (không cần kéo chuột)
+    const i = blocks.value.findIndex((b) => b.id === selectedId.value)
+    if (i >= 0) {
+      e.preventDefault()
+      onSectionAction(e.key === 'ArrowUp' ? 'up' : 'down', i)
+    }
   } else if (e.key === 'Escape') {
-    selectedId.value = null
+    if (touch?.active) {
+      endDrag() // Esc khi đang kéo bằng cảm ứng / bút: huỷ
+      cleanupTouch()
+    } else selectedId.value = null
   }
 }
 
@@ -810,11 +996,16 @@ onMounted(() => {
   load()
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('beforeunload', onBeforeUnload)
+  document.addEventListener('touchmove', onDocTouchMove, { passive: false }) // phải không-passive thì preventDefault mới chặn được cuộn
+  document.addEventListener('contextmenu', onDocContextMenu)
 })
 onBeforeUnmount(() => {
   previewLocale('vi', { markets: [], tr: {} })
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('beforeunload', onBeforeUnload)
+  document.removeEventListener('touchmove', onDocTouchMove)
+  document.removeEventListener('contextmenu', onDocContextMenu)
+  cleanupTouch()
 })
 
 // Chọn section thì tự mở bảng cài đặt; trên trang danh sách thì hiện "Section"
@@ -829,6 +1020,15 @@ watch(selectedId, (id) => {
     <datalist id="pp-page-links">
       <option v-for="o in pageLinks" :key="o.value" :value="o.value">{{ o.label }}</option>
     </datalist>
+    <!-- Thẻ đi theo ngón tay khi kéo section bằng cảm ứng -->
+    <div
+      v-if="touchGhost"
+      class="pointer-events-none fixed z-[300] flex -translate-x-1/2 -translate-y-[150%] items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-[13px] font-bold text-white shadow-2xl"
+      :style="{ left: touchGhost.x + 'px', top: touchGhost.y + 'px' }"
+      data-testid="touch-ghost"
+    >
+      <span>⋮⋮</span> <span>{{ touchGhost.label }}</span>
+    </div>
     <div v-if="loading" class="flex flex-1 items-center justify-center gap-2 text-sm text-slate-500">
       <Loader2 class="h-5 w-5 animate-spin text-indigo-600" /> Đang tải trình chỉnh sửa...
     </div>
@@ -936,30 +1136,37 @@ watch(selectedId, (id) => {
             </button>
           </div>
 
-          <div class="min-h-0 flex-1 overflow-y-auto p-3">
+          <div class="min-h-0 flex-1 overflow-y-auto p-3" data-scroll="list">
             <!-- Danh sách section -->
             <template v-if="leftTab === 'sections'">
               <p v-if="!blocks.length" class="rounded-xl border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">
                 Trang trống. Mở tab <b>Thêm</b> và kéo section vào trang.
               </p>
-              <div class="space-y-1" @drop.prevent="onListDrop">
+              <div class="space-y-1" data-list-area data-testid="section-list" @drop.prevent="onListDrop">
                 <div
                   v-for="(b, i) in blocks"
                   :key="b.id"
                   class="relative"
+                  :data-list-row="i"
                   @dragover="onListDragOver(i, $event)"
                 >
-                  <div v-if="dragActive && listDropIndex === i" class="absolute inset-x-0 -top-0.5 h-1 rounded bg-indigo-500" />
+                  <div v-if="dragActive && listDropIndex === i" class="absolute inset-x-0 -top-[3px] z-10 h-[5px] rounded-full bg-indigo-500 shadow-[0_0_0_3px_rgba(99,102,241,0.25)]" data-testid="list-drop-line" />
+                  <!-- Cả hàng kéo được (chuột: kéo thả; cảm ứng: bấm giữ rồi kéo), không chỉ tay cầm ⋮⋮ -->
                   <div
-                    class="group flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-2 text-xs"
+                    class="group flex cursor-grab select-none items-center gap-1.5 rounded-lg border px-2 py-2 text-xs active:cursor-grabbing"
                     :class="[
                       selectedId === b.id ? 'border-indigo-500 bg-indigo-50' : 'border-transparent hover:bg-slate-50',
                       drag?.kind === 'move' && drag.index === i ? 'opacity-40' : '',
                       !b.enabled ? 'text-slate-400' : ''
                     ]"
-                    @click="selectFromList(b.id)"
+                    draggable="true"
+                    :data-testid="'section-row-' + i"
+                    @click="!justDragged && selectFromList(b.id)"
+                    @dragstart="startMoveDrag(i, $event)"
+                    @dragend="endDrag"
+                    @pointerdown="onDragPointerDown($event, { kind: 'move', index: i }, blockLabels[b.type] || b.type, 300)"
                   >
-                    <span class="cursor-grab text-slate-300 group-hover:text-slate-500" draggable="true" @dragstart="startMoveDrag(i, $event)" @dragend="endDrag">
+                    <span class="touch-none rounded p-0.5 text-slate-300 group-hover:text-slate-500" title="Kéo để đổi vị trí" @pointerdown="onDragPointerDown($event, { kind: 'move', index: i }, blockLabels[b.type] || b.type, 120, true)">
                       <GripVertical class="h-4 w-4" />
                     </span>
                     <span class="min-w-0 flex-1">
@@ -970,17 +1177,24 @@ watch(selectedId, (id) => {
                       </span>
                       <span class="block truncate text-[11px] text-slate-400">{{ b.data.title || b.data.heading || b.data.brand_name || '' }}</span>
                     </span>
-                    <button class="rounded p-1 opacity-0 hover:bg-slate-200 group-hover:opacity-100" :title="b.enabled ? 'Ẩn' : 'Hiện'" @click.stop="onSectionAction('hide', i)">
+                    <!-- Nút thao tác hiện khi rê chuột HOẶC khi hàng đang chọn (màn hình cảm ứng không có "rê chuột") -->
+                    <button class="rounded p-1 hover:bg-slate-200 disabled:opacity-20" :class="selectedId === b.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'" :disabled="i === 0" title="Lên (Alt + ↑)" :data-testid="'row-up-' + i" @click.stop="onSectionAction('up', i)">
+                      <ArrowUp class="h-3.5 w-3.5" />
+                    </button>
+                    <button class="rounded p-1 hover:bg-slate-200 disabled:opacity-20" :class="selectedId === b.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'" :disabled="i === blocks.length - 1" title="Xuống (Alt + ↓)" :data-testid="'row-down-' + i" @click.stop="onSectionAction('down', i)">
+                      <ArrowDown class="h-3.5 w-3.5" />
+                    </button>
+                    <button class="rounded p-1 hover:bg-slate-200" :class="selectedId === b.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'" :title="b.enabled ? 'Ẩn' : 'Hiện'" @click.stop="onSectionAction('hide', i)">
                       <component :is="b.enabled ? Eye : EyeOff" class="h-3.5 w-3.5" />
                     </button>
-                    <button class="rounded p-1 opacity-0 hover:bg-slate-200 group-hover:opacity-100" title="Nhân đôi" @click.stop="onSectionAction('duplicate', i)">
+                    <button class="rounded p-1 hover:bg-slate-200" :class="selectedId === b.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'" title="Nhân đôi" @click.stop="onSectionAction('duplicate', i)">
                       <Copy class="h-3.5 w-3.5" />
                     </button>
-                    <button class="rounded p-1 text-rose-600 opacity-0 hover:bg-rose-50 group-hover:opacity-100" title="Xoá" @click.stop="onSectionAction('delete', i)">
+                    <button class="rounded p-1 text-rose-600 hover:bg-rose-50" :class="selectedId === b.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'" title="Xoá" @click.stop="onSectionAction('delete', i)">
                       <Trash2 class="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <div v-if="dragActive && listDropIndex === i + 1 && i === blocks.length - 1" class="absolute inset-x-0 -bottom-0.5 h-1 rounded bg-indigo-500" />
+                  <div v-if="dragActive && listDropIndex === i + 1 && i === blocks.length - 1" class="absolute inset-x-0 -bottom-[3px] z-10 h-[5px] rounded-full bg-indigo-500 shadow-[0_0_0_3px_rgba(99,102,241,0.25)]" data-testid="list-drop-line" />
                 </div>
               </div>
               <button
@@ -989,6 +1203,7 @@ watch(selectedId, (id) => {
               >
                 <Plus class="h-3.5 w-3.5" /> Thêm section
               </button>
+              <p v-if="blocks.length > 1" class="mt-3 text-[11px] leading-relaxed text-slate-400">Kéo cả hàng để đổi vị trí (iPad / điện thoại: bấm giữ rồi kéo). Hoặc chọn một hàng rồi bấm Alt + ↑ / ↓.</p>
             </template>
 
             <!-- Thư viện section: kéo thả vào trang -->
@@ -1031,10 +1246,12 @@ watch(selectedId, (id) => {
                   v-for="m in g.items"
                   :key="m.type"
                   draggable="true"
-                  class="cursor-grab rounded-xl border border-slate-200 bg-white p-2.5 transition hover:border-indigo-400 hover:shadow-sm active:cursor-grabbing"
+                  class="cursor-grab select-none rounded-xl border border-slate-200 bg-white p-2.5 transition hover:border-indigo-400 hover:shadow-sm active:cursor-grabbing"
+                  :data-testid="'catalog-' + m.type"
                   @dragstart="startNewDrag(m.type, $event)"
                   @dragend="endDrag"
-                  @click="insertBlock(m.type, blocks.length)"
+                  @pointerdown="onDragPointerDown($event, { kind: 'new', type: m.type }, m.label, 300)"
+                  @click="onCatalogClick(m.type)"
                 >
                   <div class="flex items-center gap-1.5 text-xs font-extrabold">
                     <GripVertical class="h-3.5 w-3.5 text-slate-300" /> {{ m.label }}
@@ -1105,7 +1322,7 @@ watch(selectedId, (id) => {
         </aside>
 
         <!-- ================= Khung xem trước / chỉnh sửa ================= -->
-        <div class="min-h-0 flex-1 overflow-auto p-3 sm:p-5" @click.self="selectBlock(null)">
+        <div class="min-h-0 flex-1 overflow-auto p-3 sm:p-5" data-scroll="canvas" data-canvas-area data-testid="canvas-scroll" @click.self="selectBlock(null)">
           <div
             class="mx-auto min-h-full overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200 transition-[max-width] duration-300"
             :style="{ maxWidth: deviceWidth === '100%' ? '1200px' : deviceWidth }"
@@ -1135,6 +1352,7 @@ watch(selectedId, (id) => {
               :editable="!previewing"
               :selected-id="selectedId"
               :drag-active="dragActive"
+              :external-drop="canvasDrop"
               @select="selectBlock"
               @edit="onInlineEdit"
               :menus="canvasMenus"
@@ -1142,6 +1360,7 @@ watch(selectedId, (id) => {
               @drop="(i) => dropAt(realIdx(i))"
               @section-dragstart="(i, e) => startMoveDrag(realIdx(i), e)"
               @section-dragend="endDrag"
+              @section-pointerdown="(i, e) => onDragPointerDown(e, { kind: 'move', index: realIdx(i) }, sectionLabelAt(realIdx(i)), 120, true)"
               @add-at="(i) => openPicker(realIdx(i))"
             />
           </div>

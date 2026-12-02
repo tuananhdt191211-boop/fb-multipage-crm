@@ -11,7 +11,7 @@ Code comments, UI text and docs are written in **Vietnamese**; the user writes V
 explicitly says so ("có").
 
 `docs/*.md` has one design doc per feature area (tenancy, site-pages, site-seo, product-templates, product-variants, media-storage, analytics,
-ad-tracking, inbox-crm, legal-pages, site-shop-pages, manual-payments). Read the relevant one before changing that area — they record invariants and gotchas.
+ad-tracking, inbox-crm, legal-pages, site-shop-pages, manual-payments, site-editor-drag). Read the relevant one before changing that area — they record invariants and gotchas.
 
 ## Commands
 
