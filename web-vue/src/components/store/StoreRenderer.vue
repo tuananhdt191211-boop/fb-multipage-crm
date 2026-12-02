@@ -106,7 +106,7 @@ watchEffect(() => ensureFonts(usedFonts(props.theme, props.blocks)))
 
 const emit = defineEmits<{
   (e: 'select', id: string | null): void
-  (e: 'edit', id: string, path: (string | number)[], value: string | boolean): void
+  (e: 'edit', id: string, path: (string | number)[], value: unknown): void
   (e: 'action', kind: 'up' | 'down' | 'duplicate' | 'hide' | 'delete', index: number): void
   (e: 'drop', index: number): void
   (e: 'section-dragstart', index: number, ev: DragEvent): void
@@ -1355,7 +1355,8 @@ const inner = 'mx-auto w-full max-w-6xl px-5 @3xl:px-8'
         <!-- ===================== MẪU TRANG SẢN PHẨM ===================== -->
         <section v-else-if="blk.type === 'product_main'" id="product-main">
           <div :class="inner" class="py-8 @3xl:py-12">
-            <ProductMain v-if="product" :blk="blk" :product="product" :raw-product="rawProduct" :accent="accent" :site-slug="siteSlug" :editable="editable" />
+            <!-- patch: kéo thả bố cục bên trong section (thứ tự các phần, đổi bên ảnh, ẩn / hiện) -->
+            <ProductMain v-if="product" :blk="blk" :product="product" :raw-product="rawProduct" :accent="accent" :site-slug="siteSlug" :editable="editable" @patch="(o) => Object.entries(o).forEach(([k, v]) => emit('edit', blk.id, [k], v))" />
             <p v-else-if="editable" class="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">Section này chỉ hiện trong mẫu trang sản phẩm.</p>
           </div>
         </section>

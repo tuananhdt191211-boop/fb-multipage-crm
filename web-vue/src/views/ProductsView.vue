@@ -3,7 +3,7 @@
 // SKU, thẻ, nguồn hàng), nhân bản, nhập từ AliExpress / 1688 / link bất kỳ.
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Copy, ExternalLink, Film, Loader2, PackageSearch, Pencil, Plus, Search, Tags, Trash2, X } from 'lucide-vue-next'
+import { ArrowLeft, Copy, ExternalLink, Film, LayoutTemplate, Loader2, PackageSearch, Pencil, Plus, Search, Star, Tags, Trash2, X } from 'lucide-vue-next'
 import { api } from '../lib/api'
 import { adminMoney, adminMoneyTitle } from '../lib/uiI18n'
 import { formatVnd } from '../lib/format'
@@ -16,6 +16,8 @@ import ProductMediaManager from '../components/store/ProductMediaManager.vue'
 import ProductImportDialog, { type ImportResult } from '../components/store/ProductImportDialog.vue'
 import ProductVariantsEditor from '../components/store/ProductVariantsEditor.vue'
 import CategoryManager from '../components/store/CategoryManager.vue'
+import ReviewImportDialog from '../components/store/ReviewImportDialog.vue'
+import { reviewApi, type ReviewDraft } from '../lib/reviews'
 import type { AdminCategory } from '../lib/categories'
 import { fromRows, rebuildVariants, toPayload, validateVariants, type VariantDefaults } from '../lib/variants'
 import type { AdminProduct, AdminProductLite, AdminVariant, ProductOption, Site } from '../types/store'
@@ -149,15 +151,44 @@ function toggleFormCategory(id: number) {
   form.value.category_ids = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]
 }
 
-function openForm(f: ProductForm, id: number | null, note = '') {
+function openForm(f: ProductForm, id: number | null, note = '', reviews: ReviewDraft[] = []) {
   editingId.value = id
   form.value = f
   importedFrom.value = note
   tagInput.value = ''
   errorMsg.value = ''
   snapshot = JSON.stringify(f)
+  pendingReviews.value = reviews
+  reviewStats.value = null
   showForm.value = true
+  if (id) void loadReviewStats(id)
 }
+
+// ----- Đánh giá của sản phẩm -----
+// pendingReviews: đánh giá đã chọn (nhập kèm sản phẩm / lấy từ nguồn) nhưng CHƯA lưu — lưu ngay sau khi lưu sản phẩm
+const pendingReviews = ref<ReviewDraft[]>([])
+const reviewStats = ref<{ count: number; avg: number } | null>(null)
+const showReviewImport = ref(false)
+async function loadReviewStats(pid: number) {
+  try {
+    const r = await reviewApi.list(siteId.value, { product_id: pid, limit: 1 })
+    if (editingId.value === pid) reviewStats.value = { count: r.total, avg: r.stats?.avg || 0 }
+  } catch {
+    reviewStats.value = null
+  }
+}
+function onReviewsPicked(list: ReviewDraft[]) {
+  showReviewImport.value = false
+  pendingReviews.value = [...pendingReviews.value, ...list]
+}
+function onReviewsSaved() {
+  showReviewImport.value = false
+  if (editingId.value) void loadReviewStats(editingId.value)
+}
+const pendingAvg = computed(() => {
+  const l = pendingReviews.value
+  return l.length ? Math.round((l.reduce((a, r) => a + r.rating, 0) / l.length) * 10) / 10 : 0
+})
 
 function openCreate() {
   openForm(emptyForm(), null)
@@ -211,13 +242,15 @@ function onImported(r: ImportResult) {
   openForm(
     f,
     null,
-    f.variants.length
+    (f.variants.length
       ? `Đã nhập dữ liệu và tạo ${f.variants.length} biến thể — hãy xem lại tên, ảnh, mô tả, giá và tồn kho từng biến thể rồi bấm Lưu. Sản phẩm đang ở trạng thái ẨN cho tới khi bạn bật bán.`
-      : 'Đã nhập dữ liệu — hãy xem lại tên, giá, ảnh, mô tả rồi bấm Lưu. Sản phẩm đang ở trạng thái ẨN cho tới khi bạn bật bán.'
+      : 'Đã nhập dữ liệu — hãy xem lại tên, giá, ảnh, mô tả rồi bấm Lưu. Sản phẩm đang ở trạng thái ẨN cho tới khi bạn bật bán.') +
+      (r.reviews.length ? ` ${r.reviews.length} đánh giá sẽ được thêm vào trang sản phẩm khi bạn bấm Lưu.` : ''),
+    r.reviews
   )
 }
 
-const dirty = computed(() => showForm.value && JSON.stringify(form.value) !== snapshot)
+const dirty = computed(() => showForm.value && (JSON.stringify(form.value) !== snapshot || pendingReviews.value.length > 0))
 
 function closeForm() {
   if (dirty.value && !window.confirm('Bạn có thay đổi chưa lưu. Đóng và bỏ các thay đổi?')) return
@@ -300,6 +333,18 @@ async function save() {
       editingId.value = savedId
       return
     }
+    // Đánh giá chờ lưu (nhập kèm sản phẩm): lỗi thì giữ form mở, coi như đang sửa sản phẩm vừa tạo để bấm Lưu lại không tạo trùng
+    if (pendingReviews.value.length) {
+      try {
+        await reviewApi.bulkCreate(siteId.value, savedId, pendingReviews.value)
+        pendingReviews.value = []
+      } catch (err) {
+        editingId.value = savedId
+        snapshot = JSON.stringify(form.value)
+        errorMsg.value = apiError(err, 'Đã lưu sản phẩm nhưng chưa lưu được đánh giá. Bấm Lưu lại để thử lần nữa.')
+        return
+      }
+    }
     snapshot = JSON.stringify(form.value)
     showForm.value = false
   } catch (err) {
@@ -359,6 +404,12 @@ async function loadTemplates() {
   }
 }
 
+// Mở trình chỉnh sửa ở trang chi tiết sản phẩm (kéo thả bố cục), xem thử với sản phẩm đang sửa; tab mới để không mất form đang mở
+function editProductLayout(previewId?: number | null) {
+  const href = router.resolve({ path: `/sites/${siteId.value}/edit`, query: { page: 'product', ...(previewId ? { preview: String(previewId) } : {}) } }).href
+  window.open(href, '_blank', 'noopener')
+}
+
 function viewOnSite(p: AdminProductLite) {
   if (site.value) window.open(window.location.origin + storePath(site.value.slug, `/p/${p.id}`), '_blank', 'noopener')
 }
@@ -389,6 +440,14 @@ onMounted(() => {
             @click="showCategories = true"
           >
             <Tags class="h-4 w-4" /> Danh mục<span v-if="categories.length" class="text-slate-400">({{ categories.length }})</span>
+          </button>
+          <button
+            class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50"
+            data-testid="edit-product-layout"
+            title="Kéo thả bố cục trang chi tiết sản phẩm trong trình chỉnh sửa website"
+            @click="editProductLayout(products[0]?.id)"
+          >
+            <LayoutTemplate class="h-4 w-4" /> Bố cục trang sản phẩm
           </button>
           <button
             class="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-white px-4 py-2 text-sm font-bold text-emerald-700 hover:bg-emerald-50"
@@ -589,6 +648,23 @@ onMounted(() => {
               <p class="text-[11px] leading-relaxed text-slate-400">Ở trình chỉnh sửa website, section “Sản phẩm” có thể chọn chỉ hiện các sản phẩm theo thẻ (vd. “bán chạy”, “khuyến mãi”). Thẻ nằm trong dữ liệu công khai của website.</p>
             </section>
 
+            <section class="space-y-2 rounded-2xl border border-slate-200 bg-white p-5" data-testid="product-reviews">
+              <h3 class="flex items-center gap-1.5 text-sm font-extrabold"><Star class="h-4 w-4 text-amber-500" /> Đánh giá</h3>
+              <p v-if="reviewStats && reviewStats.count" class="text-xs text-slate-600">
+                Đang có <b>{{ reviewStats.count }}</b> đánh giá · trung bình <b>{{ reviewStats.avg.toFixed(1) }}★</b>
+              </p>
+              <p v-else-if="editingId && reviewStats" class="text-xs text-slate-500">Sản phẩm chưa có đánh giá.</p>
+              <div v-if="pendingReviews.length" class="flex items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="pending-reviews">
+                <span><b>{{ pendingReviews.length }}</b> đánh giá ({{ pendingAvg }}★) sẽ được thêm khi bấm Lưu</span>
+                <button type="button" class="shrink-0 font-bold text-rose-600 hover:underline" @click="pendingReviews = []">Bỏ</button>
+              </div>
+              <button type="button" class="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:border-emerald-400 hover:text-emerald-700" data-testid="product-reviews-import" @click="showReviewImport = true">
+                {{ form.source_url ? 'Lấy đánh giá từ trang nguồn' : 'Nhập đánh giá (AliExpress / 1688 / CSV)' }}
+              </button>
+              <router-link v-if="editingId" :to="`/sites/${siteId}/reviews`" class="block text-center text-[11px] font-bold text-slate-500 hover:text-emerald-700 hover:underline">Quản lý / sửa đánh giá</router-link>
+              <p class="text-[11px] leading-relaxed text-slate-400">Đánh giá hiện ở section “Đánh giá” của trang chi tiết sản phẩm này, luôn ghi rõ nguồn.</p>
+            </section>
+
             <section class="space-y-2 rounded-2xl border border-slate-200 bg-white p-5" data-testid="product-template">
               <h3 class="text-sm font-extrabold">Mẫu trang sản phẩm</h3>
               <select v-model.number="form.page_template_id" data-testid="product-template-select" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
@@ -596,6 +672,9 @@ onMounted(() => {
                 <option v-for="tp in productTemplates" :key="tp.id" :value="tp.id">{{ tp.title }}</option>
               </select>
               <p class="text-[11px] leading-relaxed text-slate-400">Chọn bố cục trang cho riêng sản phẩm này (vd. trang bán hàng dài). Thiết kế mẫu ở trình chỉnh sửa website → chọn trang → "Thêm trang" → Mẫu trang sản phẩm.</p>
+              <button type="button" class="inline-flex items-center gap-1 text-xs font-bold text-indigo-700 hover:underline" data-testid="product-edit-layout" @click="editProductLayout(editingId)">
+                <LayoutTemplate class="h-3.5 w-3.5" /> Kéo thả bố cục trang chi tiết
+              </button>
             </section>
 
             <section class="space-y-2 rounded-2xl border border-slate-200 bg-white p-5" data-testid="product-categories">
@@ -646,5 +725,18 @@ onMounted(() => {
     </div>
 
     <ProductImportDialog v-if="showImport" :site-id="siteId" @close="showImport = false" @apply="onImported" />
+    <!-- Sản phẩm đã lưu: lưu đánh giá thẳng vào sản phẩm; sản phẩm mới: chỉ chọn, lưu cùng sản phẩm -->
+    <ReviewImportDialog
+      v-if="showReviewImport && showForm"
+      :site-id="siteId"
+      :products="editingId ? [{ id: editingId, name: form.name }] : []"
+      :default-product-id="editingId || 0"
+      :default-url="form.source_url"
+      :pick-only="!editingId"
+      lock-product
+      @close="showReviewImport = false"
+      @picked="onReviewsPicked"
+      @done="onReviewsSaved"
+    />
   </div>
 </template>

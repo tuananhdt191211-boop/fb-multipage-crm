@@ -177,6 +177,72 @@ export const reviewApi = {
       .then((r) => r.data)
 }
 
+// Nguồn đánh giá theo link sản phẩm gốc (aliexpress / 1688 / taobao / shopee), không nhận ra thì ''
+export function reviewSourceOf(link: string): string {
+  let host = ''
+  try {
+    host = new URL((link || '').trim()).hostname.toLowerCase()
+  } catch {
+    return ''
+  }
+  if (/(^|\.)aliexpress\.(com|us|ru)$/.test(host) || host.endsWith('.aliexpress.com')) return 'aliexpress'
+  if (host === '1688.com' || host.endsWith('.1688.com')) return '1688'
+  if (/(^|\.)(taobao|tmall)\.com$/.test(host)) return 'taobao'
+  if (/(^|\.)shopee\./.test(host)) return 'shopee'
+  return ''
+}
+
+// Mã sản phẩm AliExpress trong link (…/item/1005….html) — có thì máy chủ lấy được đánh giá trực tiếp
+export function aliexpressItemId(link: string): string {
+  const m = /\/(?:item|i)\/(\d{8,20})/.exec(link || '') || /[?&]productId=(\d{8,20})/.exec(link || '')
+  return m ? m[1]! : ''
+}
+
+// HTML dán từ trang (1688, Taobao...) → chữ thuần, giữ xuống dòng theo khối và đánh dấu ảnh khách gửi bằng [ảnh: URL] ngay cạnh
+// chữ của đúng đánh giá đó (để AI gắn ảnh vào đúng đánh giá). Bỏ avatar / logo / biểu tượng nhỏ.
+export function htmlToReviewText(html: string): string {
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  doc.querySelectorAll('script,style,noscript,svg,iframe').forEach((n) => n.remove())
+  const BLOCK = /^(P|DIV|LI|UL|OL|TR|TABLE|SECTION|ARTICLE|H[1-6]|BR|HR|DL|DT|DD|HEADER|FOOTER)$/
+  const out: string[] = []
+  const walk = (n: Node) => {
+    if (n.nodeType === Node.TEXT_NODE) {
+      out.push((n.textContent || '').replace(/\s+/g, ' '))
+      return
+    }
+    if (n.nodeType !== Node.ELEMENT_NODE) return
+    const el = n as HTMLElement
+    if (el.tagName === 'IMG') {
+      let src = el.getAttribute('src') || el.getAttribute('data-src') || ''
+      if (src.startsWith('//')) src = 'https:' + src
+      const w = Number(el.getAttribute('width')) || 0
+      if (/^https?:\/\//i.test(src) && !/avatar|logo|icon|sprite|emoji|head/i.test(src) && !(w && w < 60)) out.push(' [ảnh: ' + src + '] ')
+      return
+    }
+    const block = BLOCK.test(el.tagName)
+    if (block) out.push('\n')
+    el.childNodes.forEach(walk)
+    if (block) out.push('\n')
+  }
+  walk(doc.body)
+  return out
+    .join('')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+// Cả trang sản phẩm đã dán thường rất dài (menu, mô tả, gợi ý...) còn đánh giá nằm ở một đoạn: cắt từ chỗ bắt đầu phần đánh giá
+// (từ khoá tiếng Trung / Anh / Việt) cho vừa giới hạn máy chủ đọc (~45.000 ký tự). Không thấy từ khoá thì lấy phần đầu.
+export const MAX_REVIEW_PASTE = 45000
+const REVIEW_MARK = /(买家评价|宝贝评价|商品评价|累计评价|用户评价|评价详情|Customer Reviews|Reviews \(|Ratings? (&|and) Reviews|Feedback \(|Đánh giá sản phẩm|Đánh giá \()/i
+export function reviewSlice(text: string, max = MAX_REVIEW_PASTE): string {
+  if (text.length <= max) return text
+  const m = REVIEW_MARK.exec(text)
+  const start = m ? Math.max(0, m.index - 200) : 0
+  return text.slice(start, start + max)
+}
+
 // ----------------------------------------------------------------- Video review
 
 export interface ResolvedVideo {

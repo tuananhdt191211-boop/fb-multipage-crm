@@ -44,6 +44,16 @@ Tuỳ chọn *Tải ảnh khách về thư viện*: dùng lại `ImportSiteMedia
 (ảnh không tải được thì giữ link gốc; thẻ `<img>` dùng `referrerpolicy="no-referrer"` để chống chặn hotlink).
 Mọi gọi ra ngoài đều qua `newSafeHTTPClient` / `fetchLimited` và `allowImport`.
 
+## Lấy đánh giá kèm khi nhập sản phẩm (2026-12-02)
+
+Hộp **Nhập sản phẩm** (`ProductImportDialog.vue`), sau khi đọc xong sản phẩm, tự gọi `POST /reviews/import/preview` với `product_id = 0` (chỉ xem trước):
+link AliExpress → `mode: aliexpress` (30 đánh giá); dán trang (1688 / Taobao...) → `mode: paste` với chữ của chính trang đã dán (`htmlToReviewText` + `reviewSlice`
+cắt từ chỗ có từ khoá đánh giá cho vừa ~45.000 ký tự). Không thấy đánh giá (trang 1688 thường để đánh giá ở thẻ riêng) → nút "Dán trang đánh giá / file CSV"
+mở `ReviewImportDialog` ở chế độ `pick-only` (điền sẵn link / nguồn, không lưu, trả danh sách qua `picked`). Đánh giá đã chọn đi theo `ImportResult.reviews`
+→ form sản phẩm giữ ở `pendingReviews` (tính là "chưa lưu") → sau khi tạo sản phẩm gọi `bulk-create` với id mới; lỗi thì form ở lại, coi như đang sửa sản phẩm vừa tạo.
+Form sửa sản phẩm có khối **Đánh giá** (số đánh giá + ★ trung bình, "Lấy đánh giá từ trang nguồn" với `source_url`). Mỗi sản phẩm có đánh giá riêng và section
+`reviews` (`source: auto`) trên trang chi tiết hiện đúng đánh giá của sản phẩm đó — kể cả website chưa có mẫu (bố cục dựng sẵn nay có section này).
+
 ## Hai section
 
 **`reviews`** (`ReviewsSection.vue`): tổng quan (điểm TB + biểu đồ số sao, bấm một dòng để lọc), chip lọc (có ảnh / từng số sao, có kèm số lượng), sắp xếp, bố cục danh sách / lưới / trượt,

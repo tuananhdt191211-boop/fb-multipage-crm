@@ -7,23 +7,26 @@
 import { computed, ref } from 'vue'
 import { AlertTriangle, CheckCircle2, ClipboardPaste, FileSpreadsheet, Link2, Loader2, Pencil, Sparkles, Star, X } from 'lucide-vue-next'
 import { fetchMediaConfig, importImagesToLibrary } from '../../lib/productMedia'
-import { reviewApi, type ImportPreview, type ReviewDraft } from '../../lib/reviews'
+import { aliexpressItemId, htmlToReviewText, MAX_REVIEW_PASTE, reviewApi, reviewSourceOf, type ImportPreview, type ReviewDraft } from '../../lib/reviews'
 import { safeImg } from '../../lib/safeUrl'
 
-const props = defineProps<{ siteId: number | string; products: { id: number; name: string }[]; defaultProductId?: number }>()
-const emit = defineEmits<{ (e: 'close'): void; (e: 'done', created: number): void }>()
+// defaultUrl: link sản phẩm gốc (điền sẵn: AliExpress → tab link, 1688 / Taobao → tab dán với đúng nguồn)
+// pickOnly: sản phẩm CHƯA lưu (đang thêm mới) → không lưu ở đây mà trả danh sách đã chọn qua sự kiện `picked`; lưu cùng lúc với sản phẩm
+const props = defineProps<{ siteId: number | string; products: { id: number; name: string }[]; defaultProductId?: number; defaultUrl?: string; pickOnly?: boolean; lockProduct?: boolean }>()
+const emit = defineEmits<{ (e: 'close'): void; (e: 'done', created: number): void; (e: 'picked', reviews: ReviewDraft[]): void }>()
 
 type Tab = 'aliexpress' | 'paste' | 'csv'
-const tab = ref<Tab>('aliexpress')
+const srcOfUrl = reviewSourceOf(props.defaultUrl || '')
+const tab = ref<Tab>(srcOfUrl && srcOfUrl !== 'aliexpress' ? 'paste' : srcOfUrl === 'aliexpress' && !aliexpressItemId(props.defaultUrl || '') ? 'paste' : 'aliexpress')
 const productId = ref(props.defaultProductId || 0)
 
 // AliExpress
-const aeUrl = ref('')
+const aeUrl = ref(srcOfUrl === 'aliexpress' ? (props.defaultUrl || '').trim() : '')
 const aeCount = ref(30)
 const aeMin = ref(1)
 const aeOnlyPhotos = ref(false)
 // Dán nội dung
-const pasteSource = ref('1688')
+const pasteSource = ref(srcOfUrl || '1688')
 const pasteText = ref('')
 const pasteNote = ref('')
 // CSV
@@ -52,39 +55,7 @@ const editing = ref(-1)
 const result = ref<{ created: number; skipped: number; errors: string[] } | null>(null)
 
 // ----------------------------------------------------------------- Dán nội dung trang
-const MAX_PASTE = 45000 // máy chủ đọc tối đa ~5 đoạn × 9.000 ký tự
-function htmlToReviewText(html: string): string {
-  const doc = new DOMParser().parseFromString(html, 'text/html')
-  doc.querySelectorAll('script,style,noscript,svg,iframe').forEach((n) => n.remove())
-  const BLOCK = /^(P|DIV|LI|UL|OL|TR|TABLE|SECTION|ARTICLE|H[1-6]|BR|HR|DL|DT|DD|HEADER|FOOTER)$/
-  const out: string[] = []
-  const walk = (n: Node) => {
-    if (n.nodeType === Node.TEXT_NODE) {
-      out.push((n.textContent || '').replace(/\s+/g, ' '))
-      return
-    }
-    if (n.nodeType !== Node.ELEMENT_NODE) return
-    const el = n as HTMLElement
-    if (el.tagName === 'IMG') {
-      let src = el.getAttribute('src') || el.getAttribute('data-src') || ''
-      if (src.startsWith('//')) src = 'https:' + src
-      const w = Number(el.getAttribute('width')) || 0
-      // Ảnh khách gửi nằm ngay cạnh chữ của đúng đánh giá đó; bỏ avatar / logo / biểu tượng nhỏ
-      if (/^https?:\/\//i.test(src) && !/avatar|logo|icon|sprite|emoji|head/i.test(src) && !(w && w < 60)) out.push(' [ảnh: ' + src + '] ')
-      return
-    }
-    const block = BLOCK.test(el.tagName)
-    if (block) out.push('\n')
-    el.childNodes.forEach(walk)
-    if (block) out.push('\n')
-  }
-  walk(doc.body)
-  return out
-    .join('')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
-}
+const MAX_PASTE = MAX_REVIEW_PASTE // máy chủ đọc tối đa ~5 đoạn × 9.000 ký tự
 function onPaste(e: ClipboardEvent) {
   const cd = e.clipboardData
   if (!cd) return
@@ -181,6 +152,10 @@ async function save() {
         for (const d of picked) d.media = (d.media || []).map((m) => (m.type === 'image' && map[m.url] ? { ...m, url: map[m.url]! } : m)) // ảnh lỗi: giữ link gốc
       }
     }
+    if (props.pickOnly) {
+      emit('picked', picked)
+      return
+    }
     savingMsg.value = 'Đang lưu đánh giá...'
     result.value = await reviewApi.bulkCreate(props.siteId, productId.value, picked)
   } catch (e: any) {
@@ -222,7 +197,7 @@ const imgs = (d: ReviewDraft) => (d.media || []).filter((m) => m.type === 'image
 
       <!-- Bước 1: lấy đánh giá -->
       <div v-else-if="!inReview" class="space-y-4 p-6">
-        <label class="block space-y-1">
+        <label v-if="!lockProduct && !pickOnly" class="block space-y-1">
           <span class="block text-xs font-bold text-slate-600">Thêm đánh giá vào</span>
           <select v-model.number="productId" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" data-testid="ri-product">
             <option :value="0">Cả cửa hàng (đánh giá chung)</option>
@@ -361,7 +336,7 @@ const imgs = (d: ReviewDraft) => (d.media || []).filter((m) => m.type === 'image
           <div class="flex items-center gap-3">
             <span v-if="savingMsg" class="text-xs text-slate-500">{{ savingMsg }}</span>
             <button type="button" class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-60" :disabled="saving || !stats.n" data-testid="ri-save" @click="save">
-              <Loader2 v-if="saving" class="h-4 w-4 animate-spin" /> Lưu {{ stats.n }} đánh giá
+              <Loader2 v-if="saving" class="h-4 w-4 animate-spin" /> {{ pickOnly ? `Thêm ${stats.n} đánh giá vào sản phẩm` : `Lưu ${stats.n} đánh giá` }}
             </button>
           </div>
         </div>

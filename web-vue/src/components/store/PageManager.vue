@@ -110,6 +110,16 @@ async function create() {
   return ok
 }
 
+// Một bấm: tạo mẫu trang sản phẩm mặc định (giống bố cục có sẵn) rồi mở ra để kéo thả
+async function createProductPage() {
+  await run(async () => {
+    const { data } = await api.post<{ page: ServerPage; pages: ServerPage[] }>(base.value, { template: 'product-default', title: '', slug: '' })
+    open.value = false
+    emit('changed', data.pages, data.page.id)
+  })
+}
+defineExpose({ createProductPage })
+
 // ------------------------------------------------------------ Cài đặt một trang
 const editing = ref<SitePage | null>(null)
 const eTitle = ref('')
@@ -257,7 +267,18 @@ async function move(p: SitePage, dir: -1 | 1) {
 
         <!-- Mẫu trang sản phẩm -->
         <div class="mt-2 border-t border-slate-100 px-2 pb-1 pt-2 text-[11px] font-extrabold uppercase tracking-wide text-slate-400" data-testid="template-heading">Mẫu trang sản phẩm ({{ productTemplates.length }}/{{ maxTpl }})</div>
-        <p v-if="!productTemplates.length" class="px-2 pb-1 text-[11px] leading-snug text-slate-400">Chưa có mẫu: trang sản phẩm đang dùng bố cục có sẵn. Bấm "Thêm trang" → chọn một mẫu sản phẩm để tự thiết kế.</p>
+        <div v-if="!productTemplates.length" class="space-y-1.5 px-2 pb-1">
+          <p class="text-[11px] leading-snug text-slate-400">Chưa có mẫu: trang chi tiết sản phẩm đang dùng bố cục có sẵn.</p>
+          <button
+            type="button"
+            data-testid="product-page-customize"
+            class="flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+            :disabled="busy"
+            @click="createProductPage"
+          >
+            <Loader2 v-if="busy" class="h-3.5 w-3.5 animate-spin" /><ShoppingBag v-else class="h-3.5 w-3.5" /> Tuỳ chỉnh trang chi tiết sản phẩm
+          </button>
+        </div>
         <div
           v-for="(p, i) in productTemplates"
           :key="p.id"

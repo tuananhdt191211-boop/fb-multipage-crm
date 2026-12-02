@@ -35,7 +35,7 @@ func countPages(pages []models.StorefrontPage, product bool) int {
 
 func productMain(over map[string]interface{}) StorefrontBlock {
 	d := map[string]interface{}{
-		"layout": "gallery_left", "gallery_style": "thumbs_bottom", "gallery_ratio": "square", "gallery_zoom": true,
+		"layout": "gallery_left", "gallery_style": "thumbs_bottom", "gallery_ratio": "square", "gallery_zoom": true, "gallery_sticky": true,
 		"show_breadcrumb": true, "show_badge": true, "show_summary": false, "show_description": false,
 		"show_sku": true, "show_stock": true, "show_quantity": true, "show_buy_now": true,
 		"option_style": "buttons", "color_swatches": true, "trust_mode": "default", "sticky_mobile": false,

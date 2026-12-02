@@ -4,13 +4,18 @@
 //  - "Dán nội dung trang": mở trang sản phẩm bằng trình duyệt của bạn → Ctrl+A → Ctrl+C → dán vào đây. Chạy với mọi nguồn
 //    (trình duyệt của bạn đã vượt được captcha); AI đọc chữ, bỏ phần rác, dịch sang tiếng Việt, tách giá / phân loại.
 // Kết quả chỉ là BẢN NHÁP: bấm "Dùng dữ liệu này" sẽ mở trình sửa sản phẩm đã điền sẵn để bạn xem lại rồi mới lưu.
+// Đánh giá của chính sản phẩm đó được lấy kèm (tự chạy sau khi đọc xong sản phẩm): AliExpress lấy qua link; 1688 / Taobao / Shopee
+// tách từ nội dung trang đã dán (AI chỉ tách, không bịa). Bạn chọn đánh giá muốn giữ; chúng được lưu cùng lúc với sản phẩm
+// và hiện ở section "Đánh giá" của trang chi tiết sản phẩm đó (luôn ghi nguồn).
 import { computed, ref } from 'vue'
-import { AlertTriangle, ArrowLeft, CheckCircle2, ClipboardPaste, Link2, Loader2, Sparkles, X } from 'lucide-vue-next'
+import { AlertTriangle, ArrowLeft, CheckCircle2, ClipboardPaste, Link2, Loader2, MessageSquarePlus, Sparkles, Star, X } from 'lucide-vue-next'
 import { api } from '../../lib/api'
 import { escapeHtml, sanitizeHtml } from '../../lib/richHtml'
 import { importImagesToLibrary, type ProductMedia } from '../../lib/productMedia'
+import { aliexpressItemId, htmlToReviewText, reviewApi, reviewSlice, reviewSourceOf, sourceLabel as reviewSourceLabel, type ReviewDraft } from '../../lib/reviews'
 import { safeImg } from '../../lib/safeUrl'
 import { comboCount, fitOptions } from '../../lib/variants'
+import ReviewImportDialog from './ReviewImportDialog.vue'
 import type { ProductOption } from '../../types/store'
 
 interface Draft {
@@ -41,6 +46,7 @@ export interface ImportResult {
   sku: string
   source_url: string
   options: ProductOption[] // nhóm phân loại để tạo biến thể (rỗng = không tạo)
+  reviews: ReviewDraft[] // đánh giá đã chọn — lưu cho sản phẩm ngay sau khi sản phẩm được tạo
 }
 
 const props = defineProps<{ siteId: number | string }>()
@@ -117,12 +123,81 @@ async function analyze() {
     markup.value = isVnd ? 1 : 2.5
     recalc()
     includeOptions.value = true
+    if (!d.blocked) void fetchReviews(d)
   } catch (e: any) {
     error.value = e?.response?.data?.error || e?.message || 'Không phân tích được nội dung.'
   } finally {
     loading.value = false
   }
 }
+
+// ----------------------------------------------------------------- Đánh giá của sản phẩm (lấy kèm)
+const reviewsOn = ref(true) // thêm đánh giá đã chọn vào sản phẩm
+const reviewState = ref<'idle' | 'loading' | 'done' | 'none'>('idle')
+const reviewDrafts = ref<ReviewDraft[]>([])
+const reviewPicked = ref<Set<number>>(new Set())
+const reviewWarn = ref<string[]>([])
+const reviewTotal = ref(0) // số đánh giá sản phẩm có trên sàn (AliExpress)
+const reviewListOpen = ref(false)
+const extraOpen = ref(false) // hộp nhập đánh giá thêm (dán trang đánh giá riêng / CSV)
+let reviewRun = 0
+
+const productLink = computed(() => (draft.value?.source_url || sourceLink.value || url.value).trim())
+
+async function fetchReviews(d: Draft) {
+  const run = ++reviewRun
+  reviewDrafts.value = []
+  reviewPicked.value = new Set()
+  reviewWarn.value = []
+  reviewTotal.value = 0
+  const link = (d.source_url || sourceLink.value || url.value).trim()
+  const wantTr = translate.value && lang.value === 'vi' // máy chủ chỉ dịch đánh giá sang tiếng Việt
+  let body: Parameters<typeof reviewApi.preview>[1] | null = null
+  if (aliexpressItemId(link)) {
+    body = { mode: 'aliexpress', product_id: 0, url: link, count: 30, min_rating: 1, translate: wantTr }
+  } else if (tab.value === 'paste' && pasted.value) {
+    const text = reviewSlice(pasted.value.html ? htmlToReviewText(pasted.value.html) : pasted.value.text)
+    const src = reviewSourceOf(link) || (['aliexpress', '1688', 'taobao'].includes(d.source) ? d.source : 'other')
+    if (text.length >= 40) body = { mode: 'paste', product_id: 0, source: src, text, translate: wantTr }
+  }
+  if (!body) {
+    reviewState.value = 'none'
+    return
+  }
+  reviewState.value = 'loading'
+  try {
+    const p = await reviewApi.preview(props.siteId, body)
+    if (run !== reviewRun) return
+    reviewDrafts.value = p.reviews.map((r) => ({ ...r }))
+    reviewPicked.value = new Set(reviewDrafts.value.map((r, i) => (r.duplicate ? -1 : i)).filter((i) => i >= 0))
+    reviewWarn.value = p.warnings || []
+    reviewTotal.value = p.total_available || 0
+    reviewState.value = reviewDrafts.value.length ? 'done' : 'none'
+  } catch (e: any) {
+    if (run !== reviewRun) return
+    reviewWarn.value = [e?.response?.data?.error || 'Chưa lấy được đánh giá.']
+    reviewState.value = 'none'
+  }
+}
+function toggleReview(i: number) {
+  const s = new Set(reviewPicked.value)
+  if (s.has(i)) s.delete(i)
+  else s.add(i)
+  reviewPicked.value = s
+}
+function onExtraReviews(list: ReviewDraft[]) {
+  extraOpen.value = false
+  const start = reviewDrafts.value.length
+  reviewDrafts.value = [...reviewDrafts.value, ...list]
+  reviewPicked.value = new Set([...reviewPicked.value, ...list.map((_, i) => start + i)])
+  reviewState.value = 'done'
+  reviewsOn.value = true
+}
+const pickedReviews = computed(() => (reviewsOn.value ? [...reviewPicked.value].sort((a, b) => a - b).map((i) => reviewDrafts.value[i]!).filter(Boolean) : []))
+const pickedAvg = computed(() => {
+  const l = pickedReviews.value
+  return l.length ? Math.round((l.reduce((a, r) => a + r.rating, 0) / l.length) * 10) / 10 : 0
+})
 
 function roundVnd(x: number): number {
   if (!isFinite(x) || x <= 0) return 0
@@ -198,7 +273,8 @@ async function apply() {
     compare_price: finalCompare.value > finalPrice.value ? finalCompare.value : 0,
     cost_price: costVnd.value,
     sku: d.sku || '',
-    source_url: d.source_url || (tab.value === 'paste' ? sourceLink.value.trim() : '')
+    source_url: d.source_url || (tab.value === 'paste' ? sourceLink.value.trim() : ''),
+    reviews: pickedReviews.value.map((r) => ({ ...r }))
   })
 }
 
@@ -391,6 +467,58 @@ const sourceLabel = computed(() => (draft.value ? SOURCE_NAMES[draft.value.sourc
           <p v-if="includeOptions && optionFit.dropped.length" class="text-[11px] text-amber-700">Tối đa 3 nhóm và 100 biến thể: các nhóm còn lại sẽ được ghi vào cuối mô tả.</p>
         </div>
 
+        <!-- Đánh giá của sản phẩm (lấy kèm) -->
+        <div class="space-y-2 rounded-xl border border-slate-200 p-4" data-testid="import-reviews">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600"><Star class="h-3.5 w-3.5 text-amber-500" /> Đánh giá của sản phẩm này</span>
+            <button type="button" class="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline" data-testid="import-reviews-more" @click="extraOpen = true">
+              <MessageSquarePlus class="h-3.5 w-3.5" /> {{ reviewDrafts.length ? 'Thêm đánh giá khác' : 'Dán trang đánh giá / file CSV' }}
+            </button>
+          </div>
+
+          <p v-if="reviewState === 'loading'" class="inline-flex items-center gap-2 text-xs text-slate-500" data-testid="import-reviews-loading">
+            <Loader2 class="h-3.5 w-3.5 animate-spin text-emerald-600" /> Đang lấy đánh giá từ {{ sourceLabel }}... (bạn vẫn sửa các mục khác được)
+          </p>
+
+          <template v-else-if="reviewState === 'done'">
+            <label class="flex items-start gap-2 text-xs font-semibold text-slate-700">
+              <input v-model="reviewsOn" type="checkbox" class="mt-0.5" data-testid="import-reviews-on" />
+              <span>
+                Thêm <b>{{ reviewPicked.size }}</b>/{{ reviewDrafts.length }} đánh giá vào trang chi tiết sản phẩm
+                <template v-if="pickedAvg"> · trung bình {{ pickedAvg }}★</template>
+                <template v-if="reviewTotal"> · sản phẩm có {{ reviewTotal.toLocaleString() }} đánh giá trên sàn</template>
+              </span>
+            </label>
+            <button v-if="reviewsOn" type="button" class="text-[11px] font-bold text-slate-500 hover:text-emerald-700" data-testid="import-reviews-toggle-list" @click="reviewListOpen = !reviewListOpen">{{ reviewListOpen ? 'Thu gọn' : 'Xem và chọn từng đánh giá' }}</button>
+            <ul v-if="reviewsOn && reviewListOpen" class="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+              <li v-for="(r, i) in reviewDrafts" :key="i" class="flex items-start gap-2 rounded-lg border px-2.5 py-2 text-xs" :class="reviewPicked.has(i) ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200 opacity-60'">
+                <input type="checkbox" class="mt-0.5" :checked="reviewPicked.has(i)" :data-testid="'import-review-pick-' + i" @change="toggleReview(i)" />
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-x-1.5">
+                    <span class="text-amber-500">{{ '★'.repeat(r.rating) }}<span class="text-slate-300">{{ '★'.repeat(5 - r.rating) }}</span></span>
+                    <b class="text-slate-800">{{ r.author_name || 'Khách hàng' }}</b>
+                    <span v-if="r.duplicate" class="rounded bg-slate-200 px-1 text-[10px] font-bold text-slate-600">Đã có</span>
+                    <span v-if="r.rating_guess" class="rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-800">Chưa rõ số sao</span>
+                  </div>
+                  <p class="line-clamp-2 text-slate-600">{{ r.body }}</p>
+                  <div v-if="(r.media || []).length" class="mt-1 flex gap-1">
+                    <img v-for="(m, mi) in (r.media || []).filter((x) => x.type === 'image').slice(0, 5)" :key="mi" :src="safeImg(m.url)" alt="" loading="lazy" referrerpolicy="no-referrer" class="h-9 w-9 rounded object-cover ring-1 ring-slate-200" />
+                  </div>
+                </div>
+              </li>
+            </ul>
+            <p class="text-[11px] leading-relaxed text-slate-400">Đánh giá được lưu cùng lúc với sản phẩm, ghi rõ nguồn ({{ reviewSourceLabel(reviewDrafts[0]?.source || 'other') }}) và hiện ở section “Đánh giá” của trang sản phẩm. Sửa / ẩn sau ở trang Đánh giá.</p>
+          </template>
+
+          <p v-else-if="reviewState === 'none'" class="text-xs leading-relaxed text-slate-500" data-testid="import-reviews-none">
+            <template v-if="tab === 'paste'">Không thấy đánh giá trong nội dung đã dán (trên 1688 / Taobao phần đánh giá thường nằm ở thẻ riêng). Mở thẻ “Đánh giá” của trang đó, Ctrl+A → Ctrl+C rồi bấm “Dán trang đánh giá”.</template>
+            <template v-else>Chỉ lấy tự động được với link AliExpress. Với 1688 / Taobao / Shopee: mở phần đánh giá của sản phẩm, Ctrl+A → Ctrl+C rồi bấm “Dán trang đánh giá”.</template>
+          </p>
+          <ul v-if="reviewWarn.length && reviewState !== 'loading'" class="space-y-0.5 text-[11px] text-amber-700">
+            <li v-for="w in reviewWarn" :key="w">{{ w }}</li>
+          </ul>
+        </div>
+
         <!-- Mô tả -->
         <div class="space-y-1">
           <span class="text-xs font-bold text-slate-600">Mô tả (sẽ chỉnh tiếp trong trình sửa)</span>
@@ -405,5 +533,6 @@ const sourceLabel = computed(() => (draft.value ? SOURCE_NAMES[draft.value.sourc
         </div>
       </div>
     </div>
+    <ReviewImportDialog v-if="extraOpen" :site-id="siteId" :products="[]" :default-url="productLink" pick-only @close="extraOpen = false" @picked="onExtraReviews" />
   </div>
 </template>

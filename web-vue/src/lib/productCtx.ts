@@ -1,6 +1,6 @@
 // Ngữ cảnh sản phẩm cho các section của MẪU TRANG SẢN PHẨM (product_main, product_description, product_related):
 // ô màu (swatch), dữ liệu xem thử trong trình chỉnh sửa (sản phẩm thật hoặc sản phẩm mẫu).
-import type { AdminProduct, PublicProduct, PublicVariant } from '../types/store'
+import type { AdminProduct, PublicProduct, PublicVariant, StoreBlock } from '../types/store'
 
 // Tên màu phổ biến (tiếng Việt không dấu / tiếng Anh) → mã màu. Giá trị phân loại chứa "#rrggbb" thì dùng luôn mã đó.
 const COLORS: Record<string, string> = {
@@ -64,6 +64,66 @@ export function swatchOf(variants: PublicVariant[], p: number, value: string): S
   const color = colorOf(value)
   return color ? { color } : null
 }
+
+// ---- Bố cục bên trong section "Thông tin sản phẩm" (kéo thả từng phần) ----
+// Mỗi phần nằm ở một trong hai cột: 'info' (cột thông tin) hoặc 'gallery' (bên dưới ảnh). Thứ tự lưu ở data.info_order / data.gallery_order.
+// flag: công tắc ẩn / hiện của phần đó (không có = luôn hiện, vd. phân loại và nút mua là bắt buộc để mua được).
+export interface ProductPart {
+  k: string
+  label: string
+  flag?: string
+  def?: boolean // giá trị mặc định của công tắc khi chưa đặt
+}
+export const PRODUCT_PARTS: ProductPart[] = [
+  { k: 'title', label: 'Tên sản phẩm', flag: 'show_title' },
+  { k: 'rating', label: 'Điểm đánh giá ★', flag: 'show_rating' },
+  { k: 'price', label: 'Giá', flag: 'show_price' },
+  { k: 'summary', label: 'Tóm tắt', flag: 'show_summary', def: false },
+  { k: 'options', label: 'Chọn phân loại (Màu, Size...)' },
+  { k: 'stock', label: 'Còn hàng / hết hàng', flag: 'show_stock' },
+  { k: 'buy', label: 'Số lượng + nút mua' },
+  { k: 'trust', label: 'Dòng cam kết', flag: 'show_trust' },
+  { k: 'sku', label: 'Mã SKU', flag: 'show_sku' },
+  { k: 'description', label: 'Mô tả sản phẩm', flag: 'show_description', def: false }
+]
+const PART_KEYS = new Set(PRODUCT_PARTS.map((p) => p.k))
+
+// Thứ tự hai cột từ dữ liệu section: bỏ khoá lạ / trùng, phần chưa xếp (dữ liệu cũ) nối vào cuối cột thông tin theo thứ tự mặc định
+export function productPartLayout(data: Record<string, any> | undefined): { info: string[]; gallery: string[] } {
+  const seen = new Set<string>()
+  const clean = (v: unknown) =>
+    (Array.isArray(v) ? v : []).filter((k): k is string => typeof k === 'string' && PART_KEYS.has(k) && !seen.has(k) && !!seen.add(k))
+  const gallery = clean(data?.gallery_order)
+  const info = clean(data?.info_order)
+  for (const p of PRODUCT_PARTS) if (!seen.has(p.k)) info.push(p.k)
+  return { info, gallery }
+}
+
+export function partOn(data: Record<string, any> | undefined, k: string): boolean {
+  const p = PRODUCT_PARTS.find((x) => x.k === k)
+  if (!p?.flag) return true
+  if (k === 'trust' && data?.trust_mode === 'none') return false
+  const v = data?.[p.flag]
+  return v === undefined ? p.def !== false : v !== false
+}
+
+// Bố cục trang sản phẩm khi website CHƯA có mẫu nào (cùng các section như mẫu "product-default" ở máy chủ, site_product_templates.go)
+export const DEFAULT_PRODUCT_BLOCKS: StoreBlock[] = [
+  {
+    id: 'default-product-main',
+    type: 'product_main',
+    enabled: true,
+    data: { show_breadcrumb: true, color_swatches: true, gallery_zoom: true, gallery_sticky: true, gallery_style: 'thumbs_bottom', trust_mode: 'default' }
+  },
+  { id: 'default-product-description', type: 'product_description', enabled: true, data: { heading: '', layout: 'plain' } },
+  {
+    id: 'default-product-reviews',
+    type: 'reviews',
+    enabled: true,
+    data: { heading: '', source: 'auto', product_id: 0, layout: 'list', per_page: 6, sort: 'featured', show_summary: true, show_filters: true, show_media: true, show_variant: true, show_source: true, show_product: true }
+  },
+  { id: 'default-product-related', type: 'product_related', enabled: true, data: { count: 4 } }
+]
 
 // ---- Dữ liệu xem thử trong trình chỉnh sửa ----
 

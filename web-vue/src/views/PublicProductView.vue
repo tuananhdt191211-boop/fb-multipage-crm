@@ -11,6 +11,7 @@ import StoreRenderer from '../components/store/StoreRenderer.vue'
 import { loadPublicProductPage, loadPublicSite, localizeSite, type ProductTemplate } from '../lib/publicSite'
 import { localizeBlocks, localizeProducts, t } from '../lib/i18n'
 import { applyPublicSeo } from '../lib/seoHead'
+import { DEFAULT_PRODUCT_BLOCKS } from '../lib/productCtx'
 import type { PublicProduct, PublicSiteData, StoreBlock } from '../types/store'
 
 const route = useRoute()
@@ -30,19 +31,11 @@ const product = computed<PublicProduct | null>(() => {
   return base ? { ...base, ...full, name: full.name || base.name } : null
 })
 
-// Bố cục dựng sẵn khi website chưa có mẫu (giống trang cũ: mô tả nằm trong cột thông tin)
-const DEFAULT_BLOCKS: StoreBlock[] = [
-  {
-    id: 'default-product-main',
-    type: 'product_main',
-    enabled: true,
-    data: { show_breadcrumb: true, show_description: true, color_swatches: true, gallery_zoom: true, gallery_style: 'thumbs_bottom', trust_mode: 'default' }
-  },
-  { id: 'default-product-related', type: 'product_related', enabled: true, data: { count: 4 } }
-]
+// Bố cục dựng sẵn khi website chưa có mẫu: ảnh (dính khi cuộn) + thông tin, mô tả cả bề ngang bên dưới, đánh giá (tự ẩn khi chưa có),
+// sản phẩm liên quan — giống mẫu "Mẫu sản phẩm" (product-default) tạo trong trình chỉnh sửa (lib/productCtx.ts)
 const blocks = computed<StoreBlock[]>(() => {
   const list = template.value?.blocks.filter((b) => b.enabled !== false)
-  return list?.length ? localizeBlocks(list) : DEFAULT_BLOCKS
+  return list?.length ? localizeBlocks(list) : DEFAULT_PRODUCT_BLOCKS
 })
 const hideTop = computed(() => !!template.value?.settings.hide_header)
 const hideBottom = computed(() => !!template.value?.settings.hide_footer)

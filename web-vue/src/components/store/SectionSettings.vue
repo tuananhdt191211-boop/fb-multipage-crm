@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // Bảng cài đặt cho section đang chọn (cột phải của trình chỉnh sửa)
 import { computed, ref, watch } from 'vue'
-import { GripVertical, Loader2, Plus, Trash2, Upload } from 'lucide-vue-next'
+import { ArrowDown, ArrowLeftRight, ArrowUp, Eye, EyeOff, GripVertical, Loader2, Plus, Trash2, Upload } from 'lucide-vue-next'
 import { api } from '../../lib/api'
 import ImageField from './ImageField.vue'
 import { iconChoices } from '../../lib/blockFactory'
 import { fetchMediaConfig, makeVideoPoster, uploadImageFile, uploadVideoFile } from '../../lib/productMedia'
 import { resolveVideo } from '../../lib/reviews'
 import { menuById, newMenuId, type SiteMenu } from '../../lib/menus'
+import { partOn, PRODUCT_PARTS, productPartLayout } from '../../lib/productCtx'
 import type { PublicProduct, StoreBlock } from '../../types/store'
 
 const props = defineProps<{ block: StoreBlock; siteId: number | string; siteLogo?: string; siteColor?: string; products?: PublicProduct[]; menus?: SiteMenu[] }>()
@@ -125,17 +126,48 @@ const flag = (k: string, def = true) => (d()[k] === undefined ? def : d()[k] !==
 const setFlag = (k: string, e: Event) => (d()[k] = (e.target as HTMLInputElement).checked)
 const productMainFlags: { k: string; t: string; def: boolean }[] = [
   { k: 'show_breadcrumb', t: 'Đường dẫn "Trang chủ › Sản phẩm" phía trên', def: true },
+  { k: 'gallery_sticky', t: 'Ảnh đứng yên khi cuộn cột thông tin (máy tính)', def: true },
   { k: 'gallery_zoom', t: 'Bấm ảnh để phóng to', def: true },
   { k: 'show_badge', t: 'Nhãn giảm giá (-%) trên ảnh', def: true },
-  { k: 'show_rating', t: 'Điểm đánh giá ★ và số đánh giá cạnh tên sản phẩm', def: true },
-  { k: 'show_summary', t: 'Dòng tóm tắt dưới giá', def: false },
-  { k: 'show_stock', t: 'Báo còn hàng / hết hàng', def: true },
   { k: 'show_quantity', t: 'Ô chọn số lượng', def: true },
   { k: 'show_buy_now', t: 'Nút "Mua ngay"', def: true },
-  { k: 'show_sku', t: 'Mã SKU', def: true },
-  { k: 'show_description', t: 'Hiện mô tả ngay trong cột thông tin (không cần section Mô tả riêng)', def: false },
   { k: 'sticky_mobile', t: 'Thanh mua cố định ở đáy màn hình điện thoại', def: false }
 ]
+// ----- Bố cục bên trong "Thông tin sản phẩm": thứ tự các phần trong cột thông tin / dưới ảnh (cũng kéo thả được ngay trên trang) -----
+type PartZone = 'info' | 'gallery'
+const partLayout = computed(() => productPartLayout(d()))
+const partLabelOf = (k: string) => PRODUCT_PARTS.find((x) => x.k === k)?.label || k
+const partHasFlag = (k: string) => !!PRODUCT_PARTS.find((x) => x.k === k)?.flag
+function savePartLayout(info: string[], gallery: string[]) {
+  d().info_order = info
+  d().gallery_order = gallery
+}
+function partMove(zone: PartZone, i: number, dir: -1 | 1) {
+  const info = [...partLayout.value.info]
+  const gallery = [...partLayout.value.gallery]
+  const list = zone === 'info' ? info : gallery
+  const j = i + dir
+  if (j < 0 || j >= list.length) return
+  ;[list[i], list[j]] = [list[j]!, list[i]!]
+  savePartLayout(info, gallery)
+}
+function partSwapZone(zone: PartZone, k: string) {
+  const info = partLayout.value.info.filter((x) => x !== k)
+  const gallery = partLayout.value.gallery.filter((x) => x !== k)
+  ;(zone === 'info' ? gallery : info).push(k)
+  savePartLayout(info, gallery)
+}
+function partToggle(k: string) {
+  const f = PRODUCT_PARTS.find((x) => x.k === k)?.flag
+  if (!f) return
+  const now = partOn(d(), k)
+  d()[f] = !now
+  if (k === 'trust' && !now && d().trust_mode === 'none') d().trust_mode = 'default'
+}
+function partReset() {
+  delete d().info_order
+  delete d().gallery_order
+}
 // ----- Video khách review: nhận diện link, tải file video lên -----
 const canUploadVideo = ref(false)
 const maxVideoMb = ref(80)
@@ -1324,6 +1356,37 @@ function setStyle(key: 'bg' | 'pad' | 'css', val: string) {
     <!-- ===== Mẫu trang sản phẩm: Thông tin sản phẩm ===== -->
     <template v-else-if="block.type === 'product_main'">
       <p class="rounded-lg bg-indigo-50 px-3 py-2 text-[11px] leading-relaxed text-indigo-800">Ảnh, tên, giá, chọn Màu / Size, số lượng và nút mua của sản phẩm. Section này luôn có trong mẫu trang sản phẩm.</p>
+
+      <!-- Bố cục bên trong: thứ tự các phần -->
+      <div class="space-y-2 rounded-xl border border-slate-200 p-2.5" data-testid="pm-parts">
+        <div class="flex items-center justify-between">
+          <span :class="lbl">Bố cục bên trong</span>
+          <button type="button" class="text-[11px] font-bold text-slate-500 hover:text-indigo-700" data-testid="pm-parts-reset" @click="partReset">Về mặc định</button>
+        </div>
+        <p class="text-[11px] leading-relaxed text-slate-500">Rê chuột vào từng phần trên trang rồi <b>kéo tay cầm</b> để đổi chỗ, hoặc kéo sang cột ảnh để đặt <b>bên dưới ảnh</b>. Kéo nhãn "Ảnh sản phẩm" sang cột kia để đổi bên.</p>
+        <template v-for="zone in (['info', 'gallery'] as const)" :key="zone">
+          <div class="pt-1 text-[10px] font-extrabold uppercase tracking-wide text-slate-400">{{ zone === 'info' ? 'Cột thông tin' : 'Bên dưới ảnh' }}</div>
+          <p v-if="!partLayout[zone].length" class="rounded-lg border border-dashed border-slate-200 px-2 py-1.5 text-[11px] text-slate-400">Chưa có phần nào</p>
+          <div v-for="(k, i) in partLayout[zone]" :key="k" class="flex items-center gap-1 rounded-lg bg-slate-50 px-2 py-1 text-xs" :class="partOn(block.data, k) ? 'text-slate-700' : 'text-slate-400 line-through'" :data-testid="'pm-part-row-' + k">
+            <span class="min-w-0 flex-1 truncate font-semibold">{{ partLabelOf(k) }}</span>
+            <button type="button" class="rounded p-0.5 hover:bg-slate-200 disabled:opacity-30" :disabled="i === 0" title="Lên" @click="partMove(zone, i, -1)"><ArrowUp class="h-3.5 w-3.5" /></button>
+            <button type="button" class="rounded p-0.5 hover:bg-slate-200 disabled:opacity-30" :disabled="i === partLayout[zone].length - 1" title="Xuống" @click="partMove(zone, i, 1)"><ArrowDown class="h-3.5 w-3.5" /></button>
+            <button type="button" class="rounded p-0.5 hover:bg-slate-200" :title="zone === 'info' ? 'Đưa xuống dưới ảnh' : 'Đưa sang cột thông tin'" :data-testid="'pm-part-swap-' + k" @click="partSwapZone(zone, k)"><ArrowLeftRight class="h-3.5 w-3.5" /></button>
+            <button v-if="partHasFlag(k)" type="button" class="rounded p-0.5 hover:bg-slate-200" :title="partOn(block.data, k) ? 'Ẩn' : 'Hiện'" :data-testid="'pm-part-toggle-' + k" @click="partToggle(k)">
+              <Eye v-if="partOn(block.data, k)" class="h-3.5 w-3.5" /><EyeOff v-else class="h-3.5 w-3.5" />
+            </button>
+            <span v-else class="w-[22px]" />
+          </div>
+        </template>
+      </div>
+      <label class="space-y-1">
+        <span :class="lbl">Độ rộng cột ảnh (máy tính)</span>
+        <select :value="block.data.gallery_width || 'half'" data-testid="pm-gallery-width" :class="inp" @change="block.data.gallery_width = ($event.target as HTMLSelectElement).value">
+          <option value="narrow">Hẹp (khoảng 40%)</option>
+          <option value="half">Một nửa</option>
+          <option value="wide">Rộng (khoảng 60%)</option>
+        </select>
+      </label>
       <div class="grid grid-cols-2 gap-2">
         <label class="space-y-1">
           <span :class="lbl">Vị trí ảnh</span>

@@ -692,7 +692,7 @@ function onSectionAction(kind: 'up' | 'down' | 'duplicate' | 'hide' | 'delete', 
 }
 
 // Sửa chữ trực tiếp trên trang
-function onInlineEdit(id: string, path: (string | number)[], value: string | boolean) {
+function onInlineEdit(id: string, path: (string | number)[], value: unknown) {
   const b = blocks.value.find((x) => x.id === id)
   if (!b) return
   let target: any = b.data
@@ -992,12 +992,26 @@ onBeforeRouteLeave(() => {
   if (dirty.value && !window.confirm('Bạn có thay đổi chưa lưu. Rời trang và bỏ các thay đổi?')) return false
 })
 
-onMounted(() => {
-  load()
+// Mở thẳng trang chi tiết sản phẩm (từ trang Quản lý sản phẩm: ?page=product&preview=<id>): chọn mẫu mặc định,
+// website chưa có mẫu thì tạo mẫu "Mẫu sản phẩm" (giống bố cục có sẵn) để kéo thả ngay
+const pageMgr = ref<InstanceType<typeof PageManager> | null>(null)
+async function openProductPage(previewId = 0) {
+  const tpl = pages.value.find((p) => p.kind === 'product')
+  if (tpl) switchPage(tpl.id)
+  else await pageMgr.value?.createProductPage()
+  if (previewId && products.value.some((p) => p.id === previewId)) await loadPreviewProduct(previewId)
+}
+
+onMounted(async () => {
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('beforeunload', onBeforeUnload)
   document.addEventListener('touchmove', onDocTouchMove, { passive: false }) // phải không-passive thì preventDefault mới chặn được cuộn
   document.addEventListener('contextmenu', onDocContextMenu)
+  await load()
+  if (route.query.page === 'product' && site.value) {
+    await nextTick()
+    await openProductPage(Number(route.query.preview) || 0)
+  }
 })
 onBeforeUnmount(() => {
   previewLocale('vi', { markets: [], tr: {} })
@@ -1052,6 +1066,7 @@ watch(selectedId, (id) => {
             </div>
           </div>
           <PageManager
+            ref="pageMgr"
             :site-id="site.id"
             :site-slug="site.slug"
             :pages="pages"
