@@ -883,7 +883,7 @@ function setStyle(key: 'bg' | 'pad' | 'css', val: string) {
           <input v-model="it.url" data-testid="vr-url" placeholder="Dán link YouTube / TikTok / Facebook / Instagram / .mp4" class="min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1 text-sm" />
           <label v-if="canUploadVideo" class="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold text-slate-700 hover:border-indigo-400 hover:text-indigo-700" title="Tải file video lên">
             <Loader2 v-if="uploadingIdx === vi" class="h-3.5 w-3.5 animate-spin" /><Upload v-else class="h-3.5 w-3.5" /> Tải lên
-            <input type="file" accept="video/mp4,video/webm,video/quicktime" class="hidden" :disabled="uploadingIdx >= 0" @change="uploadReviewVideo(vi, $event)" />
+            <input type="file" accept="video/mp4,video/webm" class="hidden" :disabled="uploadingIdx >= 0" @change="uploadReviewVideo(vi, $event)" />
           </label>
         </div>
         <p v-if="videoStatus(it.url)" class="text-[11px]" :class="videoStatus(it.url)!.ok ? 'text-emerald-600' : 'text-rose-600'">{{ videoStatus(it.url)!.text }}</p>
