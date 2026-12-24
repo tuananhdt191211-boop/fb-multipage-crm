@@ -3,10 +3,12 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { AlertTriangle, ArrowDown, ArrowUp, Clapperboard, Download, Loader2, Music, Pencil, Plus, RefreshCw, Send, Sparkles, Trash2, Upload, Volume2, VolumeX } from 'lucide-vue-next'
 import AiClipDialog from '../components/video/AiClipDialog.vue'
+import BatchList from '../components/video/BatchList.vue'
+import BatchMaker from '../components/video/BatchMaker.vue'
 import PartPreview from '../components/video/PartPreview.vue'
 import PostPlanFields from '../components/video/PostPlanFields.vue'
 import { uiLocaleTag } from '../lib/uiI18n'
-import { buildOverlays, defaultSpec, fmtSeconds, mediaSrc, partSeconds, videoApi, type PostMode, type VideoClip, type VideoOverview, type VideoPart, type VideoProject } from '../lib/videoStudio'
+import { buildOverlays, defaultSpec, fmtSeconds, mediaSrc, partSeconds, videoApi, waitForEdit, type PostMode, type VideoBatch, type VideoClip, type VideoOverview, type VideoPart, type VideoProject } from '../lib/videoStudio'
 
 const data = ref<VideoOverview | null>(null)
 const loading = ref(true)
@@ -15,6 +17,8 @@ const flash = ref('')
 const busy = ref('')
 const uploading = ref<{ name: string; pct: number } | null>(null)
 const showAI = ref(false)
+const tab = ref<'one' | 'batch'>('one')
+const batchKey = ref(0) // tạo xong một loạt thì làm mới biểu mẫu
 
 const title = ref('')
 const caption = ref('')
@@ -70,7 +74,7 @@ async function load() {
   } finally {
     loading.value = false
   }
-  if (alive) timer = setTimeout(() => (document.hidden ? (timer = setTimeout(load, 15000)) : void load()), working.value ? 4000 : 30000)
+  if (alive) timer = setTimeout(() => (document.hidden ? (timer = setTimeout(load, 15000)) : void load()), working.value ? 4000 : data.value?.batches.some((b) => b.waiting) ? 15000 : 30000)
 }
 onMounted(load)
 onBeforeUnmount(() => {
@@ -111,6 +115,7 @@ async function uploadFiles(e: Event, kind: 'upload' | 'music') {
     try {
       const clip = await videoApi.upload(f, kind, (pct) => (uploading.value = { name: f.name, pct }))
       data.value?.clips.unshift(clip)
+      if (tab.value !== 'one') continue
       if (kind === 'music') spec.music_id = clip.id
       else addPart(clip)
     } catch (err) {
@@ -176,17 +181,7 @@ async function autoEdit() {
   editing.value = true
   errorMsg.value = editSummary.value = editNote.value = ''
   try {
-    let plan = await videoApi.startEdit({ clip_ids: editClipIds.value, seconds: editSeconds.value, brief: brief.value })
-    let misses = 0
-    while (alive && plan.status === 'working') {
-      await new Promise((r) => setTimeout(r, 2000))
-      try {
-        plan = await videoApi.getEdit(plan.id)
-        misses = 0
-      } catch (e: any) {
-        if (e?.response || ++misses > 5) throw e // mạng chập chờn thì hỏi lại vài lần
-      }
-    }
+    const plan = await waitForEdit(await videoApi.startEdit({ clip_ids: editClipIds.value, seconds: editSeconds.value, brief: brief.value }), () => alive)
     if (!alive) return
     if (plan.status === 'failed') {
       errorMsg.value = plan.error
@@ -274,6 +269,16 @@ async function removeProject(p: VideoProject) {
   await act(`proj-${p.id}`, () => videoApi.remove(p.id), 'Không xoá được video.')
 }
 
+function batchStarted(msg: string) {
+  say(msg)
+  batchKey.value++
+  void load()
+}
+async function removeBatch(b: VideoBatch) {
+  if (!window.confirm('Dừng và xoá cả loạt video này? Các bài đang chờ đăng cũng bị huỷ, bài đã đăng vẫn giữ nguyên.')) return
+  await act(`batch-${b.id}`, () => videoApi.removeBatch(b.id), 'Không xoá được loạt video.')
+}
+
 function state(p: VideoProject): { label: string; cls: string } {
   if (p.status === 'queued') return { label: 'Chờ dựng', cls: 'bg-slate-100 text-slate-700' }
   if (p.status === 'rendering') return { label: 'Đang dựng', cls: 'bg-sky-100 text-sky-700' }
@@ -318,7 +323,10 @@ const icon = 'rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacit
       <div v-if="loading" class="flex items-center justify-center gap-2 py-24 text-sm text-slate-500"><Loader2 class="h-5 w-5 animate-spin text-emerald-600" /> Đang tải...</div>
 
       <template v-else-if="data">
-        <div class="grid items-start gap-5 lg:grid-cols-[1fr_340px]">
+        <div class="flex gap-2">
+          <button v-for="t in ([['one', 'Tạo một video'], ['batch', 'Tạo hàng loạt']] as const)" :key="t[0]" type="button" class="rounded-xl px-4 py-2 text-sm font-bold" :class="tab === t[0] ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'" :aria-pressed="tab === t[0]" :data-testid="`tab-${t[0]}`" @click="tab = t[0]">{{ t[1] }}</button>
+        </div>
+        <div class="grid items-start gap-5" :class="tab === 'one' ? 'lg:grid-cols-[1fr_340px]' : ''">
           <div class="min-w-0 space-y-5">
             <!-- Thư viện -->
             <section :class="card">
@@ -347,7 +355,7 @@ const icon = 'rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacit
                       <span v-else-if="c.status === 'failed'" class="line-clamp-5" :title="c.error" data-i18n="skip">{{ c.error }}</span>
                       <span v-else>Tệp không còn trên máy chủ</span>
                     </div>
-                    <button v-if="c.status === 'ready' && c.url" type="button" class="absolute inset-0 flex items-center justify-center bg-slate-900/0 text-transparent transition hover:bg-slate-900/50 hover:text-white focus-visible:bg-slate-900/50 focus-visible:text-white" title="Thêm vào video" data-testid="add-part" @click="addPart(c)"><Plus class="h-7 w-7" /></button>
+                    <button v-if="tab === 'one' && c.status === 'ready' && c.url" type="button" class="absolute inset-0 flex items-center justify-center bg-slate-900/0 text-transparent transition hover:bg-slate-900/50 hover:text-white focus-visible:bg-slate-900/50 focus-visible:text-white" title="Thêm vào video" data-testid="add-part" @click="addPart(c)"><Plus class="h-7 w-7" /></button>
                     <span v-if="c.kind === 'ai'" class="pointer-events-none absolute left-1.5 top-1.5 rounded-full bg-white/90 px-1.5 text-[10px] font-extrabold text-emerald-700">AI</span>
                     <button v-if="c.status !== 'generating'" type="button" class="absolute right-1.5 top-1.5 rounded-lg bg-white/90 p-1 text-rose-600 hover:bg-white" title="Xoá tệp" @click="removeClip(c)"><Trash2 class="h-3.5 w-3.5" /></button>
                   </div>
@@ -356,8 +364,10 @@ const icon = 'rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacit
               </ul>
             </section>
 
+            <BatchMaker v-if="tab === 'batch'" :key="batchKey" :data="data" :uploading="!!uploading" @started="batchStarted" @music="uploadFiles($event, 'music')" />
+
             <!-- Các đoạn -->
-            <section :class="card">
+            <section v-if="tab === 'one'" :class="card">
               <div class="flex items-center justify-between">
                 <h2 class="text-sm font-extrabold">2. Cắt và ghép</h2>
                 <span class="text-xs font-bold" :class="tooLong ? 'text-rose-600' : 'text-slate-500'" data-testid="total">{{ fmtSeconds(total) }} / {{ fmtSeconds(data.max_seconds) }}</span>
@@ -406,7 +416,7 @@ const icon = 'rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacit
             </section>
 
             <!-- Nội dung + đăng -->
-            <section :class="card">
+            <section v-if="tab === 'one'" :class="card">
               <h2 class="text-sm font-extrabold">3. Nội dung và lịch đăng</h2>
               <div v-if="data.ai_ready && brief.trim().length >= 5">
                 <button type="button" :class="btn" :disabled="!!busy || editing" @click="writeText"><Loader2 v-if="busy === 'ai-text'" class="h-3.5 w-3.5 animate-spin" /><Sparkles v-else class="h-3.5 w-3.5 text-emerald-600" /> <span>AI viết chữ và chú thích</span></button>
@@ -418,7 +428,7 @@ const icon = 'rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacit
           </div>
 
           <!-- Xem trước + kiểu dựng -->
-          <aside class="space-y-5 lg:sticky lg:top-4">
+          <aside v-if="tab === 'one'" class="space-y-5 lg:sticky lg:top-4">
             <section :class="card">
               <PartPreview v-if="part && partClip" :key="current + '-' + part.clip_id" :part="part" :url="partClip.url" :spec="spec" />
               <p v-else class="rounded-xl bg-slate-100 py-16 text-center text-sm text-slate-500">Xem trước đoạn đang chọn</p>
@@ -458,8 +468,10 @@ const icon = 'rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacit
           </aside>
         </div>
 
+        <BatchList v-if="data.batches.length" :batches="data.batches" :pages="data.pages" :busy="!!busy" @remove="removeBatch" />
+
         <!-- Video đã tạo -->
-        <section class="space-y-3">
+        <section v-if="tab === 'one' || data.projects.length" class="space-y-3">
           <div class="flex items-center justify-between"><h2 class="text-sm font-extrabold">Video đã tạo</h2><button type="button" :class="icon" title="Làm mới" @click="load"><RefreshCw class="h-4 w-4" /></button></div>
           <p v-if="!data.projects.length" class="rounded-2xl border border-dashed border-slate-300 bg-white py-10 text-center text-sm text-slate-500">Chưa có video nào.</p>
           <ul v-else class="grid gap-3 md:grid-cols-2" data-testid="project-list">

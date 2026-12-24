@@ -60,6 +60,7 @@ type VideoHandler struct {
 
 	heavy sync.Mutex // mỗi lúc chỉ một việc ffmpeg nặng (dựng hoặc xem video cho AI) để không hết bộ nhớ
 	plans videoPlans
+	batch batchState
 }
 
 func NewVideoHandler(db *gorm.DB, cfg *config.Config, ai *AIHandler, store *storage.S3) *VideoHandler {
@@ -70,7 +71,7 @@ func NewVideoHandler(db *gorm.DB, cfg *config.Config, ai *AIHandler, store *stor
 }
 
 func (h *VideoHandler) init() {
-	_ = h.DB.AutoMigrate(&models.VideoClip{}, &models.VideoProject{}, &models.ScheduledPost{})
+	_ = h.DB.AutoMigrate(&models.VideoClip{}, &models.VideoProject{}, &models.VideoBatch{}, &models.ScheduledPost{})
 	h.aiBase = "https://generativelanguage.googleapis.com/v1beta"
 	h.aiWait = 5 * time.Second
 	h.aiSlots = make(chan struct{}, 2)
@@ -85,8 +86,9 @@ type videoPart struct {
 	End     float64 `json:"end"`
 	Speed   float64 `json:"speed"`
 	Mute    bool    `json:"mute"`
-	Text    string  `json:"text"`     // giữ lại để mở sửa tiếp; hình chữ thật nằm ở OverlaysJSON
-	TextPos string  `json:"text_pos"` // top | middle | bottom
+	Text    string  `json:"text"`           // giữ lại để mở sửa tiếp; hình chữ thật nằm ở OverlaysJSON
+	TextPos string  `json:"text_pos"`       // top | middle | bottom
+	Role    string  `json:"role,omitempty"` // tạo hàng loạt: open | end | rỗng
 }
 
 type videoSpec struct {
@@ -98,7 +100,8 @@ type videoSpec struct {
 	Enhance     bool        `json:"enhance"`
 	Loudness    bool        `json:"loudness"`
 	MusicID     uint        `json:"music_id"`
-	MusicVolume int         `json:"music_volume"` // 0–100
+	MusicVolume int         `json:"music_volume"`       // 0–100
+	HookKey     string      `json:"hook_key,omitempty"` // tạo hàng loạt: chữ mở đầu nằm ở VideoBatch.OverlaysJSON
 }
 
 type videoProjectReq struct {
@@ -145,7 +148,7 @@ func (h *VideoHandler) List(c *gin.Context) {
 		clips[i].URL = h.fileURL(clips[i].Path, clips[i].StorageKey)
 	}
 	var projects []models.VideoProject
-	h.DB.Omit("overlays_json").Where("workspace_id = ?", ws).Order("id DESC").Find(&projects)
+	h.DB.Omit("overlays_json").Where("workspace_id = ? AND batch_id = 0", ws).Order("id DESC").Find(&projects)
 	out := make([]videoProjectOut, 0, len(projects))
 	for _, p := range projects {
 		out = append(out, h.projectOut(p))
@@ -159,7 +162,7 @@ func (h *VideoHandler) List(c *gin.Context) {
 	}
 	_, ffErr := exec.LookPath("ffmpeg")
 	c.JSON(http.StatusOK, gin.H{
-		"clips": clips, "projects": out, "pages": pages,
+		"clips": clips, "projects": out, "batches": h.listBatches(ws), "pages": pages,
 		"ai_ready": aiReady, "ai_video_ready": videoAIKey() != "", "ai_video_left": h.aiLeft(ws), "ai_video_limit": videoAIDailyLimit(),
 		"ffmpeg_ready": ffErr == nil, "storage_ready": h.Store != nil, "max_seconds": videoMaxTotal,
 	})
@@ -521,8 +524,8 @@ func (h *VideoHandler) CreateProject(c *gin.Context) {
 		return
 	}
 	var n, active int64
-	h.DB.Model(&models.VideoProject{}).Where("workspace_id = ?", ws).Count(&n)
-	h.DB.Model(&models.VideoProject{}).Where("workspace_id = ? AND status IN ?", ws, []string{"queued", "rendering"}).Count(&active)
+	h.DB.Model(&models.VideoProject{}).Where("workspace_id = ? AND batch_id = 0", ws).Count(&n)
+	h.DB.Model(&models.VideoProject{}).Where("workspace_id = ? AND batch_id = 0 AND status IN ?", ws, []string{"queued", "rendering"}).Count(&active)
 	if n >= videoMaxProjects {
 		videoErr(c, http.StatusBadRequest, "Đã đạt số video tối đa. Hãy xoá bớt video cũ.")
 		return
@@ -668,6 +671,8 @@ func (h *VideoHandler) schedulePost(p *models.VideoProject) error {
 	at := time.Now()
 	if p.ScheduledAt != nil && p.ScheduledAt.After(at) {
 		at = *p.ScheduledAt
+	} else if p.BatchID > 0 && p.PostMode == "schedule" {
+		at = h.lateSlot(p)
 	}
 	idsB, _ := json.Marshal(ids)
 	namesB, _ := json.Marshal(names)
@@ -678,9 +683,13 @@ func (h *VideoHandler) schedulePost(p *models.VideoProject) error {
 			return err
 		}
 		p.ScheduledPostID = post.ID
-		return tx.Model(&models.VideoProject{}).Where("id = ?", p.ID).Updates(map[string]any{
+		res := tx.Model(&models.VideoProject{}).Where("id = ?", p.ID).Updates(map[string]any{
 			"scheduled_post_id": post.ID, "post_mode": p.PostMode, "page_ids_json": p.PageIDsJSON, "scheduled_at": p.ScheduledAt, "caption": p.Caption,
-		}).Error
+		})
+		if res.Error == nil && res.RowsAffected == 0 {
+			return errProjectGone // khách vừa xoá video: không để lại bài mồ côi
+		}
+		return res.Error
 	})
 	if err == nil {
 		schedulerWake.Wake()
@@ -700,6 +709,7 @@ func (h *VideoHandler) loop() {
 		if h.renderNext() {
 			continue
 		}
+		h.closeBatch()
 		if time.Since(lastClean) > 6*time.Hour {
 			h.cleanup()
 			lastClean = time.Now()
@@ -710,6 +720,7 @@ func (h *VideoHandler) loop() {
 
 // cleanup: khi có kho ngoài, bản trên đĩa chỉ là bản tạm → xoá sau 1 ngày. Không có kho thì đó là bản duy nhất, giữ nguyên.
 func (h *VideoHandler) cleanup() {
+	h.cleanBatches()
 	if h.Store == nil {
 		return
 	}
@@ -721,10 +732,10 @@ func (h *VideoHandler) cleanup() {
 	}
 }
 
-// renderNext dựng một video đang chờ; trả false khi hết việc
+// renderNext dựng một video đang chờ (video lẻ được ưu tiên trước video hàng loạt); trả false khi hết việc
 func (h *VideoHandler) renderNext() bool {
 	var p models.VideoProject
-	if h.DB.Where("status = ?", "queued").Order("id ASC").Limit(1).Find(&p).RowsAffected == 0 {
+	if h.DB.Where("status = ?", "queued").Order("(batch_id > 0) ASC, id ASC").Limit(1).Find(&p).RowsAffected == 0 {
 		return false
 	}
 	if h.DB.Model(&models.VideoProject{}).Where("id = ? AND status = ?", p.ID, "queued").
@@ -748,6 +759,9 @@ func (h *VideoHandler) renderNext() bool {
 	h.heavy.Lock()
 	err := h.renderProject(&p)
 	h.heavy.Unlock()
+	if errors.Is(err, errProjectGone) {
+		return true
+	}
 	if err != nil {
 		log.Printf("[video] dựng video %d lỗi: %v", p.ID, err)
 		fail("Không dựng được video: " + err.Error())
@@ -795,6 +809,14 @@ func (h *VideoHandler) renderProject(p *models.VideoProject) error {
 		Progress: func(n int) { h.DB.Model(&models.VideoProject{}).Where("id = ?", p.ID).Update("progress", n) }}
 	overlays := map[string]string{}
 	_ = json.Unmarshal([]byte(p.OverlaysJSON), &overlays)
+	if p.BatchID > 0 {
+		b, err := h.openBatch(p.BatchID)
+		if err != nil {
+			return err
+		}
+		job.Cache = b.dir
+		overlays = map[string]string{"0": b.overlays[s.HookKey]}
+	}
 	load := func(id uint) (models.VideoClip, error) {
 		var clip models.VideoClip
 		if h.DB.Where("id = ? AND workspace_id = ? AND status = ?", id, p.WorkspaceID, "ready").First(&clip).Error != nil {
@@ -847,10 +869,18 @@ func (h *VideoHandler) renderProject(p *models.VideoProject) error {
 	if p.ScheduledPostID > 0 {
 		h.DB.Model(&models.ScheduledPost{}).Where("id = ? AND workspace_id = ? AND status = ?", p.ScheduledPostID, p.WorkspaceID, "pending").Update("media_url", h.fileURL(out, key))
 	}
-	if err := h.DB.Model(&models.VideoProject{}).Where("id = ?", p.ID).Updates(map[string]any{
+	res := h.DB.Model(&models.VideoProject{}).Where("id = ?", p.ID).Updates(map[string]any{
 		"status": "ready", "progress": 100, "error": "", "path": out, "storage_key": key, "size": st.Size(), "duration_ms": int(dur * 1000),
-	}).Error; err != nil {
-		return err
+	})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		h.removeFile(out, key)
+		return errProjectGone
+	}
+	if p.BatchID > 0 && key != "" {
+		_ = os.Remove(out) // hàng trăm video sẽ làm đầy ổ đĩa; bản ở kho ngoài là đủ
 	}
 	if oldPath != "" {
 		h.removeFile(oldPath, oldKey)

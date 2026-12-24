@@ -27,6 +27,7 @@ type VideoClip struct {
 type VideoProject struct {
 	ID           uint   `gorm:"primaryKey" json:"id"`
 	WorkspaceID  uint   `gorm:"index;not null" json:"-"`
+	BatchID      uint   `gorm:"index;default:0" json:"batch_id"` // > 0: thuộc một loạt video (VideoBatch)
 	Title        string `gorm:"size:160" json:"title"`
 	SpecJSON     string `gorm:"type:text" json:"-"`
 	OverlaysJSON string `gorm:"type:text" json:"-"`          // {"0": "<png base64>"}: chữ của từng đoạn, trình duyệt vẽ sẵn
@@ -46,4 +47,15 @@ type VideoProject struct {
 	ScheduledPostID uint       `gorm:"index" json:"scheduled_post_id"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+// VideoBatch: một lần "tạo hàng loạt"; từng video là một VideoProject có BatchID.
+type VideoBatch struct {
+	ID           uint      `gorm:"primaryKey" json:"id"`
+	WorkspaceID  uint      `gorm:"index;not null" json:"-"`
+	Title        string    `gorm:"size:160" json:"title"`
+	OverlaysJSON string    `gorm:"type:text" json:"-"` // chữ mở đầu dùng chung cho cả loạt: {"<videoSpec.HookKey>": "<png base64>"}
+	Count        int       `json:"count"`
+	PostMode     string    `gorm:"size:10" json:"post_mode"` // none | schedule
+	CreatedAt    time.Time `json:"created_at"`
 }

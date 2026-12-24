@@ -160,7 +160,7 @@ func newVideoEnv(t *testing.T) *videoEnv {
 	_ = e.db.AutoMigrate(&models.FacebookPage{})
 	e.v = &VideoHandler{DB: e.db}
 	e.v.init()
-	e.db.Exec("TRUNCATE video_clips, video_projects, facebook_pages, scheduled_posts RESTART IDENTITY CASCADE")
+	e.db.Exec("TRUNCATE video_clips, video_projects, video_batches, facebook_pages, scheduled_posts RESTART IDENTITY CASCADE")
 	for _, p := range []string{"p1", "p2"} {
 		e.db.Create(&models.FacebookPage{WorkspaceID: 7, PageID: p, Name: "Page " + p, EncryptedPageToken: "x", IsConnected: true})
 	}
@@ -178,6 +178,9 @@ func newVideoEnv(t *testing.T) *videoEnv {
 	g.POST("/ai-clip", e.v.GenerateClip)
 	g.POST("/ai-edit", e.v.StartPlan)
 	g.GET("/ai-edit/:pid", e.v.GetPlan)
+	g.POST("/batches", e.v.CreateBatch)
+	g.GET("/batches/:id", e.v.GetBatch)
+	g.DELETE("/batches/:id", e.v.DeleteBatch)
 	g.POST("/projects", e.v.CreateProject)
 	g.POST("/projects/:id/retry", e.v.RetryProject)
 	g.POST("/projects/:id/publish", e.v.PublishProject)
@@ -457,13 +460,13 @@ func TestVideoPlanClean(t *testing.T) {
 		seg(1, 6, 9),                        // trùng khúc đã lấy
 		seg(2, 4, 1),                        // ngược
 		"rác", map[string]any{"video": 1.0}, // thiếu dữ liệu
-	}, src, 30)
+	}, src, 39, videoMaxParts)
 	if len(got) != 2 || got[0].ClipID != 11 || got[0].Start != 4.85 || got[0].End != 9.2 || got[1].ClipID != 12 || got[1].Start != 3 || got[1].End != 5 {
 		t.Fatalf("kịch bản: %+v", got)
 	}
 	// tổng không vượt 1,3 lần độ dài yêu cầu
 	total := 0.0
-	for _, p := range cleanPlan([]any{seg(1, 10, 20), seg(1, 0, 4), seg(2, 0, 5)}, src, 10) {
+	for _, p := range cleanPlan([]any{seg(1, 10, 20), seg(1, 0, 4), seg(2, 0, 5)}, src, 13, videoMaxParts) {
 		total += p.End - p.Start
 	}
 	if total > 13.01 || total < 10 {

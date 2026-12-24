@@ -170,6 +170,7 @@ type renderJob struct {
 	Music       string
 	MusicVolume float64 // 0..1
 	Dir, Out    string
+	Cache       string // tạo hàng loạt: thư mục giữ các đoạn đã dựng để dùng lại
 	Progress    func(int)
 }
 
@@ -273,8 +274,7 @@ func (j *renderJob) render(ctx context.Context) (float64, error) {
 	var list strings.Builder
 	total, anyAudio := 0, false
 	for i, c := range j.Clips {
-		name := fmt.Sprintf("seg_%d.mov", i)
-		n, err := j.segment(ctx, i, filepath.Join(j.Dir, name))
+		name, n, err := j.cachedSegment(ctx, i)
 		if err != nil {
 			return 0, fmt.Errorf("đoạn %d: %w", i+1, err)
 		}

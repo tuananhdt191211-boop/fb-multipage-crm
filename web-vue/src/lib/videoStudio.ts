@@ -26,6 +26,7 @@ export interface VideoPart {
   mute: boolean
   text: string
   text_pos: 'top' | 'middle' | 'bottom'
+  role?: string
 }
 
 export interface VideoSpec {
@@ -62,8 +63,47 @@ export interface VideoProject {
   post_error: string
 }
 
+/** Một lần tạo hàng loạt, kèm số video theo trạng thái */
+export interface VideoBatch {
+  id: number
+  title: string
+  count: number
+  post_mode: PostMode
+  created_at: string
+  waiting: number
+  ready: number
+  failed: number
+  scheduled: number
+  published: number
+  post_failed: number
+}
+
+export interface BatchRequest {
+  title: string
+  ratio: Ratio
+  fit: 'blur' | 'cover'
+  enhance: boolean
+  loudness: boolean
+  mute: boolean
+  pool: VideoPart[]
+  hooks: string[]
+  overlays: Record<string, string>
+  captions: string[]
+  seconds: number
+  count: number
+  music_ids: number[]
+  music_volume: number
+  post_mode: 'none' | 'schedule'
+  page_ids: string[]
+  per_day: number
+  start_at: string
+  from_hour: number
+  to_hour: number
+}
+
 export interface VideoOverview {
   clips: VideoClip[]
+  batches: VideoBatch[]
   projects: VideoProject[]
   pages: { page_id: string; name: string }[]
   ai_ready: boolean
@@ -86,6 +126,8 @@ export interface EditPlan {
   note: string
   cut_silence: boolean
   clips: VideoPart[]
+  hooks?: string[]
+  captions?: string[]
 }
 
 export interface PostPlan {
@@ -135,11 +177,20 @@ export const videoApi = {
   async aiText(brief: string, count: number) {
     return (await api.post<{ title: string; caption: string; texts: string[] }>('/videos/ai-text', { brief, count })).data
   },
-  async startEdit(body: { clip_ids: number[]; seconds: number; brief: string }) {
+  async startEdit(body: { clip_ids: number[]; seconds: number; brief: string; batch?: boolean }) {
     return (await api.post<{ plan: EditPlan }>('/videos/ai-edit', body)).data.plan
   },
   async getEdit(id: string) {
     return (await api.get<{ plan: EditPlan }>(`/videos/ai-edit/${id}`)).data.plan
+  },
+  async createBatch(body: BatchRequest) {
+    return (await api.post<Msg>('/videos/batches', body, { timeout: 60000 })).data
+  },
+  async batch(id: number, page: number) {
+    return (await api.get<{ projects: VideoProject[]; total: number; page_size: number }>(`/videos/batches/${id}`, { params: { page } })).data
+  },
+  async removeBatch(id: number) {
+    return (await api.delete<Msg>(`/videos/batches/${id}`)).data
   },
   async create(body: PostPlan & { title: string; spec: VideoSpec; overlays: Record<string, string> }) {
     return (await api.post<Msg>('/videos/projects', body)).data
@@ -153,6 +204,21 @@ export const videoApi = {
   async remove(id: number) {
     return (await api.delete<Msg>(`/videos/projects/${id}`)).data
   }
+}
+
+/** Hỏi lại tới khi AI xem xong video (hoặc trang đã đóng: alive() = false) */
+export async function waitForEdit(plan: EditPlan, alive: () => boolean): Promise<EditPlan> {
+  let misses = 0
+  while (alive() && plan.status === 'working') {
+    await new Promise((r) => setTimeout(r, 2000))
+    try {
+      plan = await videoApi.getEdit(plan.id)
+      misses = 0
+    } catch (e: any) {
+      if (e?.response || ++misses > 5) throw e // mạng chập chờn thì hỏi lại vài lần
+    }
+  }
+  return plan
 }
 
 /** Địa chỉ xem được trong trình duyệt: tệp trên máy chủ nằm ở tên miền của backend, không phải của web */
@@ -214,13 +280,19 @@ export function drawText(canvas: HTMLCanvasElement, text: string, pos: VideoPart
   })
 }
 
+function textPng(text: string, pos: VideoPart['text_pos'], ratio: Ratio): string {
+  const c = document.createElement('canvas')
+  drawText(c, text, pos, ratio)
+  return c.toDataURL('image/png').split(',')[1] || ''
+}
+
+/** Mỗi câu mở đầu vẽ một lần, dùng chung cho cả loạt video */
+export const buildHookOverlays = (hooks: string[], ratio: Ratio): Record<string, string> => Object.fromEntries(hooks.map((t, i) => [i, textPng(t, 'bottom', ratio)]))
+
 export function buildOverlays(spec: VideoSpec): Record<string, string> {
   const out: Record<string, string> = {}
   spec.clips.forEach((p, i) => {
-    if (!p.text.trim()) return
-    const c = document.createElement('canvas')
-    drawText(c, p.text, p.text_pos, spec.ratio)
-    out[i] = c.toDataURL('image/png').split(',')[1] || ''
+    if (p.text.trim()) out[i] = textPng(p.text, p.text_pos, spec.ratio)
   })
   return out
 }
