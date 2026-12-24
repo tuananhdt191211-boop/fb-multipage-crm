@@ -1,0 +1,222 @@
+// "Tạo video": kiểu dữ liệu, gọi API, vẽ chữ lên video (xem docs/video-studio.md).
+import { api } from './api'
+
+export type Ratio = '9:16' | '1:1' | '4:5' | '16:9'
+
+export interface VideoClip {
+  id: number
+  kind: 'upload' | 'ai' | 'music'
+  status: 'ready' | 'generating' | 'failed'
+  file_name: string
+  size: number
+  duration_ms: number
+  width: number
+  height: number
+  has_audio: boolean
+  prompt: string
+  error: string
+  url: string
+}
+
+export interface VideoPart {
+  clip_id: number
+  start: number
+  end: number
+  speed: number
+  mute: boolean
+  text: string
+  text_pos: 'top' | 'middle' | 'bottom'
+}
+
+export interface VideoSpec {
+  ratio: Ratio
+  fit: 'blur' | 'cover'
+  clips: VideoPart[]
+  fade: boolean
+  cut_silence: boolean
+  enhance: boolean
+  loudness: boolean
+  music_id: number
+  music_volume: number
+}
+
+export type PostMode = 'none' | 'now' | 'schedule'
+
+export interface VideoProject {
+  id: number
+  title: string
+  status: 'queued' | 'rendering' | 'ready' | 'failed'
+  progress: number
+  error: string
+  size: number
+  duration_ms: number
+  caption: string
+  post_mode: PostMode
+  scheduled_at: string | null
+  scheduled_post_id: number
+  created_at: string
+  spec: VideoSpec
+  page_ids: string[]
+  url: string
+  post_status: '' | 'pending' | 'processing' | 'published' | 'partial' | 'failed'
+  post_error: string
+}
+
+export interface VideoOverview {
+  clips: VideoClip[]
+  projects: VideoProject[]
+  pages: { page_id: string; name: string }[]
+  ai_ready: boolean
+  ai_video_ready: boolean
+  ai_video_left: number
+  ai_video_limit: number
+  ffmpeg_ready: boolean
+  storage_ready: boolean
+  max_seconds: number
+}
+
+export interface PostPlan {
+  post_mode: PostMode
+  page_ids: string[]
+  scheduled_at: string
+  caption: string
+}
+
+export const RATIOS: Record<Ratio, [number, number]> = { '9:16': [720, 1280], '1:1': [720, 720], '4:5': [720, 900], '16:9': [1280, 720] }
+
+export const defaultSpec = (): VideoSpec => ({
+  ratio: '9:16',
+  fit: 'blur',
+  clips: [],
+  fade: true,
+  cut_silence: false,
+  enhance: true,
+  loudness: true,
+  music_id: 0,
+  music_volume: 25
+})
+
+type Msg = { message: string }
+
+export const videoApi = {
+  async overview() {
+    return (await api.get<VideoOverview>('/videos')).data
+  },
+  async upload(file: File, kind: 'upload' | 'music', onProgress: (pct: number) => void) {
+    const fd = new FormData()
+    fd.append('file', file)
+    const { data } = await api.post<{ clip: VideoClip }>('/videos/clips', fd, {
+      params: { kind },
+      timeout: 0, // video lớn trên mạng chậm có thể mất nhiều phút
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (e) => e.total && onProgress(Math.min(99, Math.round((e.loaded * 100) / e.total)))
+    })
+    return data.clip
+  },
+  async deleteClip(id: number) {
+    return (await api.delete<Msg>(`/videos/clips/${id}`)).data
+  },
+  async aiClip(body: { prompt: string; ratio: string; seconds: number; image: string }) {
+    return (await api.post<Msg>('/videos/ai-clip', body)).data
+  },
+  async aiText(brief: string, count: number) {
+    return (await api.post<{ title: string; caption: string; texts: string[] }>('/videos/ai-text', { brief, count })).data
+  },
+  async create(body: PostPlan & { title: string; spec: VideoSpec; overlays: Record<string, string> }) {
+    return (await api.post<Msg>('/videos/projects', body)).data
+  },
+  async retry(id: number) {
+    return (await api.post<Msg>(`/videos/projects/${id}/retry`)).data
+  },
+  async publish(id: number, plan: PostPlan) {
+    return (await api.post<Msg>(`/videos/projects/${id}/publish`, plan)).data
+  },
+  async remove(id: number) {
+    return (await api.delete<Msg>(`/videos/projects/${id}`)).data
+  }
+}
+
+/** Địa chỉ xem được trong trình duyệt: tệp trên máy chủ nằm ở tên miền của backend, không phải của web */
+export function mediaSrc(url: string): string {
+  if (!url || /^https?:/i.test(url)) return url
+  return String(api.defaults.baseURL || '').replace(/\/api\/v1\/?$/, '') + url
+}
+
+export const partSeconds = (p: VideoPart) => Math.max(0, p.end - p.start) / (p.speed || 1)
+
+export function fmtSeconds(s: number): string {
+  const m = Math.floor(s / 60)
+  const r = s - m * 60
+  return m ? `${m}:${String(Math.floor(r)).padStart(2, '0')}` : `${r.toFixed(1)}s`
+}
+
+/** Vẽ chữ (trắng, viền đen, tự xuống dòng) lên canvas trong suốt đúng cỡ video. Dùng chung cho xem trước và bản gửi đi dựng nên hai bên giống hệt nhau. */
+export function drawText(canvas: HTMLCanvasElement, text: string, pos: VideoPart['text_pos'], ratio: Ratio) {
+  const [w, h] = RATIOS[ratio]
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')
+  const clean = text.trim()
+  if (!ctx || !clean) return
+  const maxW = w * 0.84
+  const maxH = h * 0.4
+  let size = Math.round(Math.min(w, h) * 0.085)
+  let lines: string[] = []
+  for (; size >= 20; size -= 2) {
+    ctx.font = `800 ${size}px "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif`
+    lines = []
+    for (const para of clean.split('\n')) {
+      let line = ''
+      for (const word of para.split(/\s+/)) {
+        const next = line ? `${line} ${word}` : word
+        if (line && ctx.measureText(next).width > maxW) {
+          lines.push(line)
+          line = word
+        } else line = next
+      }
+      lines.push(line)
+    }
+    if (lines.length * size * 1.28 <= maxH && lines.every((l) => ctx.measureText(l).width <= maxW)) break
+  }
+  const lh = size * 1.28
+  const block = lines.length * lh
+  // Chừa mép dưới nhiều hơn: Facebook Reels che phần này bằng tên trang và chú thích
+  const top = pos === 'top' ? h * 0.1 : pos === 'middle' ? (h - block) / 2 : h * 0.8 - block
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = size * 0.2
+  ctx.strokeStyle = 'rgba(0,0,0,.85)'
+  ctx.fillStyle = '#fff'
+  lines.forEach((l, i) => {
+    const y = top + lh * (i + 0.5)
+    ctx.strokeText(l, w / 2, y)
+    ctx.fillText(l, w / 2, y)
+  })
+}
+
+export function buildOverlays(spec: VideoSpec): Record<string, string> {
+  const out: Record<string, string> = {}
+  spec.clips.forEach((p, i) => {
+    if (!p.text.trim()) return
+    const c = document.createElement('canvas')
+    drawText(c, p.text, p.text_pos, spec.ratio)
+    out[i] = c.toDataURL('image/png').split(',')[1] || ''
+  })
+  return out
+}
+
+/** Ảnh gửi cho AI: thu nhỏ và mã hoá lại thành JPEG base64 (không kèm tiền tố data:) */
+export async function imageToJpegBase64(file: File): Promise<string> {
+  const bmp = await createImageBitmap(file)
+  const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height))
+  const c = document.createElement('canvas')
+  c.width = Math.round(bmp.width * k)
+  c.height = Math.round(bmp.height * k)
+  const ctx = c.getContext('2d')
+  if (!ctx) throw new Error('no canvas')
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, c.width, c.height)
+  ctx.drawImage(bmp, 0, 0, c.width, c.height)
+  return c.toDataURL('image/jpeg', 0.9).split(',')[1] || ''
+}

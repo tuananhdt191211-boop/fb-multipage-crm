@@ -105,6 +105,8 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	competitorHandler := handlers.NewCompetitorHandler(db, cfg)
 	// Tự động đăng: theo dõi kênh nguồn (TikTok / YouTube / Fanpage) → tự tải video mới, viết lại chú thích, tự lên lịch & đăng
 	autoPostHandler := handlers.NewAutoPostHandler(db, cfg, postHandler, aiHandler, competitorHandler)
+	// Tạo video: cắt ghép video tải lên / cảnh AI rồi tự đưa vào lịch đăng
+	videoHandler := handlers.NewVideoHandler(db, cfg, aiHandler, storefrontHandler.Store)
 	customerHandler := handlers.NewCustomerHandler(db)
 	webhookHandler := handlers.NewWebhookHandler(db, cfg, aiHandler)
 	broadcastHandler := handlers.NewBroadcastHandler(db, cfg)
@@ -376,6 +378,20 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		autoGroup.POST("/pause-all", autoPostHandler.PauseAll)
 		autoGroup.POST("/items/:id/retry", autoPostHandler.RetryItem)
 		autoGroup.POST("/items/:id/skip", autoPostHandler.SkipItem)
+	}
+
+	// Tạo video (thư viện tệp nguồn, dựng video, tạo cảnh bằng AI)
+	videoGroup := r.Group("/api/v1/videos", jwt, tenant, middleware.RequireFeature(models.FeaturePosts))
+	{
+		videoGroup.GET("", videoHandler.List)
+		videoGroup.POST("/clips", videoHandler.Upload)
+		videoGroup.DELETE("/clips/:id", videoHandler.DeleteClip)
+		videoGroup.POST("/ai-clip", videoHandler.GenerateClip)
+		videoGroup.POST("/ai-text", videoHandler.WriteText)
+		videoGroup.POST("/projects", videoHandler.CreateProject)
+		videoGroup.POST("/projects/:id/retry", videoHandler.RetryProject)
+		videoGroup.POST("/projects/:id/publish", videoHandler.PublishProject)
+		videoGroup.DELETE("/projects/:id", videoHandler.DeleteProject)
 	}
 
 	// Route nghiên cứu & bám kênh đối thủ
