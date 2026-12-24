@@ -168,6 +168,11 @@ function scanGo() {
       }
       add(s, 'backend/' + f)
     }
+    // "Tạo video" trả lỗi qua videoErr(c, mã, "...") và các hàm kiểm tra `return ..., "..."`
+    if (/^video_(studio|ai|plan|batch)\.go$/.test(f)) {
+      for (const m of code.matchAll(/\b(?:videoErr\(c, [\w.]+, |return (?:clip, [\w.]+, |"", )?)"((?:[^"\\\n]|\\.)*)"/g)) add(goString(m[1]), 'backend/' + f)
+      for (const m of code.matchAll(/\b(?:text|tooBig|note) :?= "((?:[^"\\\n]|\\.)*)"/g)) add(goString(m[1]), 'backend/' + f)
+    }
   }
 }
 

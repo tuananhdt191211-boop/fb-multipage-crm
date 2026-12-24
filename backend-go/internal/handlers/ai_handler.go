@@ -312,10 +312,15 @@ func (h *AIHandler) TestGlobalAIConfig(c *gin.Context) {
 
 type chatMessagePayload struct {
 	Role    string `json:"role"`
-	Content string `json:"content"`
+	Content any    `json:"content"` // chuỗi, hoặc danh sách phần {type: text | image_url | input_audio}
 }
 
 func (h *AIHandler) callUniversalChatAI(systemPrompt, userPrompt string, jsonMode bool) (string, error) {
+	return h.callChatAI(systemPrompt, userPrompt, jsonMode)
+}
+
+// callChatAI như callUniversalChatAI nhưng userContent có thể kèm hình và tiếng
+func (h *AIHandler) callChatAI(systemPrompt string, userContent any, jsonMode bool) (string, error) {
 	baseURL, apiKeys, model := h.resolveAIConfig()
 	if len(apiKeys) == 0 {
 		return "", fmt.Errorf("chưa cấu hình API Key AI. Hãy bấm nút Cài đặt API Key để thêm mã")
@@ -325,7 +330,7 @@ func (h *AIHandler) callUniversalChatAI(systemPrompt, userPrompt string, jsonMod
 	if strings.TrimSpace(systemPrompt) != "" {
 		messages = append(messages, chatMessagePayload{Role: "system", Content: systemPrompt})
 	}
-	messages = append(messages, chatMessagePayload{Role: "user", Content: userPrompt})
+	messages = append(messages, chatMessagePayload{Role: "user", Content: userContent})
 
 	// Danh sách model thử lần lượt: model chính trước, nếu 503 quá tải thì tự đổi sang model dự phòng
 	modelsToTry := []string{model}
