@@ -57,7 +57,7 @@ const partClip = computed(() => (part.value ? clipOf(part.value.clip_id) : undef
 const working = computed(
   () => !!data.value && (data.value.clips.some((c) => c.status === 'generating') || data.value.projects.some((p) => p.status === 'queued' || p.status === 'rendering' || p.post_status === 'processing'))
 )
-const canCreate = computed(() => spec.clips.length > 0 && !tooLong.value && !busy.value && (mode.value === 'none' || pageIds.value.length > 0))
+const canCreate = computed(() => spec.clips.length > 0 && !tooLong.value && !busy.value && !editing.value && (mode.value === 'none' || pageIds.value.length > 0))
 
 let timer: ReturnType<typeof setTimeout> | undefined
 let alive = true
@@ -159,6 +159,54 @@ function setTrim(p: VideoPart, key: 'start' | 'end', raw: string) {
   else p.end = Math.max(v, p.start + 0.3)
 }
 
+// ---------------------------------------------------------------- AI tự cắt ghép
+
+const editSeconds = ref(30)
+const editing = ref(false)
+const editSummary = ref('')
+const editNote = ref('')
+// Dùng các video đang có trong danh sách đoạn; chưa có đoạn nào thì dùng cả thư viện
+const editClipIds = computed(() => {
+  const used = [...new Set(spec.clips.map((p) => p.clip_id))]
+  return (used.length ? used : clips.value.filter((c) => c.status === 'ready' && c.url).map((c) => c.id)).slice(0, 10)
+})
+
+async function autoEdit() {
+  if (spec.clips.some((p) => p.text.trim()) && !window.confirm('AI sẽ thay các đoạn và chữ hiện tại bằng bản mới. Tiếp tục?')) return
+  editing.value = true
+  errorMsg.value = editSummary.value = editNote.value = ''
+  try {
+    let plan = await videoApi.startEdit({ clip_ids: editClipIds.value, seconds: editSeconds.value, brief: brief.value })
+    let misses = 0
+    while (alive && plan.status === 'working') {
+      await new Promise((r) => setTimeout(r, 2000))
+      try {
+        plan = await videoApi.getEdit(plan.id)
+        misses = 0
+      } catch (e: any) {
+        if (e?.response || ++misses > 5) throw e // mạng chập chờn thì hỏi lại vài lần
+      }
+    }
+    if (!alive) return
+    if (plan.status === 'failed') {
+      errorMsg.value = plan.error
+      return
+    }
+    spec.clips = plan.clips
+    current.value = 0
+    if (!plan.note) spec.cut_silence = plan.cut_silence
+    if (plan.title) title.value = plan.title
+    if (plan.caption) caption.value = plan.caption
+    editSummary.value = plan.summary
+    editNote.value = plan.note
+    say('Đã cắt ghép xong. Bạn xem lại từng đoạn rồi bấm dựng video.')
+  } catch (e) {
+    errorMsg.value = apiErr(e, 'Không cắt ghép tự động được, hãy thử lại.')
+  } finally {
+    editing.value = false
+  }
+}
+
 async function writeText() {
   busy.value = 'ai-text'
   errorMsg.value = ''
@@ -189,6 +237,7 @@ async function create() {
   Object.assign(spec, defaultSpec())
   title.value = caption.value = brief.value = ''
   current.value = 0
+  editSummary.value = editNote.value = ''
 }
 
 function edit(p: VideoProject) {
@@ -313,6 +362,18 @@ const icon = 'rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacit
                 <h2 class="text-sm font-extrabold">2. Cắt và ghép</h2>
                 <span class="text-xs font-bold" :class="tooLong ? 'text-rose-600' : 'text-slate-500'" data-testid="total">{{ fmtSeconds(total) }} / {{ fmtSeconds(data.max_seconds) }}</span>
               </div>
+              <div v-if="editClipIds.length" class="space-y-3 rounded-xl bg-emerald-50 p-3">
+                <label class="block text-xs font-bold text-slate-700"><span>Video nói về gì? (không bắt buộc)</span>
+                  <textarea v-model="brief" rows="2" :class="field" placeholder="Ví dụ: Áo khoác gió chống nước, nhẹ, có 5 màu, dành cho người đi xe máy" data-testid="edit-brief" />
+                </label>
+                <div class="flex flex-wrap items-center gap-2">
+                  <select v-model.number="editSeconds" class="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs" aria-label="Độ dài mong muốn" data-testid="edit-seconds"><option :value="15">15 giây</option><option :value="30">30 giây</option><option :value="60">60 giây</option><option :value="90">90 giây</option></select>
+                  <button type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50" :disabled="editing || !!uploading" data-testid="auto-edit" @click="autoEdit"><Loader2 v-if="editing" class="h-3.5 w-3.5 animate-spin" /><Sparkles v-else class="h-3.5 w-3.5" /> <span>{{ editing ? 'AI đang xem video...' : 'AI tự cắt ghép' }}</span></button>
+                  <span class="text-xs text-slate-600">{{ editClipIds.length }} video</span>
+                </div>
+                <p v-if="editSummary" class="text-xs leading-relaxed text-slate-700" data-i18n="skip" data-testid="edit-summary">{{ editSummary }}</p>
+                <p v-if="editNote" class="text-xs font-semibold text-amber-800" data-testid="edit-note">{{ editNote }}</p>
+              </div>
               <p v-if="!spec.clips.length" class="text-sm text-slate-500">Bấm vào video nguồn ở trên để thêm đoạn. Một video có thể thêm nhiều lần để lấy nhiều đoạn khác nhau.</p>
               <ol v-else class="space-y-2" data-testid="part-list">
                 <li v-for="(p, i) in spec.clips" :key="i" class="rounded-xl border p-3" :class="i === current ? 'border-emerald-500 bg-emerald-50/40' : 'border-slate-200'">
@@ -347,11 +408,8 @@ const icon = 'rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacit
             <!-- Nội dung + đăng -->
             <section :class="card">
               <h2 class="text-sm font-extrabold">3. Nội dung và lịch đăng</h2>
-              <div v-if="data.ai_ready" class="space-y-2 rounded-xl bg-slate-50 p-3">
-                <label class="text-xs font-bold text-slate-600"><span>Video nói về gì?</span>
-                  <textarea v-model="brief" rows="2" :class="field" placeholder="Ví dụ: Áo khoác gió chống nước, nhẹ, có 5 màu, dành cho người đi xe máy" />
-                </label>
-                <button type="button" :class="btn" :disabled="!!busy || brief.trim().length < 5" @click="writeText"><Loader2 v-if="busy === 'ai-text'" class="h-3.5 w-3.5 animate-spin" /><Sparkles v-else class="h-3.5 w-3.5 text-emerald-600" /> <span>AI viết chữ và chú thích</span></button>
+              <div v-if="data.ai_ready && brief.trim().length >= 5">
+                <button type="button" :class="btn" :disabled="!!busy || editing" @click="writeText"><Loader2 v-if="busy === 'ai-text'" class="h-3.5 w-3.5 animate-spin" /><Sparkles v-else class="h-3.5 w-3.5 text-emerald-600" /> <span>AI viết chữ và chú thích</span></button>
               </div>
               <label class="block text-xs font-bold text-slate-600"><span>Tên video</span><input v-model="title" maxlength="160" :class="field" data-testid="video-title" /></label>
               <label class="block text-xs font-bold text-slate-600"><span>Chú thích bài đăng</span><textarea v-model="caption" rows="4" :class="field" data-testid="video-caption" /></label>

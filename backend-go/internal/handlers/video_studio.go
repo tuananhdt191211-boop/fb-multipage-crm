@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"fb-multipage-crm/internal/config"
@@ -56,6 +57,9 @@ type VideoHandler struct {
 	aiWait   time.Duration
 	aiSlots  chan struct{}
 	dlClient *http.Client
+
+	heavy sync.Mutex // mỗi lúc chỉ một việc ffmpeg nặng (dựng hoặc xem video cho AI) để không hết bộ nhớ
+	plans videoPlans
 }
 
 func NewVideoHandler(db *gorm.DB, cfg *config.Config, ai *AIHandler, store *storage.S3) *VideoHandler {
@@ -741,7 +745,10 @@ func (h *VideoHandler) renderNext() bool {
 			fail("Lỗi hệ thống bất ngờ khi dựng video.")
 		}
 	}()
-	if err := h.renderProject(&p); err != nil {
+	h.heavy.Lock()
+	err := h.renderProject(&p)
+	h.heavy.Unlock()
+	if err != nil {
 		log.Printf("[video] dựng video %d lỗi: %v", p.ID, err)
 		fail("Không dựng được video: " + err.Error())
 		return true

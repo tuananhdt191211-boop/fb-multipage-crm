@@ -176,6 +176,8 @@ func newVideoEnv(t *testing.T) *videoEnv {
 	g.POST("/clips", e.v.Upload)
 	g.DELETE("/clips/:id", e.v.DeleteClip)
 	g.POST("/ai-clip", e.v.GenerateClip)
+	g.POST("/ai-edit", e.v.StartPlan)
+	g.GET("/ai-edit/:pid", e.v.GetPlan)
 	g.POST("/projects", e.v.CreateProject)
 	g.POST("/projects/:id/retry", e.v.RetryProject)
 	g.POST("/projects/:id/publish", e.v.PublishProject)
@@ -439,5 +441,98 @@ func TestVideoAIClip(t *testing.T) {
 	}
 	if code, _ := e.call("POST", "/ai-clip", "7", map[string]any{"prompt": "Ly cà phê bốc khói"}); code != http.StatusTooManyRequests {
 		t.Fatalf("hết lượt: %d", code)
+	}
+}
+
+func TestVideoPlanClean(t *testing.T) {
+	src := []planSource{
+		{clip: models.VideoClip{ID: 11, HasAudio: true}, dur: 20, quiet: [][2]float64{{4, 5}, {9, 10}}},
+		{clip: models.VideoClip{ID: 12}, dur: 5},
+	}
+	seg := func(v, a, b float64) any { return map[string]any{"video": v, "start": a, "end": b, "text": "Chữ"} }
+	got := cleanPlan([]any{
+		seg(1, 5.3, 8.6),                    // dời về ngay trước / sau câu nói
+		seg(9, 0, 3),                        // video không tồn tại
+		seg(2, 3, 99),                       // quá cuối video
+		seg(1, 6, 9),                        // trùng khúc đã lấy
+		seg(2, 4, 1),                        // ngược
+		"rác", map[string]any{"video": 1.0}, // thiếu dữ liệu
+	}, src, 30)
+	if len(got) != 2 || got[0].ClipID != 11 || got[0].Start != 4.85 || got[0].End != 9.2 || got[1].ClipID != 12 || got[1].Start != 3 || got[1].End != 5 {
+		t.Fatalf("kịch bản: %+v", got)
+	}
+	// tổng không vượt 1,3 lần độ dài yêu cầu
+	total := 0.0
+	for _, p := range cleanPlan([]any{seg(1, 10, 20), seg(1, 0, 4), seg(2, 0, 5)}, src, 10) {
+		total += p.End - p.Start
+	}
+	if total > 13.01 || total < 10 {
+		t.Fatalf("tổng %.2f", total)
+	}
+}
+
+func TestVideoAIAutoEdit(t *testing.T) {
+	e := newVideoEnv(t)
+	id := e.clip()
+	id2 := e.clip()
+	var bodies []string
+	mode := "noaudio"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(b))
+		if mode == "down" || (mode == "noaudio" && strings.Contains(string(b), "input_audio")) {
+			http.Error(w, `{"error":{"message":"unsupported"}}`, http.StatusBadRequest)
+			return
+		}
+		reply, _ := json.Marshal(`{"title":"Tên","caption":"Chú thích","summary":"Mở bằng cảnh đẹp","cut_silence":true,"clips":[{"video":2,"start":0.5,"end":1.9,"text":"Xem ngay"},{"video":1,"start":0,"end":1.5}]}`)
+		fmt.Fprintf(w, `{"choices":[{"message":{"content":%s}}]}`, reply)
+	}))
+	defer srv.Close()
+	t.Setenv("AI_BASE_URL", srv.URL)
+	t.Setenv("AI_API_KEY", "k")
+	t.Setenv("AI_MODEL", "m")
+	e.v.AI = &AIHandler{HTTPClient: &http.Client{}}
+	run := func(ids ...uint) map[string]any {
+		t.Helper()
+		code, out := e.call("POST", "/ai-edit", "7", map[string]any{"clip_ids": ids, "seconds": 15, "brief": "Áo khoác"})
+		if code != http.StatusAccepted {
+			t.Fatalf("bắt đầu: %d %v", code, out)
+		}
+		pid := out["plan"].(map[string]any)["id"].(string)
+		if code, _ := e.call("GET", "/ai-edit/"+pid, "8", nil); code != http.StatusNotFound {
+			t.Fatal("khách khác không được xem")
+		}
+		for i := 0; i < 300; i++ {
+			_, out = e.call("GET", "/ai-edit/"+pid, "7", nil)
+			if p := out["plan"].(map[string]any); p["status"] != "working" {
+				return p
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatal("không xong")
+		return nil
+	}
+	p := run(id, id2)
+	clips := p["clips"].([]any)
+	if p["status"] != "ready" || p["note"] != "" || p["summary"] != "Mở bằng cảnh đẹp" || p["cut_silence"] != true || len(clips) != 2 || uint(clips[0].(map[string]any)["clip_id"].(float64)) != id2 {
+		t.Fatalf("kết quả: %v", p)
+	}
+	if len(bodies) != 2 || !strings.Contains(bodies[0], "input_audio") || strings.Contains(bodies[1], "input_audio") || !strings.Contains(bodies[1], "data:image/jpeg;base64,") || !strings.Contains(bodies[1], "Áo khoác") {
+		t.Fatalf("phải gửi hình + tiếng, model không nghe được thì gửi lại chỉ hình (%d lần gọi)", len(bodies))
+	}
+	// Bản nháp phải dựng được ngay
+	if code, out := e.call("POST", "/projects", "7", map[string]any{"spec": map[string]any{"ratio": "9:16", "clips": clips, "cut_silence": true}}); code != http.StatusCreated {
+		t.Fatalf("dựng từ bản nháp: %v", out)
+	}
+	e.v.renderNext()
+	if pr := e.project(1); pr.Status != "ready" {
+		t.Fatalf("dựng: %+v", pr)
+	}
+	mode = "down"
+	if p := run(id); p["status"] != "ready" || p["note"] == "" || len(p["clips"].([]any)) != 1 {
+		t.Fatalf("AI hỏng vẫn phải có bản cắt đơn giản: %v", p)
+	}
+	if code, _ := e.call("POST", "/ai-edit", "8", map[string]any{"clip_ids": []uint{id}}); code != http.StatusBadRequest {
+		t.Fatal("không dùng được video của khách khác")
 	}
 }

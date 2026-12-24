@@ -18,6 +18,14 @@ Mục "Tạo video" (`/video-studio`): khách tải video lên (hoặc để AI 
 - Máy chủ khởi động lại giữa chừng → tự xếp hàng dựng lại; sau 2 lần dở dang thì báo lỗi (thường do hết bộ nhớ) để không lặp mãi.
 - Dựng lại một video đang hẹn giờ thì bài đăng được trỏ sang tệp mới, không sinh bài thứ hai. Xoá video gỡ luôn bài chưa đăng.
 
+## AI tự cắt ghép (`handlers/video_plan.go`)
+
+- `POST /videos/ai-edit {clip_ids, seconds, brief}` chạy nền, giao diện hỏi `GET /videos/ai-edit/:id` mỗi 2 giây. Kết quả là **bản nháp** đưa vào trình cắt ghép để khách xem lại; không tự dựng, không tự đăng. Bản nháp chỉ nằm trong RAM.
+- Máy chủ lấy tối đa 40 khung hình (cạnh 384px) và 8 phút tiếng (WAV 8kHz) rồi gửi cho **AI chữ có sẵn của hệ thống** (`callChatAI`, phần `image_url` + `input_audio`). Model không nghe được thì tự gửi lại chỉ hình. Hình và tiếng của khách vì vậy được gửi tới nhà cung cấp AI đang cấu hình.
+- `cleanPlan` không tin AI: bỏ video / mốc thời gian sai, khúc trùng, giữ tổng dưới 1,3 lần độ dài yêu cầu; `snapCut` dời điểm cắt vào chỗ ngừng nói gần đó.
+- AI lỗi, không xem được hình hoặc quá 5 phút → `simplePlan` chia đều các video, giao diện ghi rõ đây là bản đơn giản.
+- `VideoHandler.heavy` khoá chung giữa bước này và bước dựng để không chạy hai việc ffmpeg nặng cùng lúc.
+
 ## Lưu trữ
 
 - Có R2 / S3 (xem `media-storage.md`): tệp nguồn và thành phẩm lưu ở kho, bài đăng dùng link công khai của kho. Bản trên đĩa là bản tạm, xoá sau 1 ngày và tải lại khi cần.
@@ -41,4 +49,4 @@ Dùng Interactions API (`POST /v1beta/interactions`, `delivery: "uri"`), tài li
 
 ## Kiểm thử
 
-`go test ./internal/handlers -run 'Video(Studio|Render|Speech|AI)' -p 1` (cần `TEST_DATABASE_URL`, ffmpeg, ffprobe): dựng thật bằng ffmpeg, hình khớp tiếng, bỏ khoảng lặng, tự lên lịch, dựng lại, quyền theo khách, Gemini giả.
+`go test ./internal/handlers -run 'Video(Studio|Render|Speech|AI|Plan)' -p 1` (cần `TEST_DATABASE_URL`, ffmpeg, ffprobe): dựng thật bằng ffmpeg, hình khớp tiếng, bỏ khoảng lặng, tự lên lịch, dựng lại, quyền theo khách, Gemini giả, AI tự cắt ghép (AI giả).

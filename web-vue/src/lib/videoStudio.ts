@@ -75,6 +75,19 @@ export interface VideoOverview {
   max_seconds: number
 }
 
+/** Bản nháp do AI tự cắt ghép */
+export interface EditPlan {
+  id: string
+  status: 'working' | 'ready' | 'failed'
+  error: string
+  title: string
+  caption: string
+  summary: string
+  note: string
+  cut_silence: boolean
+  clips: VideoPart[]
+}
+
 export interface PostPlan {
   post_mode: PostMode
   page_ids: string[]
@@ -121,6 +134,12 @@ export const videoApi = {
   },
   async aiText(brief: string, count: number) {
     return (await api.post<{ title: string; caption: string; texts: string[] }>('/videos/ai-text', { brief, count })).data
+  },
+  async startEdit(body: { clip_ids: number[]; seconds: number; brief: string }) {
+    return (await api.post<{ plan: EditPlan }>('/videos/ai-edit', body)).data.plan
+  },
+  async getEdit(id: string) {
+    return (await api.get<{ plan: EditPlan }>(`/videos/ai-edit/${id}`)).data.plan
   },
   async create(body: PostPlan & { title: string; spec: VideoSpec; overlays: Record<string, string> }) {
     return (await api.post<Msg>('/videos/projects', body)).data
