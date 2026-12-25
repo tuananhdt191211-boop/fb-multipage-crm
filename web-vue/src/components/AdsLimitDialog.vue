@@ -119,6 +119,7 @@ const plain = 'inline-flex items-center gap-2 rounded-xl border border-slate-200
           <div>
             <h3 class="text-sm font-extrabold">Hạn mức theo ngày hoặc tháng</h3>
             <p class="mt-0.5 text-sm text-slate-600">PagePilot kiểm tra khoảng 15 phút một lần, nên có thể tiêu lố một ít trước khi dừng.</p>
+            <p v-if="account.platform === 'tiktok'" class="mt-1 text-sm text-amber-800">Chiến dịch GMV Max của TikTok Shop chưa được PagePilot đọc và tắt được. Hãy đặt ngân sách cho loại này ngay trong TikTok.</p>
           </div>
           <p v-if="info.watch_error" class="rounded-xl bg-amber-50 px-4 py-2 text-sm text-amber-900"><span>Lần kiểm tra gần nhất bị lỗi:</span> <span>{{ info.watch_error }}</span></p>
           <div class="grid gap-3 sm:grid-cols-2">

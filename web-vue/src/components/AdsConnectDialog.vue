@@ -1,31 +1,55 @@
 <script setup lang="ts">
-// Kết nối tài khoản quảng cáo: chọn nền tảng → dán token / tệp khoá → chọn tài khoản. Khoá chỉ gửi lên máy chủ, không lưu ở trình duyệt.
+// Kết nối tài khoản quảng cáo: chọn nền tảng → dán một hay nhiều token / tệp khoá → chọn tài khoản. Khoá chỉ gửi lên máy chủ, không lưu ở trình duyệt.
 import { computed, ref } from 'vue'
-import { ExternalLink, Loader2, X } from 'lucide-vue-next'
-import { adsApi, type AdFound, type AdPlatform } from '../lib/ads'
+import { Copy, ExternalLink, Loader2, X } from 'lucide-vue-next'
+import { adsApi, platforms, type AdFound, type AdPlatform } from '../lib/ads'
 
-const emit = defineEmits<{ close: []; saved: [] }>()
+const props = defineProps<{ tiktokCode?: string }>() // mã TikTok vừa chuyển về trang này
+const emit = defineEmits<{ close: []; saved: [all: boolean] }>()
 
-const platform = ref<AdPlatform>('meta')
-const credential = ref('')
+const platform = ref<AdPlatform>(props.tiktokCode ? 'tiktok' : 'meta')
+const credential = ref(props.tiktokCode || '')
+const appId = ref('')
+const secret = ref('')
+const files = ref<{ name: string; text: string }[]>([])
 const found = ref<AdFound[] | null>(null)
+const badOnes = ref<{ index: number; error: string }[]>([])
 const picked = ref<string[]>([])
 const busy = ref(false)
 const error = ref('')
 
-const canCheck = computed(() => !!credential.value.trim() && !busy.value)
+const lines = computed(() => credential.value.split('\n').map((x) => x.trim()).filter(Boolean))
+// Mỗi phần tử là một mã / khoá, máy chủ kiểm tra riêng từng cái
+const credentials = computed<string[]>(() => {
+  if (platform.value === 'meta') return lines.value
+  if (platform.value === 'tiktok') return appId.value.trim() && secret.value.trim() ? lines.value.map((code) => JSON.stringify({ app_id: appId.value.trim(), secret: secret.value.trim(), code })) : []
+  // Có thể dán nhiều tệp JSON nối tiếp nhau; tệp khoá không có ngoặc lồng nhau
+  return [...files.value.map((f) => f.text), ...(credential.value.trim() ? credential.value.split(/(?<=\})\s*(?=\{)/) : [])]
+})
+const canCheck = computed(() => !!credentials.value.length && !busy.value)
+
+const redirectUrl = `${window.location.origin}/ads`
+const copied = ref(false)
+async function copyRedirect() {
+  try {
+    await navigator.clipboard.writeText(redirectUrl)
+    copied.value = true
+  } catch {
+    /* trình duyệt chặn: khách tự bôi đen để chép */
+  }
+}
 
 function pick(p: AdPlatform) {
   platform.value = p
-  credential.value = ''
+  credential.value = p === 'tiktok' ? props.tiktokCode || '' : ''
+  files.value = []
   found.value = null
   error.value = ''
 }
 
-async function readFile(e: Event) {
+async function readFiles(e: Event) {
   const input = e.target as HTMLInputElement
-  const f = input.files?.[0]
-  if (f && f.size < 50_000) credential.value = await f.text()
+  for (const f of input.files || []) if (f.size < 50_000 && !files.value.some((x) => x.name === f.name)) files.value.push({ name: f.name, text: await f.text() })
   input.value = ''
 }
 
@@ -44,15 +68,16 @@ async function run(fn: () => Promise<void>, fallback: string) {
 
 const check = () =>
   run(async () => {
-    const list = await adsApi.preview(platform.value, credential.value)
+    const { accounts: list, errors } = await adsApi.preview(platform.value, credentials.value)
     found.value = list
-    picked.value = list.filter((a) => a.usable && (a.connected || list.length === 1)).map((a) => a.id)
+    badOnes.value = errors || []
+    picked.value = list.filter((a) => a.usable && (a.connected || list.length === 1 || credentials.value.length > 1)).map((a) => a.id)
   }, 'Không kiểm tra được. Hãy thử lại.')
 
 const save = () =>
   run(async () => {
-    await adsApi.connect(platform.value, credential.value, picked.value)
-    emit('saved')
+    const n = await adsApi.connect(platform.value, credentials.value, picked.value)
+    emit('saved', n >= picked.value.length)
   }, 'Không lưu được. Hãy thử lại.')
 
 const tab = (on: boolean) => (on ? 'border-emerald-600 bg-emerald-50 text-emerald-800' : 'border-slate-200 text-slate-600 hover:bg-slate-50')
@@ -67,9 +92,8 @@ const link = 'inline-flex items-center gap-1 font-bold text-emerald-700 hover:un
         <button class="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100" aria-label="Đóng" @click="emit('close')"><X class="h-4 w-4" /></button>
       </div>
 
-      <div class="grid grid-cols-2 gap-2">
-        <button class="rounded-xl border px-3 py-2.5 text-sm font-bold" :class="tab(platform === 'meta')" data-testid="pick-meta" :disabled="busy" @click="pick('meta')"><span data-i18n="skip">Facebook Ads</span></button>
-        <button class="rounded-xl border px-3 py-2.5 text-sm font-bold" :class="tab(platform === 'google')" data-testid="pick-google" :disabled="busy" @click="pick('google')"><span data-i18n="skip">Google Ads</span></button>
+      <div class="grid grid-cols-3 gap-2">
+        <button v-for="p in platforms" :key="p.key" class="rounded-xl border px-2 py-2.5 text-sm font-bold" :class="tab(platform === p.key)" :data-testid="`pick-${p.key}`" :disabled="busy" @click="pick(p.key)"><span data-i18n="skip">{{ p.name }}</span></button>
       </div>
 
       <template v-if="!found">
@@ -79,28 +103,53 @@ const link = 'inline-flex items-center gap-1 font-bold text-emerald-700 hover:un
           <li>Bấm tạo mã, chọn app của bạn, thời hạn “Không bao giờ”. Tick ads_read, ads_management, pages_show_list, pages_read_engagement và pages_manage_ads.</li>
           <li>Dán mã vào ô dưới đây.</li>
         </ol>
+        <ol v-else-if="platform === 'tiktok'" class="list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-slate-600">
+          <li>Đăng ký nhà phát triển ở TikTok API for Business và chờ TikTok duyệt.</li>
+          <li>Tạo app, chọn các quyền Ad Account Management, Ads Management, Creative Management, Pixel Management và Reporting.</li>
+          <li>
+            <span>Ở ô địa chỉ chuyển hướng (redirect URL) của app, dán địa chỉ này:</span>
+            <span class="mt-1 flex items-center gap-2"><code class="min-w-0 flex-1 truncate rounded-lg bg-slate-100 px-2 py-1 text-xs" data-i18n="skip" data-testid="tiktok-redirect">{{ redirectUrl }}</code><button type="button" class="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-50" @click="copyRedirect"><Copy class="h-3 w-3" /> <span>{{ copied ? 'Đã chép' : 'Chép' }}</span></button></span>
+          </li>
+          <li>App được duyệt thì mở địa chỉ uỷ quyền (advertiser authorization URL) trong trang app, chọn các tài khoản quảng cáo rồi đồng ý. TikTok đưa bạn về đây với mã điền sẵn.</li>
+          <li>Nhập App ID và Secret của app, rồi bấm Kiểm tra trong vòng 1 giờ.</li>
+        </ol>
         <ol v-else class="list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-slate-600">
           <li>Trong Google Cloud Console, bật Google Ads API rồi xin quyền Explorer ở trang tổng quan của API này.</li>
           <li>Tạo một tài khoản dịch vụ và tải tệp khoá dạng JSON.</li>
           <li>Trong Google Ads, vào Quản trị → Quyền truy cập và bảo mật, thêm email của tài khoản dịch vụ với quyền Standard.</li>
           <li>Chọn tệp JSON hoặc dán nội dung tệp vào ô dưới đây.</li>
         </ol>
+        <p v-if="platform === 'tiktok'" class="text-xs text-slate-500">Chiến dịch GMV Max của TikTok Shop chưa xem được ở đây.</p>
         <p class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
           <a v-if="platform === 'meta'" :class="link" href="https://business.facebook.com/settings/system-users" target="_blank" rel="noopener noreferrer"><ExternalLink class="h-3 w-3" /> Mở Cài đặt doanh nghiệp Meta</a>
+          <a v-else-if="platform === 'tiktok'" :class="link" href="https://business-api.tiktok.com/portal" target="_blank" rel="noopener noreferrer"><ExternalLink class="h-3 w-3" /> Mở TikTok API for Business</a>
           <template v-else>
             <a :class="link" href="https://console.cloud.google.com/apis/library/googleads.googleapis.com" target="_blank" rel="noopener noreferrer"><ExternalLink class="h-3 w-3" /> Mở Google Ads API</a>
             <a :class="link" href="https://ads.google.com/aw/accountaccess/users" target="_blank" rel="noopener noreferrer"><ExternalLink class="h-3 w-3" /> Mở phần quyền truy cập Google Ads</a>
           </template>
         </p>
+        <div v-if="platform === 'tiktok'" class="grid gap-3 sm:grid-cols-2">
+          <label class="block space-y-1.5 text-sm font-bold"><span data-i18n="skip">App ID</span><input v-model="appId" inputmode="numeric" autocomplete="off" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal" data-testid="tiktok-app" /></label>
+          <label class="block space-y-1.5 text-sm font-bold"><span data-i18n="skip">Secret</span><input v-model="secret" type="password" autocomplete="new-password" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal" data-testid="tiktok-secret" /></label>
+        </div>
         <label class="block space-y-1.5 text-sm font-bold">
-          <span>{{ platform === 'meta' ? 'Mã truy cập (access token)' : 'Tệp khoá JSON' }}</span>
+          <span>{{ platform === 'meta' ? 'Mã truy cập (access token), mỗi dòng một mã' : platform === 'google' ? 'Tệp khoá JSON' : 'Địa chỉ TikTok chuyển về hoặc access token, mỗi dòng một mã' }}</span>
           <textarea v-model="credential" rows="4" autocomplete="off" spellcheck="false" class="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-normal" data-testid="credential" />
         </label>
-        <input v-if="platform === 'google'" type="file" accept=".json,application/json" aria-label="Chọn tệp JSON" class="block text-xs" @change="readFile" />
+        <template v-if="platform === 'google'">
+          <input type="file" multiple accept=".json,application/json" aria-label="Chọn tệp JSON" class="block text-xs" data-testid="key-files" @change="readFiles" />
+          <ul v-if="files.length" class="flex flex-wrap gap-1.5">
+            <li v-for="f in files" :key="f.name" class="inline-flex items-center gap-1 rounded-full bg-slate-100 py-1 pl-3 pr-1.5 text-xs font-bold"><span data-i18n="skip">{{ f.name }}</span><button type="button" class="rounded-full p-0.5 hover:bg-slate-200" aria-label="Bỏ tệp" @click="files = files.filter((x) => x !== f)"><X class="h-3 w-3" /></button></li>
+          </ul>
+        </template>
+        <p class="text-xs text-slate-500">Có nhiều tài khoản ở nhiều nơi khác nhau thì thêm hết vào đây, tối đa 20 mã mỗi lần.</p>
         <p class="text-xs text-slate-500">Khoá được mã hoá trên máy chủ và không bao giờ hiện lại.</p>
       </template>
 
       <template v-else>
+        <ul v-if="badOnes.length" class="space-y-1 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="bad-credentials">
+          <li v-for="b in badOnes" :key="b.index"><strong data-i18n="skip">#{{ b.index }}</strong> <span>{{ b.error }}</span></li>
+        </ul>
         <p v-if="!found.length" class="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">Khoá hợp lệ nhưng chưa được cấp tài khoản quảng cáo nào. Hãy gán tài khoản quảng cáo rồi kiểm tra lại.</p>
         <div v-else class="space-y-2">
           <p class="text-sm font-bold">Chọn tài khoản muốn quản lý</p>

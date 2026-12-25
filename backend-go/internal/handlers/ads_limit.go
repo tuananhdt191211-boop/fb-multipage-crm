@@ -1,8 +1,8 @@
 package handlers
 
 // Hạn mức chi tiêu của tài khoản quảng cáo (xem docs/ads-manager.md). Hai loại, dùng riêng hay cùng lúc đều được:
-//   - Hạn mức trên Facebook (spend_cap): Facebook tự dừng mọi quảng cáo khi chạm. Google không có loại tương đương qua API.
-//   - PagePilot canh theo ngày / tháng, cho cả hai nền tảng: báo khi tới 80% và 100%, tắt chiến dịch nếu khách chọn.
+//   - Hạn mức trên Facebook (spend_cap): Facebook tự dừng mọi quảng cáo khi chạm. Google, TikTok không có loại tương đương qua API.
+//   - PagePilot canh theo ngày / tháng, cho mọi nền tảng: báo khi tới 80% và 100%, tắt chiến dịch nếu khách chọn.
 //
 //   GET /ads/accounts/:id/limit             cài đặt + số đã tiêu
 //   PUT /ads/accounts/:id/limit             {amount, period, pause}; amount = 0 là tắt
@@ -184,7 +184,7 @@ func (h *AdsHandler) SavePlatformLimit(c *gin.Context) {
 	}
 	cp, ok := p.(adsCapper)
 	if !ok {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Google Ads không cho đặt hạn mức tài khoản từ bên ngoài."})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Nền tảng này không cho đặt hạn mức tài khoản từ bên ngoài."})
 		return
 	}
 	var req struct {
@@ -306,7 +306,7 @@ func (h *AdsHandler) checkLimit(a *models.AdAccount) {
 	if err == nil {
 		spent, err = p.spend(ctx, *a, cred, from, to)
 	}
-	title := "<b>" + html.EscapeString(a.Name) + "</b> (" + map[string]string{models.AdPlatformMeta: "Facebook", models.AdPlatformGoogle: "Google"}[a.Platform] + ")"
+	title := "<b>" + html.EscapeString(a.Name) + "</b> (" + adsPlatformNames[a.Platform] + ")"
 	h.limitFailed(ctx, a, title, err)
 	if err != nil || spent < a.LimitAmount*limitWarn/100 {
 		return
