@@ -127,6 +127,12 @@ func TestVideoRenderPipeline(t *testing.T) {
 	if got := run(renderJob{Clips: clips[1:], Loudness: true}); math.Abs(got.Duration-1) > 0.08 {
 		t.Fatalf("đoạn không tiếng: %.2f", got.Duration)
 	}
+	// Cân âm lượng, không nhạc nền: từng hỏng hoàn toàn trên ffmpeg 5.1 của Render
+	run(renderJob{Clips: clips, Loudness: true})
+	// Video rất ngắn mà phần tiếng im lặng: loudnorm từng trả ra số hỏng làm bộ nén âm thanh dừng
+	quiet := filepath.Join(dir, "q.mp4")
+	makeClip(t, quiet, "360x640", 2, "anullsrc=d=2")
+	run(renderJob{Clips: []renderClip{{Path: quiet, End: 1.5, Speed: 1, HasAudio: true}}, Loudness: true})
 }
 
 func TestVideoRenderRejectsPlaylists(t *testing.T) {

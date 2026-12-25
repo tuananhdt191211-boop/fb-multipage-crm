@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	stdlog "log"
 	"math"
 	"os"
 	"os/exec"
@@ -93,6 +94,8 @@ func runFFmpeg(ctx context.Context, args ...string) (string, error) {
 		return log, errors.New("dựng video quá lâu nên đã dừng, hãy thử video ngắn hơn")
 	}
 	lines := strings.Split(strings.TrimSpace(log), "\n")
+	// Dòng cuối thường chỉ là hệ quả; nguyên nhân thật nằm ở vài dòng trước nên ghi cả vào nhật ký máy chủ
+	stdlog.Printf("[video] ffmpeg lỗi (%v): %s", err, strings.Join(lines[max(0, len(lines)-8):], " | "))
 	return log, errors.New("ffmpeg: " + cutRunes(lines[len(lines)-1], 250))
 }
 
@@ -292,10 +295,12 @@ func (j *renderJob) render(ctx context.Context) (float64, error) {
 	dur := float64(total) / renderFPS
 	args := []string{"-v", "error", "-f", "concat", "-safe", "0", "-i", listPath}
 	voice := "[0:a]"
-	if j.Loudness && anyAudio {
+	if j.Loudness && anyAudio && dur >= 3 { // loudnorm cần ít nhất 3 giây; đoạn ngắn hơn mà im lặng làm nó trả ra số hỏng
 		voice += "loudnorm=I=-16:TP=-1.5:LRA=11,"
 	}
-	voice += fmt.Sprintf("aresample=%d", renderSampleRate)
+	// Ghi rõ stereo: ffmpeg 5.1 (bản có sẵn trên Render) không tự chọn được kiểu kênh sau loudnorm và dừng với lỗi
+	// "Error while processing the decoded data for stream #0:1"
+	voice += fmt.Sprintf("aresample=%d,aformat=channel_layouts=stereo,apad=whole_dur=%.3f", renderSampleRate, dur+1) // đệm thêm, -t cắt lại: 5.1 trả thiếu vài chục mili giây cuối
 	filter := voice + "[a]"
 	if j.Music != "" {
 		args = append(args, "-stream_loop", "-1")

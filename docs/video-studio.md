@@ -18,6 +18,8 @@ Mục "Tạo video" (`/video-studio`): khách tải video lên (hoặc để AI 
 - Máy chủ khởi động lại giữa chừng → tự xếp hàng dựng lại; sau 2 lần dở dang thì báo lỗi (thường do hết bộ nhớ) để không lặp mãi.
 - Dựng lại một video đang hẹn giờ thì bài đăng được trỏ sang tệp mới, không sinh bài thứ hai. Xoá video gỡ luôn bài chưa đăng.
 
+- Máy chủ thật có thể dùng **ffmpeg 5.1** (runtime gốc của Render, Debian 12) chứ không phải 6.1 như Dockerfile. Hai bản khác nhau ở cách nối bộ lọc âm thanh, nên sau `loudnorm` phải ghi rõ `aformat=channel_layouts=stereo`. Đổi bộ lọc thì thử cả hai bản; đặt thư mục chứa ffmpeg 5.1 lên đầu `PATH` rồi chạy test. Lỗi ffmpeg được ghi đầy đủ ở log `[video] ffmpeg lỗi`.
+
 ## AI tự cắt ghép (`handlers/video_plan.go`)
 
 - `POST /videos/ai-edit {clip_ids, seconds, brief}` chạy nền, giao diện hỏi `GET /videos/ai-edit/:id` mỗi 2 giây. Kết quả là **bản nháp** đưa vào trình cắt ghép để khách xem lại; không tự dựng, không tự đăng. Bản nháp chỉ nằm trong RAM.
