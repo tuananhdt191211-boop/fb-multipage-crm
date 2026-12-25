@@ -40,6 +40,20 @@ Danh sách chỉ số và ba bộ dựng sẵn nằm ở `metricCols` / `metricP
 `localStorage` theo người dùng (đổi máy phải chọn lại). Chỉ số `fbOnly`: dòng Google hiện "—", ô tổng chỉ tính tài khoản Facebook.
 Không có lượt tiếp cận / tần suất: hai số này không cộng được từ nhóm lên chiến dịch, phải gọi thêm API riêng.
 
+## Hạn mức chi tiêu
+
+`ads_limit.go`, `AdsLimitDialog.vue`. Hai loại độc lập:
+
+- **Trên Facebook** (`spend_cap` của tài khoản): Facebook tự dừng quảng cáo, chắc chắn nhất. Bẫy đơn vị: **đọc** ra theo xu, **ghi** vào theo đơn vị chính.
+  Gỡ phải dùng `spend_cap_action=delete` (gửi 0 không có tác dụng). Sau mỗi lần ghi máy chủ đọc lại và báo lỗi nếu số khác với số đã nhập.
+  Đặt hạn mức mới có thể làm Facebook đếm lại số đã tiêu từ 0, nên giao diện luôn hiện số vừa đọc lại.
+- **PagePilot canh** theo ngày / tháng, cả Facebook lẫn Google (Google không cho đặt hạn mức tài khoản qua API nếu không có hồ sơ thanh toán phù hợp).
+  `RunLimits` hỏi số đã tiêu 15 phút một lần, báo ở 80% và 100% qua bot của phần báo cáo, và tắt mọi chiến dịch đang bật nếu khách chọn.
+  Không tự bật lại. Khách tự bật lại trong cùng kỳ thì PagePilot không tắt nữa.
+- Chỉ canh được khi máy chủ đang thức (Render gói miễn phí sẽ ngủ), và số liệu nền tảng tới chậm nên có thể tiêu lố một ít.
+- `limit_mark` = kỳ + mức đã xử lý (80, 99 = đang tắt dở, 100). Cập nhật có điều kiện để hai máy chủ chạy song song lúc deploy không báo trùng.
+- Danh sách tài khoản có hạn mức giữ trong RAM; đường ghi nào đổi hạn mức hay token phải gọi `limitsChanged()`.
+
 ## Quy đổi tiền tệ
 
 - `ads_currency.go`, `AdsCurrencyPanel.vue`. Lưu ở `ad_alerts.display_currency` / `custom_rates` theo không gian dữ liệu, dùng cho bảng, phân tích và báo cáo Telegram / Zalo.

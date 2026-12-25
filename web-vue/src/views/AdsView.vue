@@ -2,11 +2,12 @@
 // Quảng cáo: gộp chiến dịch Facebook Ads + Google Ads của mọi tài khoản đã kết nối. Xem số liệu, tạo, bật / tắt, đổi ngân sách, xoá.
 // Mỗi tài khoản tải riêng: một tài khoản lỗi không làm mất số liệu của tài khoản khác.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { AlertTriangle, ChevronDown, ChevronRight, Coins, Link2, Loader2, Megaphone, Pencil, Plus, RefreshCw, Send, SlidersHorizontal, Trash2 } from 'lucide-vue-next'
+import { AlertTriangle, ChevronDown, ChevronRight, Coins, Gauge, Link2, Loader2, Megaphone, Pencil, Plus, RefreshCw, Send, SlidersHorizontal, Trash2 } from 'lucide-vue-next'
 import AdsConnectDialog from '../components/AdsConnectDialog.vue'
 import AdsAnalysis from '../components/AdsAnalysis.vue'
 import AdsAlertDialog from '../components/AdsAlertDialog.vue'
 import AdsCurrencyPanel from '../components/AdsCurrencyPanel.vue'
+import AdsLimitDialog from '../components/AdsLimitDialog.vue'
 import AdsCreateDialog from '../components/AdsCreateDialog.vue'
 import { useAuthStore } from '../stores/auth.stores'
 import {
@@ -331,6 +332,21 @@ async function disconnect(a: AdAccount) {
   }
 }
 
+// ---- Hạn mức
+const limiting = ref<AdAccount | null>(null)
+async function onLimit() {
+  if (showChanges.value) void loadChanges()
+  try {
+    accounts.value = await adsApi.accounts()
+  } catch {
+    /* giữ danh sách cũ */
+  }
+}
+const limitText = (a: AdAccount) =>
+  a.limit_error ? 'Chưa canh được hạn mức' : a.limit_level >= 99 ? 'Đã chạm hạn mức' : a.limit_level >= 80 ? 'Sắp chạm hạn mức' : a.limit_amount ? 'Đã đặt hạn mức' : 'Đặt hạn mức'
+const limitCls = (a: AdAccount) =>
+  a.limit_level >= 99 ? 'bg-rose-50 text-rose-700 hover:bg-rose-100' : a.limit_error || a.limit_level >= 80 ? 'bg-amber-50 text-amber-900 hover:bg-amber-100' : 'text-emerald-700 hover:bg-emerald-50'
+
 async function onConnected() {
   showConnect.value = false
   say('Đã kết nối tài khoản quảng cáo.')
@@ -348,8 +364,8 @@ function toggleChanges() {
   showChanges.value = !showChanges.value
   if (showChanges.value) void loadChanges()
 }
-const actionName: Record<AdChange['action'], string> = { budget: 'Ngân sách', status: 'Trạng thái', create: 'Tạo chiến dịch', delete: 'Đã xoá' }
-const changeText = (c: AdChange, v: string) => (c.action === 'budget' ? money(Number(v), c.currency) : v === 'on' ? 'Bật' : 'Tắt')
+const actionName: Record<AdChange['action'], string> = { budget: 'Ngân sách', status: 'Trạng thái', create: 'Tạo chiến dịch', delete: 'Đã xoá', limit: 'Hạn mức trên Facebook', limit_zero: 'Tính lại số đã tiêu' }
+const changeText = (c: AdChange, v: string) => (c.action === 'limit' && v === '0' ? 'Không giới hạn' : c.action !== 'status' ? money(Number(v), c.currency) : v === 'on' ? 'Bật' : 'Tắt')
 
 const sel = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600'
 const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
@@ -387,6 +403,7 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
             <span class="font-bold" data-i18n="skip">{{ a.name }}</span>
             <span v-if="expiry(a)" class="font-bold text-amber-700">{{ expiry(a) }}</span>
             <Loader2 v-if="reports[a.id]?.loading" class="h-3.5 w-3.5 animate-spin text-slate-400" />
+            <button v-if="!readOnly" class="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-bold" :class="limitCls(a)" :data-testid="`limit-${a.id}`" @click="limiting = a"><Gauge class="h-3.5 w-3.5" /> <span>{{ limitText(a) }}</span></button>
             <button v-if="!readOnly" class="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600" title="Gỡ tài khoản" @click="disconnect(a)"><Trash2 class="h-3.5 w-3.5" /></button>
           </li>
         </ul>
@@ -534,7 +551,7 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
                 <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span class="font-bold" data-i18n="skip">{{ c.target_name }}</span>
                   <span class="text-slate-500">{{ actionName[c.action] }}</span>
-                  <template v-if="c.action === 'budget' || c.action === 'status'"><span>{{ changeText(c, c.old_value) }}</span><span aria-hidden="true">→</span><span class="font-bold">{{ changeText(c, c.new_value) }}</span></template>
+                  <template v-if="c.action !== 'create' && c.action !== 'delete'"><span>{{ changeText(c, c.old_value) }}</span><span aria-hidden="true">→</span><span class="font-bold">{{ changeText(c, c.new_value) }}</span></template>
                   <span v-else-if="c.action === 'create'" class="font-bold" data-i18n="skip">{{ money(Number(c.new_value), c.currency) }}</span>
                   <span class="ml-auto text-slate-400" data-i18n="skip">{{ c.user_name }} · {{ new Date(c.created_at).toLocaleString('vi-VN') }}</span>
                 </div>
@@ -548,6 +565,7 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
 
     <AdsConnectDialog v-if="showConnect" @close="showConnect = false" @saved="onConnected" />
     <AdsCreateDialog v-if="showCreate" :accounts="accounts" @close="showCreate = false" @created="onCreated" />
+    <AdsLimitDialog v-if="limiting" :account="limiting" @close="limiting = null" @changed="onLimit" />
     <AdsAlertDialog v-if="showAlert" :currencies="[...new Set(['VND', ...accounts.map((a) => a.currency)])]" @close="showAlert = false" />
 
     <div v-if="editing" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" @click.self="editing = null" @keydown.esc="editing = null">

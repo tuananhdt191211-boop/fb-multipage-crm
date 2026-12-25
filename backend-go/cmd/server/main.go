@@ -108,6 +108,7 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	// Tạo video: cắt ghép video tải lên / cảnh AI rồi tự đưa vào lịch đăng
 	videoHandler := handlers.NewVideoHandler(db, cfg, aiHandler, storefrontHandler.Store)
 	adsHandler := handlers.NewAdsHandler(db, cfg, aiHandler) // quản lý quảng cáo Facebook Ads / Google Ads
+	go adsHandler.RunLimits()                                // canh hạn mức chi tiêu quảng cáo
 	go adsHandler.RunAlerts()                                // báo cáo quảng cáo hằng ngày qua Telegram, Zalo
 	customerHandler := handlers.NewCustomerHandler(db)
 	webhookHandler := handlers.NewWebhookHandler(db, cfg, aiHandler)
@@ -416,6 +417,9 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		adsGroup.GET("/accounts/:id/posts", adsHandler.Posts)
 		adsGroup.POST("/accounts/:id/create", adsHandler.Create)
 		adsGroup.POST("/accounts/:id/delete", adsHandler.Delete)
+		adsGroup.GET("/accounts/:id/limit", adsHandler.GetLimit)
+		adsGroup.PUT("/accounts/:id/limit", adsHandler.SaveLimit)
+		adsGroup.PUT("/accounts/:id/limit/platform", adsHandler.SavePlatformLimit)
 		adsGroup.GET("/currency", adsHandler.GetCurrency)
 		adsGroup.PUT("/currency", adsHandler.SaveCurrency)
 		adsGroup.GET("/changes", adsHandler.Changes)

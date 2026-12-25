@@ -13,6 +13,9 @@ export interface AdAccount {
   currency: string
   timezone: string
   token_expires_at: string | null
+  limit_amount: number // hạn mức PagePilot canh, 0 = không đặt
+  limit_level: number // 0 | 80 | 99 | 100
+  limit_error: string
 }
 
 export interface AdFound {
@@ -60,7 +63,7 @@ export interface AdChange {
   account_name: string
   currency: string
   target_name: string
-  action: 'status' | 'budget' | 'create' | 'delete'
+  action: 'status' | 'budget' | 'create' | 'delete' | 'limit' | 'limit_zero'
   old_value: string
   new_value: string
   error: string
@@ -125,6 +128,20 @@ export interface AdDraft {
   descriptions: string[]
   keywords: string[]
   match: string
+}
+
+/** Hạn mức chi tiêu của một tài khoản. null = không đọc được, hoặc nền tảng không có */
+export interface AdLimit {
+  amount: number
+  period: 'day' | 'month' | ''
+  pause: boolean
+  level: number
+  watch_error: string
+  platform: { cap: number; spent: number } | null
+  spent_day: number | null
+  spent_month: number | null
+  error: string
+  can_notify: boolean
 }
 
 /** Loại tiền để xem ('' = theo từng tài khoản) và tỉ giá */
@@ -205,6 +222,15 @@ export const adsApi = {
   },
   async remove(account: number, kind: AdKind, id: string) {
     await api.post(`/ads/accounts/${account}/delete`, { kind, id })
+  },
+  async limit(account: number) {
+    return (await api.get<AdLimit>(`/ads/accounts/${account}/limit`, { timeout: 60000 })).data
+  },
+  async saveLimit(account: number, amount: number, period: 'day' | 'month', pause: boolean) {
+    await api.put(`/ads/accounts/${account}/limit`, { amount, period, pause })
+  },
+  async savePlatformLimit(account: number, action: 'set' | 'reset' | 'remove', amount = 0) {
+    return (await api.put<{ platform: { cap: number; spent: number } }>(`/ads/accounts/${account}/limit/platform`, { action, amount }, { timeout: 60000 })).data.platform
   },
   async currency() {
     return (await api.get<AdCurrency>('/ads/currency')).data

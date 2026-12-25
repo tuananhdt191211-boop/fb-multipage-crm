@@ -29,6 +29,8 @@ type adsMgrEnv struct {
 	status   string // trạng thái chiến dịch Meta 111
 	budget   string
 	fail     string // khác rỗng: Meta trả lỗi này cho mọi yêu cầu
+	cap      string // hạn mức tài khoản Meta, theo đơn vị nhỏ nhất
+	spent    string // số tiền tài khoản Meta đã tiêu
 	anyRange bool   // số liệu trả cho mọi khoảng ngày
 	failAt   string // Meta trả lỗi khi ghi vào đường dẫn kết thúc bằng chuỗi này
 	hangUp   bool   // cắt kết nối khi có lệnh ghi
@@ -52,6 +54,9 @@ func newAdsMgrEnv(t *testing.T) *adsMgrEnv {
 	g.GET("/accounts/:id/posts", e.h.Posts)
 	g.POST("/accounts/:id/create", e.h.Create)
 	g.POST("/accounts/:id/delete", e.h.Delete)
+	g.GET("/accounts/:id/limit", e.h.GetLimit)
+	g.PUT("/accounts/:id/limit", e.h.SaveLimit)
+	g.PUT("/accounts/:id/limit/platform", e.h.SavePlatformLimit)
 	g.GET("/currency", e.h.GetCurrency)
 	g.PUT("/currency", e.h.SaveCurrency)
 	g.GET("/changes", e.h.Changes)
@@ -125,6 +130,12 @@ func (e *adsMgrEnv) meta(w http.ResponseWriter, r *http.Request) {
 		if v := r.PostForm.Get("status"); v != "" {
 			e.status = v
 		}
+		if v := r.PostForm.Get("spend_cap"); v != "" {
+			e.cap = v
+		}
+		if r.PostForm.Get("spend_cap_action") == "delete" {
+			e.cap = "0"
+		}
 		if v := r.PostForm.Get("daily_budget"); v != "" {
 			e.budget = v
 		}
@@ -157,7 +168,13 @@ func (e *adsMgrEnv) meta(w http.ResponseWriter, r *http.Request) {
 	case "/act_900/adsets":
 		fmt.Fprint(w, `{"data":[{"id":"211","campaign_id":"111","name":"A","status":"ACTIVE","effective_status":"CAMPAIGN_PAUSED"},
 			{"id":"212","campaign_id":"112","name":"B","status":"ACTIVE","effective_status":"PENDING_REVIEW","daily_budget":"150000"}]}`)
+	case "/act_900":
+		fmt.Fprintf(w, `{"id":"act_900","spend_cap":"%s","amount_spent":"70000"}`, e.cap)
 	case "/act_900/insights":
+		if r.URL.Query().Get("level") == "account" {
+			fmt.Fprintf(w, `{"data":[{"spend":"%s"}]}`, e.spent)
+			return
+		}
 		if !e.anyRange && r.URL.Query().Get("time_range") != `{"since":"2026-12-01","until":"2026-12-07"}` {
 			w.WriteHeader(400)
 			return

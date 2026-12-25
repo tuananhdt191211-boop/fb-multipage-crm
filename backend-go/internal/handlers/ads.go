@@ -9,6 +9,7 @@ package handlers
 //   POST   /ads/accounts/:id/status           bật / tắt chiến dịch hoặc nhóm quảng cáo
 //   POST   /ads/accounts/:id/budget           đổi ngân sách hằng ngày
 //   .../create, .../delete, .../locations...  tạo và xoá chiến dịch (ads_create.go)
+//   .../limit, .../limit/platform             hạn mức chi tiêu (ads_limit.go)
 //   GET / PUT /ads/currency                   loại tiền hiển thị và tỉ giá (ads_currency.go)
 //   GET    /ads/changes                       nhật ký thay đổi
 //   GET    /ads/analysis                      chiến dịch nào tốt / kém + gợi ý (ads_analysis.go)
@@ -28,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"fb-multipage-crm/internal/config"
@@ -120,6 +122,7 @@ type adsPlatform interface {
 	// create tạo chiến dịch ở trạng thái TẮT; hỏng giữa chừng thì không để lại phần dở dang
 	create(ctx context.Context, a models.AdAccount, cred string, d adsDraft) (id string, err error)
 	remove(ctx context.Context, a models.AdAccount, cred, kind, id string) error
+	spend(ctx context.Context, a models.AdAccount, cred, from, to string) (float64, error)
 }
 
 // adsError: lỗi đọc được để hiện cho khách
@@ -139,6 +142,9 @@ type AdsHandler struct {
 	now       func() time.Time
 	wake      *waker // báo cáo Telegram: cài đặt vừa đổi
 
+	limitWake  *waker // canh hạn mức (ads_limit.go)
+	limitDirty atomic.Bool
+
 	mu    sync.Mutex
 	cache map[string]adsReportData // "<account id>|<from>|<to>"
 }
@@ -148,7 +154,7 @@ func NewAdsHandler(db *gorm.DB, cfg *config.Config, ai *AIHandler) *AdsHandler {
 	_ = db.AutoMigrate(&models.AdAccount{}, &models.AdChange{}, &models.AdAlert{})
 	hc := &http.Client{Timeout: 40 * time.Second}
 	h := &AdsHandler{
-		DB: db, Cfg: cfg, cache: map[string]adsReportData{}, http: hc, now: time.Now, wake: newWaker(),
+		DB: db, Cfg: cfg, cache: map[string]adsReportData{}, http: hc, now: time.Now, wake: newWaker(), limitWake: newWaker(),
 		platforms: map[string]adsPlatform{
 			models.AdPlatformMeta:   &metaAds{http: hc, appID: strings.TrimSpace(cfg.FacebookAppID), appSecret: strings.TrimSpace(cfg.FacebookAppSecret)},
 			models.AdPlatformGoogle: &googleAds{http: hc, tokens: map[string]googleToken{}},
@@ -216,6 +222,9 @@ func (h *AdsHandler) ListAccounts(c *gin.Context) {
 	if err := h.DB.Where("workspace_id = ?", wsID(c)).Order("platform DESC, name").Find(&list).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không tải được danh sách tài khoản quảng cáo."})
 		return
+	}
+	for i := range list {
+		list[i].LimitLevel = limitLevel(list[i], h.now())
 	}
 	c.JSON(http.StatusOK, gin.H{"accounts": list})
 }
@@ -310,6 +319,7 @@ func (h *AdsHandler) Connect(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không lưu được tài khoản quảng cáo."})
 		return
 	}
+	h.limitsChanged() // token mới
 	c.JSON(http.StatusCreated, gin.H{"connected": len(rows)})
 }
 
@@ -320,6 +330,7 @@ func (h *AdsHandler) Disconnect(c *gin.Context) {
 		return
 	}
 	h.forget(uint(id))
+	h.limitsChanged()
 	c.JSON(http.StatusOK, gin.H{"message": "Đã gỡ tài khoản quảng cáo. Quảng cáo trên nền tảng vẫn giữ nguyên."})
 }
 
@@ -420,8 +431,12 @@ func (h *AdsHandler) target(c *gin.Context) (a models.AdAccount, p adsPlatform, 
 }
 
 func (h *AdsHandler) record(c *gin.Context, a models.AdAccount, e AdEntity, action, oldV, newV string, err error) {
+	h.logChange(a, e, action, oldV, newV, tenantOf(c).Name, err)
+}
+
+func (h *AdsHandler) logChange(a models.AdAccount, e AdEntity, action, oldV, newV, user string, err error) {
 	ch := models.AdChange{WorkspaceID: a.WorkspaceID, Platform: a.Platform, AccountName: a.Name, Currency: a.Currency, TargetID: e.ID,
-		TargetName: oneLine(e.Name, 300), Action: action, OldValue: oldV, NewValue: newV, UserName: tenantOf(c).Name}
+		TargetName: oneLine(e.Name, 300), Action: action, OldValue: oldV, NewValue: newV, UserName: user}
 	if err != nil {
 		ch.Error = err.Error()
 	}
