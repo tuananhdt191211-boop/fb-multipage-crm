@@ -41,3 +41,33 @@ type AdChange struct {
 	UserName    string    `gorm:"size:120" json:"user_name"`
 	CreatedAt   time.Time `gorm:"index" json:"created_at"`
 }
+
+// AdAlert: báo cáo quảng cáo tự gửi qua Telegram. Mỗi không gian dữ liệu một dòng.
+// Không đặt `default:` cho số / bool: 0 và false là giá trị hợp lệ.
+type AdAlert struct {
+	ID          uint   `gorm:"primaryKey" json:"-"`
+	WorkspaceID int64  `gorm:"not null;uniqueIndex" json:"-"`
+	EncBotToken string `gorm:"type:text" json:"-"`
+	BotName     string `gorm:"size:100" json:"bot_name"` // "" = chưa nối bot
+	ChatID      string `gorm:"size:40" json:"chat_id"`
+	ChatTitle   string `gorm:"size:200" json:"chat_title"`
+
+	Enabled  bool   `gorm:"index" json:"enabled"`
+	SendHour int    `json:"send_hour"` // 0–23 theo Timezone
+	Timezone string `gorm:"size:60" json:"timezone"`
+	Days     int    `json:"days"` // phân tích bao nhiêu ngày gần nhất, tính tới hết hôm qua
+	UseAI    bool   `json:"use_ai"`
+
+	// Mục tiêu (0 = tự so với các chiến dịch khác / kỳ trước). Hai mục chi phí chỉ áp dụng cho tài khoản dùng đúng loại tiền TargetCurrency.
+	TargetRoas        float64 `json:"target_roas"`
+	TargetCurrency    string  `gorm:"size:8" json:"target_currency"`
+	TargetMessageCost float64 `json:"target_message_cost"`
+	TargetResultCost  float64 `json:"target_result_cost"`
+
+	NextRunAt  time.Time  `gorm:"index" json:"next_run_at"`
+	LastSentAt *time.Time `json:"last_sent_at"`
+	LastError  string     `gorm:"type:text" json:"last_error"`
+	Fails      int        `json:"-"` // số lần gửi lỗi liên tiếp trong lượt hôm nay
+	CreatedAt  time.Time  `json:"-"`
+	UpdatedAt  time.Time  `json:"-"`
+}

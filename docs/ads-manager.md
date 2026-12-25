@@ -31,6 +31,20 @@ Quản lý tài khoản của **người khác** (bán PagePilot cho khách) c�
 - Mất mạng khi đang ghi → báo "chưa chắc đã áp dụng", không báo thất bại.
 - Lỗi token trả `400` (mã `reconnect`), **không** trả `401`: giao diện hiểu 401 là hết phiên đăng nhập.
 
+## Phân tích và báo cáo Telegram
+
+- `ads_analysis.go`: máy chủ xếp loại từng chiến dịch **đang bật** (tốt / cần xem lại / theo dõi thêm) theo quy tắc cố định; AI chỉ viết nhận xét,
+  lỗi AI thì báo cáo vẫn gửi. **Không có chỗ nào tự bật / tắt hay đổi ngân sách.**
+- Thước đo: nhiều tin nhắn hơn đơn → giá mỗi tin nhắn; có giá trị đơn → ROAS; còn lại → giá mỗi chuyển đổi. Mốc so sánh theo thứ tự: mục tiêu khách đặt →
+  các chiến dịch cùng loại **trong cùng tài khoản** → kỳ trước.
+- Tốt: hơn mốc từ 20% (hoặc đạt mục tiêu tự đặt), ít nhất 5 kết quả, ROAS không dưới 1. Kém: thua mốc từ 30%, hoặc tiêu gấp 3 lần giá thường thấy mà 0 kết quả.
+  Chiến dịch tiếp cận / lượt nhấp / khách tiềm năng không bị chê "chưa ra kết quả" (`adsReachOnly`; lead chưa được đếm).
+- Mục tiêu ROAS mặc định là 3 (khách chỉnh được, 0 = tự so), để tài khoản chỉ có một chiến dịch bán hàng vẫn xếp loại được.
+- Kỳ phân tích tính tới **hết hôm qua** để không so ngày dở dang.
+- `ads_telegram.go`, bảng `ad_alerts`: mỗi khách tự tạo bot ở @BotFather (mã bot được mã hoá, nằm trong URL nên phải khớp `botTokenRe`). `RunAlerts` ngủ tới lượt kế tiếp;
+  nhận lượt bằng `UPDATE ... WHERE next_run_at <= now` nên hai máy chủ cùng chạy cũng chỉ gửi một tin. Lỗi thì thử lại sau 30 phút, tối đa 3 lần mỗi ngày.
+- Render gói miễn phí ngủ khi không có truy cập: tin sẽ gửi bù khi máy chủ thức dậy, có thể trễ giờ.
+
 ## Dễ sai
 
 - **Đơn vị tiền:** Meta trả `spend` theo đơn vị chính nhưng `daily_budget` theo đơn vị nhỏ nhất; VND / JPY / KRW... không chia 100 (`metaCurrencyUnit`). Google dùng micro (× 1.000.000).
@@ -46,4 +60,4 @@ Tạo quảng cáo mới; tự đưa chi phí vào ROAS của trang Thống kê 
 
 ## Kiểm thử
 
-`go test ./internal/handlers -run '^TestAds'` (cần `TEST_DATABASE_URL`, nền tảng giả). Chạy cả hệ thống với máy chủ giả: đặt `FB_ADS_BASE`, `GOOGLE_ADS_BASE`, `GOOGLE_ADS_TOKEN_URL`.
+`go test ./internal/handlers -run '^TestAds'` (cần `TEST_DATABASE_URL`, nền tảng giả). Chạy cả hệ thống với máy chủ giả: đặt `FB_ADS_BASE`, `GOOGLE_ADS_BASE`, `GOOGLE_ADS_TOKEN_URL`, `TELEGRAM_API_BASE`.

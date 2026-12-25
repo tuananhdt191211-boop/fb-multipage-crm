@@ -2,8 +2,10 @@
 // Quảng cáo: gộp chiến dịch Facebook Ads + Google Ads của mọi tài khoản đã kết nối. Xem số liệu, bật / tắt, đổi ngân sách hằng ngày.
 // Mỗi tài khoản tải riêng: một tài khoản lỗi không làm mất số liệu của tài khoản khác.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { AlertTriangle, ChevronDown, ChevronRight, Loader2, Megaphone, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
+import { AlertTriangle, ChevronDown, ChevronRight, Loader2, Megaphone, Pencil, Plus, RefreshCw, Send, Trash2 } from 'lucide-vue-next'
 import AdsConnectDialog from '../components/AdsConnectDialog.vue'
+import AdsAnalysis from '../components/AdsAnalysis.vue'
+import AdsTelegramDialog from '../components/AdsTelegramDialog.vue'
 import { useAuthStore } from '../stores/auth.stores'
 import {
   adsApi,
@@ -31,6 +33,7 @@ const loading = ref(true)
 const errorMsg = ref('')
 const flash = ref('')
 const showConnect = ref(false)
+const showTelegram = ref(false)
 const showChanges = ref(false)
 const open = ref(new Set<string>())
 const busy = ref('')
@@ -249,7 +252,10 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
           <h1 class="flex items-center gap-2 text-xl font-extrabold"><Megaphone class="h-6 w-6 text-emerald-600" /> Quảng cáo</h1>
           <p class="mt-1 text-sm text-slate-500">Xem chi phí và kết quả quảng cáo Facebook, Google ở một chỗ. Bật, tắt và đổi ngân sách ngay tại đây.</p>
         </div>
-        <button v-if="!readOnly" class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700" data-testid="connect" @click="showConnect = true"><Plus class="h-4 w-4" /> Kết nối tài khoản</button>
+        <div v-if="!readOnly" class="flex flex-wrap gap-2">
+          <button class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold hover:bg-slate-50" data-testid="telegram" @click="showTelegram = true"><Send class="h-4 w-4 text-sky-600" /> Báo cáo Telegram</button>
+          <button class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700" data-testid="connect" @click="showConnect = true"><Plus class="h-4 w-4" /> Kết nối tài khoản</button>
+        </div>
       </div>
 
       <p v-if="errorMsg" role="alert" class="rounded-xl bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-600" data-testid="ads-error">{{ errorMsg }}</p>
@@ -310,6 +316,8 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
             <div class="mt-0.5 text-lg font-extrabold tabular-nums" data-i18n="skip">{{ k.value }}</div>
           </div>
         </div>
+
+        <AdsAnalysis />
 
         <div class="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
           <table class="w-full text-xs">
@@ -409,6 +417,7 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
     </div>
 
     <AdsConnectDialog v-if="showConnect" @close="showConnect = false" @saved="onConnected" />
+    <AdsTelegramDialog v-if="showTelegram" :currencies="[...new Set(['VND', ...accounts.map((a) => a.currency)])]" @close="showTelegram = false" />
 
     <div v-if="editing" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" @click.self="editing = null" @keydown.esc="editing = null">
       <form role="dialog" aria-modal="true" aria-label="Đổi ngân sách" class="w-full max-w-sm space-y-4 rounded-2xl bg-white p-5" data-testid="budget-dialog" @submit.prevent="saveBudget">

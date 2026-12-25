@@ -196,6 +196,7 @@ type metaEntity struct {
 	Name           string `json:"name"`
 	AccountID      string `json:"account_id"`
 	CampaignID     string `json:"campaign_id"`
+	Objective      string `json:"objective"`
 	Status         string `json:"status"`
 	Effective      string `json:"effective_status"`
 	DailyBudget    adsNum `json:"daily_budget"`
@@ -203,7 +204,7 @@ type metaEntity struct {
 }
 
 func (r metaEntity) toEntity(cur string) AdEntity {
-	e := AdEntity{ID: r.ID, Name: r.Name, Active: r.Status == "ACTIVE"}
+	e := AdEntity{ID: r.ID, Name: r.Name, Active: r.Status == "ACTIVE", objective: r.Objective}
 	switch r.Effective {
 	case "ACTIVE":
 		e.State = "active"
@@ -271,7 +272,7 @@ func (r metaInsight) metrics() AdMetrics {
 func (m *metaAds) report(ctx context.Context, a models.AdAccount, cred, from, to string) (adsReportData, error) {
 	var rep adsReportData
 	act := "act_" + a.ExternalID
-	camps, tr1, err := metaList[metaEntity](ctx, m, act+"/campaigns", url.Values{"fields": {metaFields}, "limit": {"200"}}, cred)
+	camps, tr1, err := metaList[metaEntity](ctx, m, act+"/campaigns", url.Values{"fields": {metaFields + ",objective"}, "limit": {"200"}}, cred)
 	if err != nil {
 		return rep, err
 	}
