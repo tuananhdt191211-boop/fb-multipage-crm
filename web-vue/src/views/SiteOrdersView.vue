@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, Copy, CreditCard, Loader2, Mail, Package, Phone, RefreshCw, Search, X } from 'lucide-vue-next'
 import { api } from '../lib/api'
 import ImageField from '../components/store/ImageField.vue'
+import ExportMenu from '../components/ExportMenu.vue'
 import DiscountsPanel from '../components/store/DiscountsPanel.vue'
 import { adminMoney, adminMoneyTitle, uiLocaleTag } from '../lib/uiI18n'
 import type { ShopOrder } from '../types/store'
@@ -293,6 +294,7 @@ onMounted(loadOrders)
             <input v-model="q" placeholder="Mã đơn, SĐT, tên khách" class="w-44 bg-transparent text-sm outline-none" />
           </div>
           <button class="rounded-xl bg-white p-2 ring-1 ring-slate-200 hover:bg-slate-50" title="Tải lại" @click="loadOrders"><RefreshCw class="h-4 w-4" :class="{ 'animate-spin': loadingOrders }" /></button>
+          <ExportMenu v-if="orders.length" compact :path="`/storefront/sites/${siteId}/orders/export`" name="Đơn hàng" :params="{ status: filter, q: q.trim() || undefined }" />
         </div>
 
         <div class="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
@@ -537,9 +539,12 @@ onMounted(loadOrders)
         <div class="rounded-2xl bg-white ring-1 ring-slate-200">
           <div class="flex items-center justify-between border-b border-slate-100 px-5 py-3">
             <span class="text-sm font-bold">{{ subscribers.length }} email</span>
-            <button v-if="subscribers.length" class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-50" @click="copy(subscribers.map((s) => s.email).join('\n'))">
-              <Copy class="h-3.5 w-3.5" /> Sao chép tất cả
-            </button>
+            <div v-if="subscribers.length" class="flex items-center gap-2">
+              <button class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-50" @click="copy(subscribers.map((s) => s.email).join('\n'))">
+                <Copy class="h-3.5 w-3.5" /> Sao chép tất cả
+              </button>
+              <ExportMenu compact :path="`/storefront/sites/${siteId}/subscribers/export`" name="Email đăng ký" />
+            </div>
           </div>
           <p v-if="!subscribers.length" class="py-14 text-center text-sm text-slate-500">Chưa có ai đăng ký. Thêm section "Đăng ký email" vào trang để thu thập.</p>
           <ul v-else class="divide-y divide-slate-100">

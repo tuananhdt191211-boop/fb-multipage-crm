@@ -3,7 +3,7 @@
 // SKU, thẻ, nguồn hàng), nhân bản, nhập từ AliExpress / 1688 / link bất kỳ.
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Copy, ExternalLink, Film, LayoutTemplate, Loader2, PackageSearch, Pencil, Plus, Search, Star, Tags, Trash2, X } from 'lucide-vue-next'
+import { ArrowLeft, Copy, ExternalLink, FileSpreadsheet, Film, LayoutTemplate, Loader2, PackageSearch, Pencil, Plus, Search, Star, Tags, Trash2, X } from 'lucide-vue-next'
 import { api } from '../lib/api'
 import { adminMoney, adminMoneyTitle } from '../lib/uiI18n'
 import { formatVnd } from '../lib/format'
@@ -14,6 +14,8 @@ import { safeImg } from '../lib/safeUrl'
 import RichTextEditor from '../components/store/RichTextEditor.vue'
 import ProductMediaManager from '../components/store/ProductMediaManager.vue'
 import ProductImportDialog, { type ImportResult } from '../components/store/ProductImportDialog.vue'
+import ProductSheetDialog from '../components/store/ProductSheetDialog.vue'
+import ExportMenu from '../components/ExportMenu.vue'
 import ProductVariantsEditor from '../components/store/ProductVariantsEditor.vue'
 import CategoryManager from '../components/store/CategoryManager.vue'
 import ReviewImportDialog from '../components/store/ReviewImportDialog.vue'
@@ -44,6 +46,7 @@ const categoryFilter = ref(0)
 
 const showForm = ref(false)
 const showImport = ref(false)
+const showSheet = ref(false) // nhập nhiều sản phẩm từ Google Sheet / Excel
 const editingId = ref<number | null>(null)
 const importedFrom = ref('')
 
@@ -455,6 +458,14 @@ onMounted(() => {
           >
             <PackageSearch class="h-4 w-4" /> Nhập từ AliExpress / 1688 / link
           </button>
+          <button
+            class="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-white px-4 py-2 text-sm font-bold text-emerald-700 hover:bg-emerald-50"
+            data-testid="open-sheet-import"
+            @click="showSheet = true"
+          >
+            <FileSpreadsheet class="h-4 w-4" /> Nhập từ Sheet / Excel
+          </button>
+          <ExportMenu v-if="products.length" :path="`/storefront/sites/${siteId}/products/export`" name="Sản phẩm" />
           <button class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700" @click="openCreate">
             <Plus class="h-4 w-4" /> Thêm sản phẩm
           </button>
@@ -724,6 +735,7 @@ onMounted(() => {
       </div>
     </div>
 
+    <ProductSheetDialog v-if="showSheet" :site-id="siteId" @close="showSheet = false" @done="load" />
     <ProductImportDialog v-if="showImport" :site-id="siteId" @close="showImport = false" @apply="onImported" />
     <!-- Sản phẩm đã lưu: lưu đánh giá thẳng vào sản phẩm; sản phẩm mới: chỉ chọn, lưu cùng sản phẩm -->
     <ReviewImportDialog

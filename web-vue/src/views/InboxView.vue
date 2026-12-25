@@ -34,6 +34,7 @@ import {
 import { api } from '../lib/api'
 import { UI_LANGS, ui, uiLocaleTag } from '../lib/uiI18n'
 import { isTranslatable, translateTexts, type TrItem } from '../lib/inboxTranslate'
+import ExportMenu from '../components/ExportMenu.vue'
 import AIConfigModal from '../components/AIConfigModal.vue'
 import AssigneePicker from '../components/inbox/AssigneePicker.vue'
 import ConversationTagPicker from '../components/inbox/ConversationTagPicker.vue'
@@ -1702,6 +1703,17 @@ onUnmounted(() => {
           <Settings2 class="h-3.5 w-3.5 text-emerald-600" />
           <span class="hidden md:inline">Thẻ & chia khách</span>
         </button>
+
+        <!-- Xuất hồ sơ khách theo Fanpage đang chọn (nhân viên bị giới hạn chỉ xuất được khách của mình) -->
+        <ExportMenu
+          v-if="mode === 'messages'"
+          class="hidden sm:block"
+          compact
+          path="/inbox/conversations/export"
+          config-path="/inbox/sheet-config"
+          name="Khách hàng"
+          :params="{ page_id: selectedPageFilter }"
+        />
 
         <button
           v-if="authStore.isAdmin && !authStore.viewing"
