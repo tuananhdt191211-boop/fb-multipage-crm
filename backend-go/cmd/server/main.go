@@ -191,6 +191,13 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		storefrontGroup.GET("/sites/:id/products", storefrontHandler.ListProducts)
 		storefrontGroup.POST("/sites/:id/products", storefrontHandler.CreateProduct)
 		storefrontGroup.POST("/sites/:id/products/import", storefrontHandler.ImportProduct)
+		// Nhập / xuất bằng bảng tính Excel, CSV, Google Sheet (product_sheet.go, sheet_io.go)
+		storefrontGroup.GET("/sheet-config", storefrontHandler.SheetConfig)
+		storefrontGroup.GET("/sites/:id/products/export", storefrontHandler.ExportProducts)
+		storefrontGroup.POST("/sites/:id/products/sheet/preview", storefrontHandler.PreviewProductSheet)
+		storefrontGroup.POST("/sites/:id/products/sheet/import", storefrontHandler.ImportProductSheet)
+		storefrontGroup.GET("/sites/:id/orders/export", storefrontHandler.ExportOrders)
+		storefrontGroup.GET("/sites/:id/subscribers/export", storefrontHandler.ExportSubscribers)
 		storefrontGroup.GET("/sites/:id/products/:pid", storefrontHandler.GetProduct)
 		storefrontGroup.PUT("/sites/:id/products/:pid", storefrontHandler.UpdateProduct)
 		storefrontGroup.PATCH("/sites/:id/products/:pid", storefrontHandler.PatchProduct)
@@ -312,6 +319,8 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	{
 		inboxGroup.GET("/rev", inboxHandler.InboxRev) // "có tin mới chưa?" — đọc từ RAM, không chạm database
 		inboxGroup.GET("/conversations", inboxHandler.ListConversations)
+		inboxGroup.GET("/conversations/export", inboxHandler.ExportConversations)
+		inboxGroup.GET("/sheet-config", storefrontHandler.SheetConfig)
 		inboxGroup.POST("/sync", inboxHandler.SyncMessages)
 		inboxGroup.POST("/upload", inboxHandler.UploadInboxImages)
 		inboxGroup.GET("/conversations/:id/messages", inboxHandler.GetMessages)

@@ -960,13 +960,9 @@ func (h *StorefrontHandler) PublicSubscribe(c *gin.Context) {
 
 // ----------------------------------------------------------------- API chủ shop
 
-// ListOrders GET /api/v1/storefront/sites/:id/orders?status=&q=
-func (h *StorefrontHandler) ListOrders(c *gin.Context) {
-	sf, ok := h.loadOwned(c)
-	if !ok {
-		return
-	}
-	q := h.DB.Where("storefront_id = ?", sf.ID)
+// orderListQuery: đơn hàng của website theo bộ lọc ?status= & q= (dùng chung cho danh sách và xuất Excel)
+func (h *StorefrontHandler) orderListQuery(c *gin.Context, siteID uint) *gorm.DB {
+	q := h.DB.Where("storefront_id = ?", siteID)
 	if st := c.Query("status"); st != "" && st != "all" {
 		q = q.Where("status = ?", st)
 	}
@@ -974,8 +970,17 @@ func (h *StorefrontHandler) ListOrders(c *gin.Context) {
 		like := "%" + s + "%"
 		q = q.Where("code ILIKE ? OR phone ILIKE ? OR customer_name ILIKE ?", like, like, like)
 	}
+	return q
+}
+
+// ListOrders GET /api/v1/storefront/sites/:id/orders?status=&q=
+func (h *StorefrontHandler) ListOrders(c *gin.Context) {
+	sf, ok := h.loadOwned(c)
+	if !ok {
+		return
+	}
 	var list []ShopOrder
-	if err := q.Order("id DESC").Limit(300).Find(&list).Error; err != nil {
+	if err := h.orderListQuery(c, sf.ID).Order("id DESC").Limit(300).Find(&list).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không tải được đơn hàng."})
 		return
 	}
