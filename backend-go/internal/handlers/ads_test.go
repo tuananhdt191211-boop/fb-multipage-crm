@@ -52,6 +52,8 @@ func newAdsMgrEnv(t *testing.T) *adsMgrEnv {
 	g.GET("/accounts/:id/posts", e.h.Posts)
 	g.POST("/accounts/:id/create", e.h.Create)
 	g.POST("/accounts/:id/delete", e.h.Delete)
+	g.GET("/currency", e.h.GetCurrency)
+	g.PUT("/currency", e.h.SaveCurrency)
 	g.GET("/changes", e.h.Changes)
 	g.GET("/analysis", e.h.Analysis)
 	g.PUT("/alert", e.h.SaveAlert)

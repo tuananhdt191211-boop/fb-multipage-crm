@@ -127,6 +127,14 @@ export interface AdDraft {
   match: string
 }
 
+/** Loại tiền để xem ('' = theo từng tài khoản) và tỉ giá */
+export interface AdCurrency {
+  currency: string
+  custom: Record<string, number> // 1 đơn vị tiền tài khoản = ? tiền để xem
+  rates: Record<string, number> // tự động: 1 VND = ? ngoại tệ
+  updated_at: string
+}
+
 export type AlertChannel = 'telegram' | 'zalo'
 
 export interface AdAlert {
@@ -198,6 +206,12 @@ export const adsApi = {
   async remove(account: number, kind: AdKind, id: string) {
     await api.post(`/ads/accounts/${account}/delete`, { kind, id })
   },
+  async currency() {
+    return (await api.get<AdCurrency>('/ads/currency')).data
+  },
+  async saveCurrency(currency: string, custom: Record<string, number>) {
+    return (await api.put<AdCurrency>('/ads/currency', { currency, custom })).data
+  },
   async changes() {
     const { data } = await api.get<{ changes: AdChange[] }>('/ads/changes')
     return data.changes
@@ -248,6 +262,13 @@ export function money(v: number, currency: string): string {
   }
 }
 export const count = (v: number) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(v)
+
+/** 1 `from` = ? `to` theo tỉ giá tự động; 0 = chưa có tỉ giá */
+export function autoRate(perVnd: Record<string, number>, from: string, to: string): number {
+  const get = (c: string) => (c === 'VND' ? 1 : perVnd[c] || 0)
+  return get(from) > 0 ? get(to) / get(from) : 0
+}
+export const rateText = (v: number) => new Intl.NumberFormat('vi-VN', { maximumSignificantDigits: 6 }).format(v)
 
 /** Một chỉ số trong bảng và ô tổng. fbOnly: Google không có số này, hiện dấu gạch thay vì 0. */
 export interface AdMetricCol {

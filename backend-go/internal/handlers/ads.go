@@ -9,6 +9,7 @@ package handlers
 //   POST   /ads/accounts/:id/status           bật / tắt chiến dịch hoặc nhóm quảng cáo
 //   POST   /ads/accounts/:id/budget           đổi ngân sách hằng ngày
 //   .../create, .../delete, .../locations...  tạo và xoá chiến dịch (ads_create.go)
+//   GET / PUT /ads/currency                   loại tiền hiển thị và tỉ giá (ads_currency.go)
 //   GET    /ads/changes                       nhật ký thay đổi
 //   GET    /ads/analysis                      chiến dịch nào tốt / kém + gợi ý (ads_analysis.go)
 //   /ads/alert...                             báo cáo hằng ngày qua Telegram, Zalo (ads_telegram.go, ads_zalo.go)

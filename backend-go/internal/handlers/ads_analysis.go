@@ -311,12 +311,17 @@ func (h *AdsHandler) analyze(ctx context.Context, ws int64, set models.AdAlert) 
 	var accs []models.AdAccount
 	h.DB.Where("workspace_id = ?", ws).Order("id").Find(&accs)
 	res.Accounts = len(accs)
+	conv := newAdsConverter(set)
+	set = conv.targets(set)
 	for _, a := range accs {
 		cur, prev, err := h.twoPeriods(ctx, a, res.From, res.To, day(2*set.Days), day(set.Days+1))
 		if err != nil {
 			res.Errors = append(res.Errors, a.Name+": "+err.Error())
 			continue
 		}
+		if rate := conv.rate(a.Currency); rate > 0 {
+			cur, prev, a.Currency = adsConvert(cur, rate), adsConvert(prev, rate), conv.to
+		} // không lấy được tỉ giá thì giữ nguyên tiền của tài khoản, không đoán
 		t, p := res.Totals[a.Currency], res.Prev[a.Currency]
 		t.add(cur.Totals)
 		p.add(prev.Totals)

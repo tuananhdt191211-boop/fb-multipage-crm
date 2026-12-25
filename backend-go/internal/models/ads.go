@@ -69,6 +69,10 @@ type AdAlert struct {
 	TargetMessageCost float64 `json:"target_message_cost"`
 	TargetResultCost  float64 `json:"target_result_cost"`
 
+	// Quy đổi khi xem và khi báo cáo (ads_currency.go). Không ảnh hưởng ngân sách trên nền tảng.
+	DisplayCurrency string `gorm:"size:8" json:"-"`    // "" = giữ tiền của từng tài khoản
+	CustomRates     string `gorm:"type:text" json:"-"` // JSON {"USD":25500}: 1 USD = 25.500 DisplayCurrency; không có thì dùng tỉ giá tự động
+
 	NextRunAt  time.Time  `gorm:"index" json:"next_run_at"`
 	LastSentAt *time.Time `json:"last_sent_at"`
 	LastError  string     `gorm:"type:text" json:"last_error"`
