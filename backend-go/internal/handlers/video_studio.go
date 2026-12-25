@@ -756,6 +756,9 @@ func (h *VideoHandler) renderNext() bool {
 			fail("Lỗi hệ thống bất ngờ khi dựng video.")
 		}
 	}()
+	if p.BatchID > 0 {
+		defer contentWake.Wake() // bài tự động đang chờ video này
+	}
 	h.heavy.Lock()
 	err := h.renderProject(&p)
 	h.heavy.Unlock()

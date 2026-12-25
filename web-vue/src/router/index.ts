@@ -91,6 +91,12 @@ const appRoutes: RouteRecordRaw[] = [
   meta: { requiresAuth: true, feature: 'posts' }
 },
 {
+  path: '/auto-content',
+  name: 'auto-content',
+  component: () => import('@/views/AutoContentView.vue'),
+  meta: { requiresAuth: true, feature: 'posts' }
+},
+{
   path: '/video-studio',
   name: 'video-studio',
   component: () => import('@/views/VideoStudioView.vue'),

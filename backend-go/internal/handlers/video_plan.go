@@ -356,28 +356,34 @@ func simplePlan(src []planSource, seconds float64) []videoPart {
 }
 
 func (h *VideoHandler) runPlan(ws int64, p videoPlan, clips []models.VideoClip, seconds float64, brief string, batch bool) {
-	fail := func(msg string) {
-		p.Status, p.Error = "failed", cutRunes(msg, 300)
-		h.setPlan(ws, p)
-	}
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("[video] AI cắt ghép gặp lỗi bất ngờ: %v", r)
-			fail("Lỗi hệ thống bất ngờ khi cắt ghép.")
+			p.Status, p.Error = "failed", "Lỗi hệ thống bất ngờ khi cắt ghép."
+			h.setPlan(ws, p)
 		}
 	}()
+	out, err := h.makePlan(p, clips, seconds, brief, batch)
+	if err != nil {
+		p.Status, p.Error = "failed", cutRunes(err.Error(), 300)
+		h.setPlan(ws, p)
+		return
+	}
+	h.setPlan(ws, out)
+}
+
+// makePlan xem các video và trả bản nháp (batch = kho đoạn hay). Dùng cho cả trình cắt ghép lẫn "Tạo bài tự động".
+func (h *VideoHandler) makePlan(p videoPlan, clips []models.VideoClip, seconds float64, brief string, batch bool) (videoPlan, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	tmp, err := os.MkdirTemp("", "pp-plan-")
 	if err != nil {
-		fail("Không tạo được thư mục tạm.")
-		return
+		return p, errors.New("Không tạo được thư mục tạm.")
 	}
 	defer os.RemoveAll(tmp)
 	src, err := h.watchClips(ctx, clips, tmp)
 	if err != nil {
-		fail("Không xem được video: " + err.Error())
-		return
+		return p, errors.New("Không xem được video: " + err.Error())
 	}
 	// Bộ gọi AI tự thử lại nhiều lần / nhiều model; quá 5 phút thì không bắt khách chờ thêm
 	type answer struct {
@@ -419,9 +425,8 @@ func (h *VideoHandler) runPlan(ws int64, p videoPlan, clips []models.VideoClip, 
 		p.Note = note
 	}
 	if len(p.Clips) == 0 {
-		fail("Video quá ngắn để cắt ghép.")
-		return
+		return p, errors.New("Video quá ngắn để cắt ghép.")
 	}
 	p.Status = "ready"
-	h.setPlan(ws, p)
+	return p, nil
 }
