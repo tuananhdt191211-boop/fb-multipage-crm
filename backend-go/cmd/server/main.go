@@ -109,6 +109,8 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	videoHandler := handlers.NewVideoHandler(db, cfg, aiHandler, storefrontHandler.Store)
 	adsHandler := handlers.NewAdsHandler(db, cfg, aiHandler) // quản lý quảng cáo Facebook Ads / Google Ads
 	go adsHandler.RunAlerts()                                // báo cáo quảng cáo hằng ngày qua Telegram
+	// Tạo bài tự động: mỗi ngày tạo sẵn ảnh AI, ảnh thường, video; khách duyệt xong mới đăng
+	contentHandler := handlers.NewContentHandler(db, cfg, aiHandler, videoHandler, storefrontHandler.Store, adsHandler.SendTelegram)
 	customerHandler := handlers.NewCustomerHandler(db)
 	webhookHandler := handlers.NewWebhookHandler(db, cfg, aiHandler)
 	broadcastHandler := handlers.NewBroadcastHandler(db, cfg)
@@ -399,6 +401,26 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		videoGroup.POST("/projects/:id/retry", videoHandler.RetryProject)
 		videoGroup.POST("/projects/:id/publish", videoHandler.PublishProject)
 		videoGroup.DELETE("/projects/:id", videoHandler.DeleteProject)
+	}
+
+	// Tạo bài tự động: kế hoạch, kho ảnh, bài chờ duyệt. Ảnh công khai để Facebook tải được
+	r.GET("/api/v1/content/media/:file", contentHandler.Media)
+	contentGroup := r.Group("/api/v1/content", jwt, tenant, middleware.RequireFeature(models.FeaturePosts))
+	{
+		contentGroup.GET("", contentHandler.Overview)
+		contentGroup.POST("/photos", contentHandler.UploadPhoto)
+		contentGroup.DELETE("/photos/:id", contentHandler.DeletePhoto)
+		contentGroup.POST("/plans", contentHandler.CreatePlan)
+		contentGroup.PUT("/plans/:id", contentHandler.UpdatePlan)
+		contentGroup.DELETE("/plans/:id", contentHandler.DeletePlan)
+		contentGroup.POST("/plans/:id/active", contentHandler.SwitchPlan)
+		contentGroup.POST("/plans/:id/run", contentHandler.RunPlan)
+		contentGroup.GET("/items", contentHandler.ListItems)
+		contentGroup.POST("/items/approve", contentHandler.ApproveItems)
+		contentGroup.POST("/items/reject", contentHandler.RejectItems)
+		contentGroup.PUT("/items/:id", contentHandler.UpdateItem)
+		contentGroup.POST("/items/:id/redo", contentHandler.RedoItem)
+		contentGroup.POST("/items/:id/undo", contentHandler.UndoItem)
 	}
 
 	// Quảng cáo Facebook Ads / Google Ads: tiền thật nên chỉ chủ tài khoản

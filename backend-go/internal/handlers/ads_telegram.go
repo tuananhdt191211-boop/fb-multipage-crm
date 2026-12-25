@@ -313,6 +313,25 @@ func (h *AdsHandler) deliver(ctx context.Context, a models.AdAlert) error {
 	return err
 }
 
+// SendTelegram gửi một tin chữ thuần vào cuộc trò chuyện đã nối với bot (dùng chung cho "Tạo bài tự động")
+func (h *AdsHandler) SendTelegram(ws int64, text string) error {
+	a := h.alertOf(ws)
+	tok, err := security.DecryptSecret(a.EncBotToken, h.Cfg.JWTSecret)
+	if err != nil || tok == "" || a.ChatID == "" {
+		return &adsError{Msg: "Chưa nối bot Telegram."}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	in := map[string]any{"chat_id": a.ChatID, "text": cutRunes(text, telegramMaxRunes)}
+	moved, err := h.telegram(ctx, tok, "sendMessage", in, nil)
+	if moved != "" {
+		h.DB.Model(&models.AdAlert{}).Where("id = ?", a.ID).Update("chat_id", moved)
+		in["chat_id"] = moved
+		_, err = h.telegram(ctx, tok, "sendMessage", in, nil)
+	}
+	return err
+}
+
 func alertChange(now, before float64) string {
 	if before <= 0 || now <= 0 {
 		return ""

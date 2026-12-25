@@ -8,6 +8,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Clapperboard,
+  CopyCheck,
   Facebook,
   Layers,
   LayoutDashboard,
@@ -87,6 +88,7 @@ const navItems = computed(() => {
     { label: 'CSKH tự động', path: '/broadcasts', icon: Send, active: false, badge: 0, feature: 'broadcasts' },
     { label: 'Phân tích đối thủ', path: '/competitors', icon: TrendingUp, active: false, badge: 0, feature: 'competitors' },
     { label: 'Lên lịch đăng bài', path: '/posts', icon: CalendarClock, active: false, badge: 0, feature: 'posts' },
+    { label: 'Tạo bài tự động', path: '/auto-content', icon: CopyCheck, active: false, badge: 0, feature: 'posts' },
     { label: 'Tạo video', path: '/video-studio', icon: Clapperboard, active: false, badge: 0, feature: 'posts' },
     { label: 'Gộp Fanpage', path: '/pages', icon: Layers, active: false, badge: 0, feature: 'pages' },
     { label: 'Website bán hàng', path: '/sites', icon: Globe, active: false, badge: 0, feature: 'sites' }

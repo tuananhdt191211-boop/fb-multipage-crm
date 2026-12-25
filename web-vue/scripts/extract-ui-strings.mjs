@@ -168,6 +168,13 @@ function scanGo() {
       }
       add(s, 'backend/' + f)
     }
+    // "Tạo bài tự động": lỗi API, và ghi chú / lỗi của kế hoạch, bài lưu trong database rồi hiện nguyên câu
+    if (/^content_(auto|worker|ai)\.go$/.test(f)) {
+      for (const m of code.matchAll(/(?:videoErr\(c, [\w.]+, |sendItem\(c, [\w.]+, |errors\.New\(|fmt\.(?:Errorf|Sprintf)\(|\bfail\(|\bdone\(|\bdrop\("\w+", [^\n"]+, |return |\b(?:msg|note) :?= |"" *, *|, )"((?:[^"\\\n]|\\.)*)"(?=[),\n])/g)) {
+        let i = 0
+        add(goString(m[1]).replace(/%[sd]/g, () => `{${i++}}`), 'backend/' + f)
+      }
+    }
     // "Tạo video" trả lỗi qua videoErr(c, mã, "...") và các hàm kiểm tra `return ..., "..."`
     if (/^video_(studio|ai|plan|batch)\.go$/.test(f)) {
       for (const m of code.matchAll(/\b(?:videoErr\(c, [\w.]+, |return (?:clip, [\w.]+, |"", )?)"((?:[^"\\\n]|\\.)*)"/g)) add(goString(m[1]), 'backend/' + f)
