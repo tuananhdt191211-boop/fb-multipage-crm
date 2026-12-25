@@ -30,6 +30,7 @@ type adsMgrEnv struct {
 	budget   string
 	fail     string // khác rỗng: Meta trả lỗi này cho mọi yêu cầu
 	anyRange bool   // số liệu trả cho mọi khoảng ngày
+	failAt   string // Meta trả lỗi khi ghi vào đường dẫn kết thúc bằng chuỗi này
 	hangUp   bool   // cắt kết nối khi có lệnh ghi
 	key      string // tệp JSON tài khoản dịch vụ Google
 }
@@ -46,10 +47,16 @@ func newAdsMgrEnv(t *testing.T) *adsMgrEnv {
 	g.GET("/accounts/:id/campaigns", e.h.Campaigns)
 	g.POST("/accounts/:id/status", e.h.SetStatus)
 	g.POST("/accounts/:id/budget", e.h.SetBudget)
+	g.GET("/accounts/:id/create-options", e.h.CreateOptions)
+	g.GET("/accounts/:id/locations", e.h.Locations)
+	g.GET("/accounts/:id/posts", e.h.Posts)
+	g.POST("/accounts/:id/create", e.h.Create)
+	g.POST("/accounts/:id/delete", e.h.Delete)
 	g.GET("/changes", e.h.Changes)
 	g.GET("/analysis", e.h.Analysis)
 	g.PUT("/alert", e.h.SaveAlert)
 	g.POST("/alert/bot", e.h.ConnectBot)
+	g.DELETE("/alert/bot", e.h.RemoveBot)
 	g.POST("/alert/chats", e.h.FindChats)
 
 	pk, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -87,6 +94,29 @@ func (e *adsMgrEnv) meta(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, e.fail)
 		return
 	}
+	if r.Method == http.MethodDelete {
+		e.writes = append(e.writes, "DELETE "+r.URL.Path)
+		fmt.Fprint(w, `{"success":true}`)
+		return
+	}
+	if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/act_900/") {
+		_ = r.ParseForm()
+		e.writes = append(e.writes, r.URL.Path+" "+r.PostForm.Encode())
+		if e.failAt != "" && strings.HasSuffix(r.URL.Path, e.failAt) {
+			w.WriteHeader(400)
+			fmt.Fprint(w, `{"error":{"message":"Invalid parameter","error_user_msg":"Ngân sách quá thấp","code":100}}`)
+			return
+		}
+		switch r.URL.Path {
+		case "/act_900/adimages":
+			fmt.Fprint(w, `{"images":{"bytes":{"hash":"h4sh"}}}`)
+		case "/act_900/campaigns":
+			fmt.Fprint(w, `{"id":"3001"}`)
+		default:
+			fmt.Fprint(w, `{"id":"3002"}`)
+		}
+		return
+	}
 	if r.Method == http.MethodPost {
 		_ = r.ParseForm()
 		e.writes = append(e.writes, r.URL.Path+" "+r.PostForm.Encode())
@@ -106,6 +136,16 @@ func (e *adsMgrEnv) meta(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/me/adaccounts":
 		fmt.Fprint(w, `{"data":[{"account_id":"900","name":"Shop VN","currency":"VND","account_status":1},{"account_id":"901","name":"Đã khoá","currency":"USD","account_status":2}]}`)
+	case "/me/accounts":
+		fmt.Fprint(w, `{"data":[{"id":"55","name":"Shop"}]}`)
+	case "/act_900/adspixels":
+		fmt.Fprint(w, `{"data":[{"id":"66","name":"Pixel"}]}`)
+	case "/search":
+		fmt.Fprint(w, `{"data":[{"key":"2712","name":"Hà Nội","type":"region","country_name":"Vietnam"},{"key":"x","name":"Khu phố","type":"subcity"}]}`)
+	case "/55":
+		fmt.Fprint(w, `{"id":"55","access_token":"EAAtoken"}`)
+	case "/55/published_posts":
+		fmt.Fprint(w, `{"data":[{"id":"55_7","message":"Áo mới về","created_time":"2026-12-01T00:00:00+0000"}]}`)
 	case "/act_900/campaigns": // hai trang
 		if r.URL.Query().Get("after") == "" {
 			fmt.Fprintf(w, `{"data":[{"id":"111","name":"Tin nhắn","status":"%s","effective_status":"%s","daily_budget":"%s"}],"paging":{"next":"http://x/","cursors":{"after":"c1"}}}`, e.status, e.status, e.budget)
@@ -122,8 +162,8 @@ func (e *adsMgrEnv) meta(w http.ResponseWriter, r *http.Request) {
 		}
 		fmt.Fprint(w, `{"data":[
 			{"campaign_id":"111","campaign_name":"Tin nhắn","adset_id":"211","adset_name":"A","spend":"100000","impressions":"5000","clicks":"50","actions":[{"action_type":"onsite_conversion.messaging_conversation_started_7d","value":"8"}]},
-			{"campaign_id":"112","campaign_name":"Bán hàng","adset_id":"212","adset_name":"B","spend":"200000","impressions":"9000","clicks":"90",
-			 "actions":[{"action_type":"purchase","value":"4"},{"action_type":"omni_purchase","value":"4"},{"action_type":"offsite_conversion.fb_pixel_purchase","value":"4"}],
+			{"campaign_id":"112","campaign_name":"Bán hàng","adset_id":"212","adset_name":"B","spend":"200000","impressions":"9000","clicks":"90","inline_link_clicks":"60",
+			 "actions":[{"action_type":"add_to_cart","value":"9"},{"action_type":"omni_add_to_cart","value":"9"},{"action_type":"lead","value":"3"},{"action_type":"purchase","value":"4"},{"action_type":"omni_purchase","value":"4"},{"action_type":"offsite_conversion.fb_pixel_purchase","value":"4"}],
 			 "action_values":[{"action_type":"omni_purchase","value":"800000"}]},
 			{"campaign_id":"112","campaign_name":"Bán hàng","adset_id":"213","adset_name":"Nhóm đã xoá","spend":"50000","impressions":"100","clicks":"1"},
 			{"campaign_id":"113","campaign_name":"Cũ","adset_id":"219","adset_name":"Z","spend":"30000","impressions":"10","clicks":"0"}]}`)
@@ -160,6 +200,11 @@ func (e *adsMgrEnv) google(w http.ResponseWriter, r *http.Request) {
 	case login != "500":
 		w.WriteHeader(403)
 		fmt.Fprint(w, `{"error":{"code":403,"message":"The caller does not have permission","status":"PERMISSION_DENIED"}}`)
+	case p == "/geoTargetConstants:suggest":
+		fmt.Fprint(w, `{"geoTargetConstantSuggestions":[{"geoTargetConstant":{"id":"1028580","name":"Hanoi","canonicalName":"Hanoi,Vietnam","status":"ENABLED"}}]}`)
+	case strings.HasSuffix(p, "googleAds:mutate"):
+		e.writes = append(e.writes, p+" "+strings.TrimSpace(body))
+		fmt.Fprint(w, `{"mutateOperationResponses":[{"campaignBudgetResult":{"resourceName":"customers/600/campaignBudgets/5"}},{"campaignResult":{"resourceName":"customers/600/campaigns/77"}}]}`)
 	case strings.HasSuffix(p, ":mutate"):
 		e.writes = append(e.writes, p+" "+strings.TrimSpace(body))
 		fmt.Fprint(w, `{"results":[{}]}`)
@@ -222,6 +267,9 @@ func TestAdsMeta(t *testing.T) {
 	_ = json.Unmarshal(b, &rep)
 	if len(rep.Campaigns) != 3 || rep.Totals.Spend != 380000 || rep.Totals.Messages != 8 || rep.Totals.Conversions != 4 || rep.Totals.Value != 800000 {
 		t.Fatalf("tổng: %+v", rep)
+	}
+	if rep.Totals.LinkClicks != 60 || rep.Totals.Leads != 3 || rep.Totals.Carts != 9 {
+		t.Fatalf("nhấp đường dẫn, khách tiềm năng, giỏ hàng: %+v", rep.Totals)
 	}
 	c1, c2, c3 := rep.Campaigns[0], rep.Campaigns[1], rep.Campaigns[2]
 	if c1.Budget == nil || *c1.Budget != 200000 || c1.Groups[0].State != "paused" {

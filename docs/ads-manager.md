@@ -1,6 +1,6 @@
 # Quản lý quảng cáo Facebook Ads / Google Ads
 
-Trang **Quảng cáo** (`/ads`): kết nối nhiều tài khoản quảng cáo, xem chi phí và kết quả từng chiến dịch, bật / tắt, đổi ngân sách hằng ngày.
+Trang **Quảng cáo** (`/ads`): kết nối nhiều tài khoản quảng cáo, xem chi phí và kết quả từng chiến dịch, tạo, xoá, bật / tắt, đổi ngân sách hằng ngày.
 Khác với [ad-tracking.md](ad-tracking.md) (gửi đơn hàng về nền tảng) và chi phí nhập tay ở trang Thống kê (`analytics_ads.go`).
 
 Chỉ **chủ tài khoản** dùng được (`OwnerOnly`), nhân viên không thấy trang này. Admin "xem như khách" chỉ đọc.
@@ -9,8 +9,11 @@ Chỉ **chủ tài khoản** dùng được (`OwnerOnly`), nhân viên không th
 
 **Facebook** (cần app loại Business có Marketing API)
 1. Cài đặt doanh nghiệp Meta → Người dùng hệ thống → tạo người dùng.
-2. Gán tài khoản quảng cáo cho người dùng đó, quyền quản lý chiến dịch.
-3. Tạo mã: chọn app, tick `ads_read` + `ads_management`, thời hạn "Không bao giờ". Dán mã vào PagePilot.
+2. Gán tài khoản quảng cáo **và Trang** cho người dùng đó, quyền quản lý chiến dịch / quảng cáo.
+3. Tạo mã: chọn app, tick `ads_read`, `ads_management`, `pages_show_list`, `pages_read_engagement`, `pages_manage_ads`, thời hạn "Không bao giờ".
+   Dán mã vào PagePilot. Token chỉ có hai quyền `ads_*` vẫn xem / bật / tắt được, nhưng có thể không tạo được quảng cáo mới.
+
+App Meta phải ở chế độ **Live**: app đang phát triển thì Meta không cho tạo nội dung quảng cáo.
 
 Quản lý tài khoản quảng cáo của chính mình thì mức truy cập mặc định (Limited) là đủ, nhưng Meta giới hạn lượt gọi rất chặt.
 Quản lý tài khoản của **người khác** (bán PagePilot cho khách) cần App Review để lên Full access.
@@ -31,7 +34,25 @@ Quản lý tài khoản của **người khác** (bán PagePilot cho khách) c�
 - Mất mạng khi đang ghi → báo "chưa chắc đã áp dụng", không báo thất bại.
 - Lỗi token trả `400` (mã `reconnect`), **không** trả `401`: giao diện hiểu 401 là hết phiên đăng nhập.
 
-## Phân tích và báo cáo Telegram
+## Chọn chỉ số
+
+Danh sách chỉ số và ba bộ dựng sẵn nằm ở `metricCols` / `metricPresets` (`web-vue/src/lib/ads.ts`), áp cho cả ô tổng lẫn bảng. Lựa chọn nhớ trong
+`localStorage` theo người dùng (đổi máy phải chọn lại). Chỉ số `fbOnly`: dòng Google hiện "—", ô tổng chỉ tính tài khoản Facebook.
+Không có lượt tiếp cận / tần suất: hai số này không cộng được từ nhóm lên chiến dịch, phải gọi thêm API riêng.
+
+## Tạo và xoá chiến dịch
+
+- `ads_create.go` (kiểm tra dữ liệu, API), `ads_meta_create.go`, `ads_google_create.go`. Mỗi lần tạo: một chiến dịch, một nhóm, một quảng cáo, ngân sách ngày ở chiến dịch.
+- **Luôn tạo ở trạng thái tắt.** Chỉ chiến dịch tắt, nhóm và quảng cáo bên trong đều bật, nên khách gạt một công tắc là chạy.
+- Facebook: nhận tin nhắn (Messenger), tương tác bài có sẵn, đưa khách vào website, bán hàng qua pixel. Thứ tự gọi: ảnh → nội dung → chiến dịch → nhóm → quảng cáo;
+  hỏng sau khi đã có chiến dịch thì tự xoá chiến dịch đó.
+- Khách để tuổi / giới tính mặc định → bật Advantage+ audience. Đã chọn tuổi / giới tính → tắt, vì Advantage+ chỉ coi chúng là gợi ý.
+- Google: chỉ quảng cáo **tìm kiếm**, gửi một yêu cầu `googleAds:mutate` nên tạo được hết hoặc không tạo gì. Khai là không chứa quảng cáo chính trị EU.
+- `special_ad_categories` luôn rỗng: quảng cáo tuyển dụng, nhà đất, tài chính, chính trị phải tạo ở trình quản lý của nền tảng (giao diện có nhắc).
+- Bài có sẵn đọc bằng token Trang đã nối trong PagePilot, không có thì xin token Trang bằng token quảng cáo.
+- Xoá không khôi phục được; máy chủ kiểm tra id thuộc đúng tài khoản rồi mới xoá, có ghi nhật ký.
+
+## Phân tích và báo cáo Telegram, Zalo
 
 - `ads_analysis.go`: máy chủ xếp loại từng chiến dịch **đang bật** (tốt / cần xem lại / theo dõi thêm) theo quy tắc cố định; AI chỉ viết nhận xét,
   lỗi AI thì báo cáo vẫn gửi. **Không có chỗ nào tự bật / tắt hay đổi ngân sách.**
@@ -43,6 +64,9 @@ Quản lý tài khoản của **người khác** (bán PagePilot cho khách) c�
 - Kỳ phân tích tính tới **hết hôm qua** để không so ngày dở dang.
 - `ads_telegram.go`, bảng `ad_alerts`: mỗi khách tự tạo bot ở @BotFather (mã bot được mã hoá, nằm trong URL nên phải khớp `botTokenRe`). `RunAlerts` ngủ tới lượt kế tiếp;
   nhận lượt bằng `UPDATE ... WHERE next_run_at <= now` nên hai máy chủ cùng chạy cũng chỉ gửi một tin. Lỗi thì thử lại sau 30 phút, tối đa 3 lần mỗi ngày.
+- `ads_zalo.go`: dùng **Zalo Bot** (tạo ở Zalo Bot Manager, miễn phí, có hạn mức tháng), không dùng Official Account (trả phí theo năm, chỉ nhắn được
+  cho người vừa tương tác trong 7 ngày). Tin tối đa 2.000 ký tự nên báo cáo được chia tối đa 3 tin. `getUpdates` trả mỗi lần một tin, hết tin báo mã 408.
+- Hai kênh dùng chung lịch và mục tiêu. Một kênh lỗi thì `pending` ghi tên kênh đó, lần thử lại chỉ gửi kênh còn thiếu.
 - Render gói miễn phí ngủ khi không có truy cập: tin sẽ gửi bù khi máy chủ thức dậy, có thể trễ giờ.
 
 ## Dễ sai
@@ -56,8 +80,8 @@ Quản lý tài khoản của **người khác** (bán PagePilot cho khách) c�
 
 ## Chưa làm
 
-Tạo quảng cáo mới; tự đưa chi phí vào ROAS của trang Thống kê website; sửa ngân sách trọn đời; OAuth "Đăng nhập với Facebook / Google" thay cho dán khoá.
+Sửa nội dung / đối tượng của quảng cáo đã tạo; quảng cáo video, băng chuyền, WhatsApp; Google ngoài quảng cáo tìm kiếm; tự đưa chi phí vào ROAS của trang Thống kê website; sửa ngân sách trọn đời; OAuth "Đăng nhập với Facebook / Google" thay cho dán khoá.
 
 ## Kiểm thử
 
-`go test ./internal/handlers -run '^TestAds'` (cần `TEST_DATABASE_URL`, nền tảng giả). Chạy cả hệ thống với máy chủ giả: đặt `FB_ADS_BASE`, `GOOGLE_ADS_BASE`, `GOOGLE_ADS_TOKEN_URL`, `TELEGRAM_API_BASE`.
+`go test ./internal/handlers -run '^TestAds'` (cần `TEST_DATABASE_URL`, nền tảng giả). Chạy cả hệ thống với máy chủ giả: đặt `FB_ADS_BASE`, `GOOGLE_ADS_BASE`, `GOOGLE_ADS_TOKEN_URL`, `TELEGRAM_API_BASE`, `ZALO_BOT_BASE`.

@@ -75,8 +75,8 @@ const link = 'inline-flex items-center gap-1 font-bold text-emerald-700 hover:un
       <template v-if="!found">
         <ol v-if="platform === 'meta'" class="list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-slate-600">
           <li>Mở phần Người dùng hệ thống trong Cài đặt doanh nghiệp Meta và tạo một người dùng hệ thống.</li>
-          <li>Gán tài khoản quảng cáo cho người dùng đó, chọn quyền quản lý chiến dịch.</li>
-          <li>Bấm tạo mã, chọn app của bạn, tick ads_read và ads_management, thời hạn “Không bao giờ”.</li>
+          <li>Gán tài khoản quảng cáo và Trang Facebook cho người dùng đó, chọn quyền quản lý chiến dịch và quyền quảng cáo.</li>
+          <li>Bấm tạo mã, chọn app của bạn, thời hạn “Không bao giờ”. Tick ads_read, ads_management, pages_show_list, pages_read_engagement và pages_manage_ads.</li>
           <li>Dán mã vào ô dưới đây.</li>
         </ol>
         <ol v-else class="list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-slate-600">

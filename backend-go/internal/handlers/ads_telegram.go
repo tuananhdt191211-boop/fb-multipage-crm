@@ -1,6 +1,7 @@
 package handlers
 
-// Báo cáo quảng cáo hằng ngày qua Telegram. Mỗi khách dùng bot riêng của mình (tạo ở @BotFather), khoá bot được mã hoá.
+// Báo cáo quảng cáo hằng ngày qua Telegram và Zalo (phần gọi Zalo ở ads_zalo.go). Mỗi khách dùng bot riêng của mình
+// (tạo ở @BotFather hoặc Zalo Bot Manager), khoá bot được mã hoá.
 // Lịch chạy nằm trong ad_alerts.next_run_at; vòng RunAlerts ngủ tới lượt kế tiếp để database (Neon) được nghỉ.
 
 import (
@@ -95,10 +96,39 @@ func (h *AdsHandler) alertOf(ws int64) models.AdAlert {
 	return a
 }
 
-func (h *AdsHandler) botToken(c *gin.Context, a models.AdAlert) (string, bool) {
-	tok, err := security.DecryptSecret(a.EncBotToken, h.Cfg.JWTSecret)
+const (
+	chanTelegram = "telegram"
+	chanZalo     = "zalo"
+)
+
+// alertChannel trỏ thẳng vào các cột của một kênh trong AdAlert, để nối / gỡ / gửi dùng chung một đoạn mã.
+type alertChannel struct {
+	key                         string
+	enc, bot, chatID, chatTitle *string
+}
+
+func alertChannels(a *models.AdAlert) []alertChannel {
+	return []alertChannel{
+		{chanTelegram, &a.EncBotToken, &a.BotName, &a.ChatID, &a.ChatTitle},
+		{chanZalo, &a.EncZaloToken, &a.ZaloBotName, &a.ZaloChatID, &a.ZaloChatTitle},
+	}
+}
+
+func alertChannelOf(a *models.AdAlert, key string) (alertChannel, bool) {
+	for _, ch := range alertChannels(a) {
+		if ch.key == key || (key == "" && ch.key == chanTelegram) {
+			return ch, true
+		}
+	}
+	return alertChannel{}, false
+}
+
+func alertHasChat(a *models.AdAlert) bool { return a.ChatID != "" || a.ZaloChatID != "" }
+
+func (h *AdsHandler) botToken(c *gin.Context, ch alertChannel) (string, bool) {
+	tok, err := security.DecryptSecret(*ch.enc, h.Cfg.JWTSecret)
 	if err != nil || tok == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Chưa nối bot Telegram."})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Chưa nối bot."})
 		return "", false
 	}
 	return tok, true
@@ -112,31 +142,50 @@ func (h *AdsHandler) GetAlert(c *gin.Context) { h.sendAlertJSON(c, h.alertOf(wsI
 
 func (h *AdsHandler) saveAlert(c *gin.Context, a *models.AdAlert) bool {
 	if err := h.DB.Save(a).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không lưu được cài đặt Telegram."})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không lưu được cài đặt báo cáo."})
 		return false
 	}
 	h.wake.Wake()
 	return true
 }
 
-// ConnectBot POST /ads/alert/bot {token}
+// ConnectBot POST /ads/alert/bot {channel, token}
 func (h *AdsHandler) ConnectBot(c *gin.Context) {
 	var req struct {
-		Token string `json:"token"`
+		Channel string `json:"channel"`
+		Token   string `json:"token"`
 	}
-	if c.ShouldBindJSON(&req) != nil || !botTokenRe.MatchString(strings.TrimSpace(req.Token)) {
+	a := h.alertOf(wsID(c))
+	bad := c.ShouldBindJSON(&req) != nil
+	ch, ok := alertChannelOf(&a, req.Channel)
+	token := strings.TrimSpace(req.Token)
+	switch {
+	case bad || !ok:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Dữ liệu không hợp lệ."})
+		return
+	case ch.key == chanTelegram && !botTokenRe.MatchString(token):
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Mã bot không đúng dạng. Hãy chép nguyên mã mà @BotFather gửi, ví dụ 123456789:AA..."})
+		return
+	case ch.key == chanZalo && !zaloTokenRe.MatchString(token):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Mã bot không đúng dạng. Hãy chép nguyên Bot Token mà Zalo Bot Manager gửi."})
 		return
 	}
 	if !allowImport(uint(wsID(c))) {
 		c.JSON(http.StatusTooManyRequests, gin.H{"error": "Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút."})
 		return
 	}
-	token := strings.TrimSpace(req.Token)
-	var me struct {
-		Username string `json:"username"`
+	var name string
+	var err error
+	if ch.key == chanZalo {
+		name, err = h.zaloName(c.Request.Context(), token)
+	} else {
+		var me struct {
+			Username string `json:"username"`
+		}
+		_, err = h.telegram(c.Request.Context(), token, "getMe", map[string]any{}, &me)
+		name = me.Username
 	}
-	if _, err := h.telegram(c.Request.Context(), token, "getMe", map[string]any{}, &me); err != nil {
+	if err != nil {
 		h.fail(c, err)
 		return
 	}
@@ -145,19 +194,26 @@ func (h *AdsHandler) ConnectBot(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không mã hoá được khoá."})
 		return
 	}
-	a := h.alertOf(wsID(c))
-	if a.BotName != me.Username { // bot khác chưa chắc gửi được vào nơi nhận cũ
-		a.ChatID, a.ChatTitle, a.Enabled = "", "", false
+	if *ch.bot != name { // bot khác chưa chắc gửi được vào nơi nhận cũ
+		*ch.chatID, *ch.chatTitle = "", ""
 	}
-	a.EncBotToken, a.BotName, a.LastError = enc, me.Username, ""
+	*ch.enc, *ch.bot, a.LastError = enc, name, ""
+	a.Enabled = a.Enabled && alertHasChat(&a)
 	if h.saveAlert(c, &a) {
 		h.sendAlertJSON(c, a)
 	}
 }
 
+// RemoveBot DELETE /ads/alert/bot?channel=
 func (h *AdsHandler) RemoveBot(c *gin.Context) {
 	a := h.alertOf(wsID(c))
-	a.EncBotToken, a.BotName, a.ChatID, a.ChatTitle, a.Enabled, a.LastError = "", "", "", "", false, ""
+	ch, ok := alertChannelOf(&a, c.Query("channel"))
+	if !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Dữ liệu không hợp lệ."})
+		return
+	}
+	*ch.enc, *ch.bot, *ch.chatID, *ch.chatTitle, a.LastError = "", "", "", "", ""
+	a.Enabled = a.Enabled && alertHasChat(&a) // kênh còn lại vẫn chạy tiếp
 	if h.saveAlert(c, &a) {
 		h.sendAlertJSON(c, a)
 	}
@@ -180,12 +236,37 @@ func (t telegramChat) name() string {
 	return strconv.FormatInt(t.ID, 10)
 }
 
-// FindChats POST /ads/alert/chats: những nơi vừa nhắn cho bot hoặc vừa thêm bot vào (Telegram chỉ giữ 24 giờ)
+type alertChat struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+// FindChats POST /ads/alert/chats?channel=: những nơi vừa nhắn cho bot hoặc vừa thêm bot vào
 func (h *AdsHandler) FindChats(c *gin.Context) {
-	tok, ok := h.botToken(c, h.alertOf(wsID(c)))
+	a := h.alertOf(wsID(c))
+	ch, ok := alertChannelOf(&a, c.Query("channel"))
+	if !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Dữ liệu không hợp lệ."})
+		return
+	}
+	tok, ok := h.botToken(c, ch)
 	if !ok {
 		return
 	}
+	find := h.telegramChats
+	if ch.key == chanZalo {
+		find = h.zaloChats
+	}
+	chats, err := find(c.Request.Context(), tok)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"chats": chats})
+}
+
+// telegramChats: Telegram chỉ giữ tin nhắn tới bot trong 24 giờ
+func (h *AdsHandler) telegramChats(ctx context.Context, tok string) ([]alertChat, error) {
 	var ups []struct {
 		Message *struct {
 			Chat telegramChat `json:"chat"`
@@ -198,11 +279,10 @@ func (h *AdsHandler) FindChats(c *gin.Context) {
 		} `json:"my_chat_member"`
 	}
 	in := map[string]any{"limit": 100, "timeout": 0, "allowed_updates": []string{"message", "channel_post", "my_chat_member"}}
-	if _, err := h.telegram(c.Request.Context(), tok, "getUpdates", in, &ups); err != nil {
-		h.fail(c, err)
-		return
+	if _, err := h.telegram(ctx, tok, "getUpdates", in, &ups); err != nil {
+		return nil, err
 	}
-	chats := []gin.H{}
+	chats := []alertChat{}
 	seen := map[int64]bool{}
 	for i := len(ups) - 1; i >= 0; i-- { // mới nhất trước
 		var ch telegramChat
@@ -216,10 +296,10 @@ func (h *AdsHandler) FindChats(c *gin.Context) {
 		}
 		if ch.ID != 0 && !seen[ch.ID] {
 			seen[ch.ID] = true
-			chats = append(chats, gin.H{"id": strconv.FormatInt(ch.ID, 10), "title": ch.name()})
+			chats = append(chats, alertChat{strconv.FormatInt(ch.ID, 10), ch.name()})
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"chats": chats})
+	return chats, nil
 }
 
 // SaveAlert PUT /ads/alert
@@ -241,7 +321,8 @@ func (h *AdsHandler) SaveAlert(c *gin.Context) {
 	}
 	a := h.alertOf(wsID(c))
 	if req.ChatID != a.ChatID && req.ChatID != "" {
-		tok, ok := h.botToken(c, a)
+		tg, _ := alertChannelOf(&a, chanTelegram)
+		tok, ok := h.botToken(c, tg)
 		if !ok {
 			return
 		}
@@ -256,13 +337,21 @@ func (h *AdsHandler) SaveAlert(c *gin.Context) {
 		}
 		a.ChatID, a.ChatTitle = req.ChatID, ch.name()
 	}
-	if req.Enabled && a.ChatID == "" {
+	if req.ZaloChatID != a.ZaloChatID && req.ZaloChatID != "" {
+		// Zalo không có lệnh tra cứu nơi nhận: chỉ kiểm dạng mã, tên hiển thị lấy theo lần tìm vừa rồi
+		if a.EncZaloToken == "" || !zaloChatRe.MatchString(req.ZaloChatID) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Nơi nhận Zalo không hợp lệ."})
+			return
+		}
+		a.ZaloChatID, a.ZaloChatTitle = req.ZaloChatID, oneLine(req.ZaloChatTitle, 200)
+	}
+	if req.Enabled && !alertHasChat(&a) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Hãy chọn nơi nhận trước khi bật báo cáo."})
 		return
 	}
 	a.Enabled, a.SendHour, a.Timezone, a.Days, a.UseAI = req.Enabled, req.SendHour, req.Timezone, req.Days, req.UseAI
 	a.TargetRoas, a.TargetCurrency, a.TargetMessageCost, a.TargetResultCost = req.TargetRoas, req.TargetCurrency, req.TargetMessageCost, req.TargetResultCost
-	a.NextRunAt, a.Fails, a.LastError = nextAlertRun(h.now(), a.SendHour, a.Timezone), 0, ""
+	a.NextRunAt, a.Fails, a.LastError, a.Pending = nextAlertRun(h.now(), a.SendHour, a.Timezone), 0, "", ""
 	if h.saveAlert(c, &a) {
 		h.sendAlertJSON(c, a)
 	}
@@ -271,10 +360,7 @@ func (h *AdsHandler) SaveAlert(c *gin.Context) {
 // SendAlertNow POST /ads/alert/send
 func (h *AdsHandler) SendAlertNow(c *gin.Context) {
 	a := h.alertOf(wsID(c))
-	if _, ok := h.botToken(c, a); !ok {
-		return
-	}
-	if a.ChatID == "" {
+	if !alertHasChat(&a) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Hãy chọn nơi nhận trước."})
 		return
 	}
@@ -282,33 +368,66 @@ func (h *AdsHandler) SendAlertNow(c *gin.Context) {
 		c.JSON(http.StatusTooManyRequests, gin.H{"error": "Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút."})
 		return
 	}
-	if err := h.deliver(c.Request.Context(), a); err != nil {
+	if _, err := h.deliver(c.Request.Context(), a, ""); err != nil {
 		h.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "Đã gửi báo cáo vào Telegram."})
+	c.JSON(http.StatusOK, gin.H{"message": "Đã gửi báo cáo."})
 }
 
 // ----------------------------------------------------------------- Soạn và gửi
 
-func (h *AdsHandler) deliver(ctx context.Context, a models.AdAlert) error {
-	tok, err := security.DecryptSecret(a.EncBotToken, h.Cfg.JWTSecret)
-	if err != nil || tok == "" {
-		return &adsError{Msg: "Không đọc được mã bot đã lưu. Hãy nối lại bot.", Code: "reconnect"}
-	}
+// deliver phân tích một lần rồi gửi tới từng kênh đã chọn nơi nhận. only khác rỗng = chỉ gửi các kênh có tên trong đó.
+// failed là các kênh chưa gửi được, để lần thử lại không gửi trùng vào kênh đã nhận.
+func (h *AdsHandler) deliver(ctx context.Context, a models.AdAlert, only string) (failed string, err error) {
 	res := h.analyze(ctx, a.WorkspaceID, a)
 	if a.UseAI {
 		h.addAI(&res)
 	}
-	in := map[string]any{"chat_id": a.ChatID, "text": alertText(res), "parse_mode": "HTML", "link_preview_options": map[string]any{"is_disabled": true}}
+	var bad, msgs []string
+	sent := false
+	for _, ch := range alertChannels(&a) {
+		if *ch.chatID == "" || (only != "" && !strings.Contains(only, ch.key)) {
+			continue
+		}
+		tok, derr := security.DecryptSecret(*ch.enc, h.Cfg.JWTSecret)
+		var e error
+		switch {
+		case derr != nil || tok == "":
+			e = &adsError{Msg: "Không đọc được mã bot đã lưu. Hãy nối lại bot.", Code: "reconnect"}
+		case ch.key == chanZalo:
+			e = h.sendZalo(ctx, tok, *ch.chatID, alertBlocks(res))
+		default:
+			e = h.sendTelegram(ctx, a.ID, tok, *ch.chatID, alertText(res))
+		}
+		if e != nil {
+			bad, msgs, err = append(bad, ch.key), append(msgs, e.Error()), e
+			continue
+		}
+		sent = true
+	}
+	up := map[string]any{}
+	if sent {
+		up["last_sent_at"] = h.now()
+	}
+	if len(bad) == 0 {
+		up["last_error"], up["fails"], up["pending"] = "", 0, ""
+	} else if len(bad) > 1 {
+		err = &adsError{Msg: strings.Join(msgs, " "), Code: "invalid"}
+	}
+	if len(up) > 0 {
+		h.DB.Model(&models.AdAlert{}).Where("id = ?", a.ID).Updates(up)
+	}
+	return strings.Join(bad, ","), err
+}
+
+func (h *AdsHandler) sendTelegram(ctx context.Context, alertID uint, tok, chat, text string) error {
+	in := map[string]any{"chat_id": chat, "text": text, "parse_mode": "HTML", "link_preview_options": map[string]any{"is_disabled": true}}
 	moved, err := h.telegram(ctx, tok, "sendMessage", in, nil)
 	if moved != "" {
-		h.DB.Model(&models.AdAlert{}).Where("id = ?", a.ID).Update("chat_id", moved)
+		h.DB.Model(&models.AdAlert{}).Where("id = ?", alertID).Update("chat_id", moved)
 		in["chat_id"] = moved
 		_, err = h.telegram(ctx, tok, "sendMessage", in, nil)
-	}
-	if err == nil {
-		h.DB.Model(&models.AdAlert{}).Where("id = ?", a.ID).Updates(map[string]any{"last_sent_at": h.now(), "last_error": "", "fails": 0})
 	}
 	return err
 }
@@ -324,8 +443,21 @@ func alertChange(now, before float64) string {
 	return fmt.Sprintf(" (%.0f%%)", p)
 }
 
-// alertText soạn tin HTML. Ghép từng khối và dừng trước giới hạn của Telegram, không cắt giữa thẻ HTML.
+// alertText ghép từng khối và dừng trước giới hạn của Telegram, không cắt giữa thẻ HTML.
 func alertText(r adsAnalysis) string {
+	blocks := alertBlocks(r)
+	out := blocks[0]
+	for _, b := range blocks[1:] {
+		if len([]rune(out))+len([]rune(b))+2 > telegramMaxRunes {
+			continue // khối quá dài thì bỏ, khối ngắn hơn phía sau vẫn được giữ
+		}
+		out += "\n\n" + b
+	}
+	return out
+}
+
+// alertBlocks soạn báo cáo thành từng khối HTML (chỉ dùng thẻ <b>); khối đầu là tiêu đề.
+func alertBlocks(r adsAnalysis) []string {
 	esc := html.EscapeString
 	d := func(s string) string { return s[8:10] + "/" + s[5:7] }
 	period := d(r.From) + " – " + d(r.To)
@@ -334,7 +466,7 @@ func alertText(r adsAnalysis) string {
 	}
 	blocks := []string{"📊 <b>Báo cáo quảng cáo</b> " + period}
 	if r.Accounts == 0 {
-		return blocks[0] + "\n\nChưa kết nối tài khoản quảng cáo nào."
+		return append(blocks, "Chưa kết nối tài khoản quảng cáo nào.")
 	}
 	for _, e := range r.Errors {
 		blocks = append(blocks, "⚠️ Không lấy được số liệu "+esc(cutRunes(e, 250)))
@@ -392,14 +524,7 @@ func alertText(r adsAnalysis) string {
 		}
 		blocks = append(blocks, s)
 	}
-	out := blocks[0]
-	for _, b := range blocks[1:] {
-		if len([]rune(out))+len([]rune(b))+2 > telegramMaxRunes {
-			continue // khối quá dài thì bỏ, khối ngắn hơn phía sau vẫn được giữ
-		}
-		out += "\n\n" + b
-	}
-	return out
+	return blocks
 }
 
 func sortedKeys(m map[string]AdMetrics) []string {
@@ -467,17 +592,17 @@ func (h *AdsHandler) runAlert(a models.AdAlert) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	err := h.deliver(ctx, a)
+	failed, err := h.deliver(ctx, a, a.Pending)
 	if err == nil {
 		return
 	}
-	up := map[string]any{"last_error": err.Error(), "fails": a.Fails + 1}
+	up := map[string]any{"last_error": err.Error(), "fails": a.Fails + 1, "pending": failed}
 	if a.Fails+1 < alertMaxFails {
 		if t := h.now().Add(alertRetryAfter); t.Before(next) {
 			up["next_run_at"] = t
 		}
 	} else {
-		up["fails"] = 0 // hết lượt thử hôm nay, mai chạy lại từ đầu
+		up["fails"], up["pending"] = 0, "" // hết lượt thử hôm nay, mai chạy lại từ đầu
 	}
 	h.DB.Model(&models.AdAlert{}).Where("id = ?", a.ID).Updates(up)
 }
