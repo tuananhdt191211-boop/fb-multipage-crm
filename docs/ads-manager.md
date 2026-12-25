@@ -65,7 +65,9 @@ Không có lượt tiếp cận / tần suất: hai số này không cộng đư
 - `ads_telegram.go`, bảng `ad_alerts`: mỗi khách tự tạo bot ở @BotFather (mã bot được mã hoá, nằm trong URL nên phải khớp `botTokenRe`). `RunAlerts` ngủ tới lượt kế tiếp;
   nhận lượt bằng `UPDATE ... WHERE next_run_at <= now` nên hai máy chủ cùng chạy cũng chỉ gửi một tin. Lỗi thì thử lại sau 30 phút, tối đa 3 lần mỗi ngày.
 - `ads_zalo.go`: dùng **Zalo Bot** (tạo ở Zalo Bot Manager, miễn phí, có hạn mức tháng), không dùng Official Account (trả phí theo năm, chỉ nhắn được
-  cho người vừa tương tác trong 7 ngày). Tin tối đa 2.000 ký tự nên báo cáo được chia tối đa 3 tin. `getUpdates` trả mỗi lần một tin, hết tin báo mã 408.
+  cho người vừa tương tác trong 7 ngày). Tin tối đa 2.000 ký tự nên báo cáo được chia tối đa 3 tin. `getUpdates` trả mỗi lần một tin, hết giờ chờ báo mã 408.
+  Tìm nơi nhận chờ 30 giây (`zaloWait`) vì khách thường nhắn sau khi bấm. Bot đang đặt webhook thì `getUpdates` không trả tin: báo khách tạo bot khác, không tự gỡ webhook.
+  Trong nhóm, bot chỉ nhận tin có nhắc tên nó.
 - Hai kênh dùng chung lịch và mục tiêu. Một kênh lỗi thì `pending` ghi tên kênh đó, lần thử lại chỉ gửi kênh còn thiếu.
 - Render gói miễn phí ngủ khi không có truy cập: tin sẽ gửi bù khi máy chủ thức dậy, có thể trễ giờ.
 
