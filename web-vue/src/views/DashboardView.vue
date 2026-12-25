@@ -12,6 +12,7 @@ import {
   Layers,
   LayoutDashboard,
   LogOut,
+  Megaphone,
    Globe, 
   Menu,
   MessageSquare,
@@ -92,6 +93,7 @@ const navItems = computed(() => {
   ]
   // Chỉ hiện các trang tài khoản này được dùng
   const list = all.filter((i) => !i.feature || authStore.can(i.feature as Feature))
+  if (authStore.isOwner || authStore.viewing) list.push({ label: 'Quảng cáo', path: '/ads', icon: Megaphone, active: false, badge: 0, feature: '' })
   if (authStore.isAdmin && !authStore.viewing) list.push({ label: 'Khách hàng', path: '/admin/customers', icon: Users, active: false, badge: 0, feature: '' })
   else if (authStore.isOwner) list.push({ label: 'Nhân viên', path: '/team', icon: Users, active: false, badge: 0, feature: '' })
   return list
