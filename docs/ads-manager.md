@@ -1,4 +1,4 @@
-# Quản lý quảng cáo Facebook Ads / Google Ads
+# Quản lý quảng cáo Facebook Ads / Google Ads / TikTok Ads
 
 Trang **Quảng cáo** (`/ads`): kết nối nhiều tài khoản quảng cáo, xem chi phí và kết quả từng chiến dịch, tạo, xoá, bật / tắt, đổi ngân sách hằng ngày.
 Khác với [ad-tracking.md](ad-tracking.md) (gửi đơn hàng về nền tảng) và chi phí nhập tay ở trang Thống kê (`analytics_ads.go`).
@@ -24,9 +24,36 @@ Quản lý tài khoản của **người khác** (bán PagePilot cho khách) c�
 3. Google Ads → Quản trị → Quyền truy cập và bảo mật: thêm email tài khoản dịch vụ, quyền Standard. Thêm vào tài khoản quản lý (MCC) thì
    PagePilot tự thấy các tài khoản con.
 
+**TikTok** (API for Business; TikTok duyệt nhà phát triển rồi duyệt app, mỗi lần vài ngày làm việc)
+1. Đăng ký ở https://business-api.tiktok.com/portal bằng email theo tên miền công ty (Gmail dễ bị từ chối) và website cùng tên miền.
+2. Tạo app: các quyền Ad Account Management, Ads Management, Creative Management, Pixel Management, Reporting. Redirect URL là `https://<địa chỉ app>/ads`
+   (hộp kết nối hiện sẵn để chép).
+3. App được duyệt: mở advertiser authorization URL ở trang app, chọn tài khoản quảng cáo, đồng ý. TikTok chuyển về `/ads?auth_code=...`, trang tự mở hộp kết nối.
+4. Nhập App ID, Secret, bấm Kiểm tra trong 1 giờ. Có thể dán thẳng access token thay cho địa chỉ.
+
+## Nhiều tài khoản
+
+- Hộp kết nối nhận tối đa 20 mã / khoá một lần (`credentials`, trường cũ `credential` vẫn dùng được). Mỗi mã được kiểm tra riêng: mã hỏng báo theo số thứ tự, không chặn mã tốt.
+- Mỗi dòng `ad_accounts` giữ đúng khoá của nó. Hai mã cùng mở một tài khoản: lấy mã dán trước, trừ khi chỉ mã sau dùng được.
+- Bảng "So sánh tài khoản" (`AdsAccountTable.vue`) dùng lại số liệu đã tải, bấm một dòng để lọc. Bộ lọc nhận cả tên nền tảng.
+
+## Riêng TikTok
+
+- `ads_tiktok.go`, `ads_tiktok_create.go`. Lỗi trả HTTP 200 với `code` khác 0. Ngân sách theo đơn vị chính của tiền tài khoản.
+- **Mã uỷ quyền chỉ đổi được một lần**, mà xem trước và lưu đều gọi `prepare`: token đổi được giữ trong RAM 1 giờ. Máy chủ khởi động lại giữa hai bước thì phải uỷ quyền lại.
+- Báo cáo phải lọc `STATUS_ALL`, nếu không TikTok bỏ mục đã xoá và tổng bị thiếu. Mỗi lần hỏi tối đa 365 ngày.
+- `conversion` của TikTok là sự kiện nhóm quảng cáo tối ưu (có thể chỉ là lượt nhấp) nên không dùng; đếm `complete_payment` + `onsite_shopping`.
+  `total_complete_payment_rate` là **tổng giá trị đơn**, không phải tỉ lệ. TikTok từ chối một chỉ số thì hỏi lại với chỉ số cơ bản (`statsAny`).
+- Chiến dịch Smart+ kiểu mới dùng đường dẫn `/smart_plus/...`: `change()` tự thử lại ở đó khi đường thường từ chối.
+- Tạo: video tải lên (tối đa 100 MB, ghi tạm ra đĩa rồi gửi tiếp) hoặc video đã đăng (Spark Ads). Ảnh bìa do trình duyệt cắt từ chính video, vì TikTok bắt cùng tỉ lệ.
+  Ngân sách ở chiến dịch kiểu "trung bình ngày": một ngày có thể tiêu tới 125%. Nhóm tuổi luôn gửi rõ, bỏ trống thì TikTok chạy cả 13–17 tuổi.
+- Không có hạn mức tài khoản qua API cho nhà quảng cáo thường: dùng hạn mức PagePilot canh.
+- **GMV Max (TikTok Shop) chưa đọc, chưa tắt được**: nằm ở nhóm API khác. Hạn mức cũng không canh loại này.
+- Danh sách trường lấy từ tài liệu và SDK của TikTok, mới thử với máy chủ giả, **chưa thử tài khoản thật**.
+
 ## Cách hoạt động
 
-- `ads.go`: API, bộ đệm, nhật ký. `ads_meta.go` / `ads_google.go`: phần riêng của từng nền tảng (interface `adsPlatform`).
+- `ads.go`: API, bộ đệm, nhật ký. `ads_meta.go` / `ads_google.go` / `ads_tiktok.go`: phần riêng của từng nền tảng (interface `adsPlatform`).
 - Bảng `ad_accounts` (khoá mã hoá bằng `security.EncryptSecret`, không trả về trình duyệt) và `ad_changes` (nhật ký ai đổi gì).
   Chiến dịch và số liệu **không lưu** trong database: đọc trực tiếp, đệm 5 phút trong RAM (bấm Làm mới: tối thiểu 20 giây).
 - Trước mỗi thay đổi, máy chủ đọc lại trạng thái hiện tại từ nền tảng và kiểm tra id thuộc đúng tài khoản đang chọn.
@@ -37,7 +64,7 @@ Quản lý tài khoản của **người khác** (bán PagePilot cho khách) c�
 ## Chọn chỉ số
 
 Danh sách chỉ số và ba bộ dựng sẵn nằm ở `metricCols` / `metricPresets` (`web-vue/src/lib/ads.ts`), áp cho cả ô tổng lẫn bảng. Lựa chọn nhớ trong
-`localStorage` theo người dùng (đổi máy phải chọn lại). Chỉ số `fbOnly`: dòng Google hiện "—", ô tổng chỉ tính tài khoản Facebook.
+`localStorage` theo người dùng (đổi máy phải chọn lại). Chỉ số có `only`: nền tảng khác hiện "—", ô tổng chỉ tính các nền tảng có số đó.
 Không có lượt tiếp cận / tần suất: hai số này không cộng được từ nhóm lên chiến dịch, phải gọi thêm API riêng.
 
 ## Hạn mức chi tiêu
@@ -47,7 +74,7 @@ Không có lượt tiếp cận / tần suất: hai số này không cộng đư
 - **Trên Facebook** (`spend_cap` của tài khoản): Facebook tự dừng quảng cáo, chắc chắn nhất. Bẫy đơn vị: **đọc** ra theo xu, **ghi** vào theo đơn vị chính.
   Gỡ phải dùng `spend_cap_action=delete` (gửi 0 không có tác dụng). Sau mỗi lần ghi máy chủ đọc lại và báo lỗi nếu số khác với số đã nhập.
   Đặt hạn mức mới có thể làm Facebook đếm lại số đã tiêu từ 0, nên giao diện luôn hiện số vừa đọc lại.
-- **PagePilot canh** theo ngày / tháng, cả Facebook lẫn Google (Google không cho đặt hạn mức tài khoản qua API nếu không có hồ sơ thanh toán phù hợp).
+- **PagePilot canh** theo ngày / tháng, mọi nền tảng (Google không cho đặt hạn mức tài khoản qua API nếu không có hồ sơ thanh toán phù hợp).
   `RunLimits` hỏi số đã tiêu 15 phút một lần, báo ở 80% và 100% qua bot của phần báo cáo, và tắt mọi chiến dịch đang bật nếu khách chọn.
   Không tự bật lại. Khách tự bật lại trong cùng kỳ thì PagePilot không tắt nữa.
 - Chỉ canh được khi máy chủ đang thức (Render gói miễn phí sẽ ngủ), và số liệu nền tảng tới chậm nên có thể tiêu lố một ít.
@@ -103,8 +130,8 @@ Không có lượt tiếp cận / tần suất: hai số này không cộng đư
 
 ## Chưa làm
 
-Sửa nội dung / đối tượng của quảng cáo đã tạo; quảng cáo video, băng chuyền, WhatsApp; Google ngoài quảng cáo tìm kiếm; tự đưa chi phí vào ROAS của trang Thống kê website; sửa ngân sách trọn đời; OAuth "Đăng nhập với Facebook / Google" thay cho dán khoá.
+Sửa nội dung / đối tượng của quảng cáo đã tạo; quảng cáo video, băng chuyền, WhatsApp; Google ngoài quảng cáo tìm kiếm; tự đưa chi phí vào ROAS của trang Thống kê website; sửa ngân sách trọn đời; TikTok GMV Max, quảng cáo tin nhắn TikTok; OAuth "Đăng nhập với Facebook / Google" thay cho dán khoá.
 
 ## Kiểm thử
 
-`go test ./internal/handlers -run '^TestAds'` (cần `TEST_DATABASE_URL`, nền tảng giả). Chạy cả hệ thống với máy chủ giả: đặt `FB_ADS_BASE`, `GOOGLE_ADS_BASE`, `GOOGLE_ADS_TOKEN_URL`, `TELEGRAM_API_BASE`, `ZALO_BOT_BASE`.
+`go test ./internal/handlers -run '^TestAds'` (cần `TEST_DATABASE_URL`, nền tảng giả). Chạy cả hệ thống với máy chủ giả: đặt `FB_ADS_BASE`, `GOOGLE_ADS_BASE`, `GOOGLE_ADS_TOKEN_URL`, `TIKTOK_ADS_BASE`, `TELEGRAM_API_BASE`, `ZALO_BOT_BASE`.

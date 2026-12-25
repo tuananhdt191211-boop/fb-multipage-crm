@@ -33,6 +33,7 @@ type adsMgrEnv struct {
 	spent    string // số tiền tài khoản Meta đã tiêu
 	anyRange bool   // số liệu trả cho mọi khoảng ngày
 	failAt   string // Meta trả lỗi khi ghi vào đường dẫn kết thúc bằng chuỗi này
+	tt       ttFake
 	hangUp   bool   // cắt kết nối khi có lệnh ghi
 	key      string // tệp JSON tài khoản dịch vụ Google
 }
@@ -52,6 +53,7 @@ func newAdsMgrEnv(t *testing.T) *adsMgrEnv {
 	g.GET("/accounts/:id/create-options", e.h.CreateOptions)
 	g.GET("/accounts/:id/locations", e.h.Locations)
 	g.GET("/accounts/:id/posts", e.h.Posts)
+	g.POST("/accounts/:id/video", e.h.UploadVideo)
 	g.POST("/accounts/:id/create", e.h.Create)
 	g.POST("/accounts/:id/delete", e.h.Delete)
 	g.GET("/accounts/:id/limit", e.h.GetLimit)
@@ -77,12 +79,14 @@ func newAdsMgrEnv(t *testing.T) *adsMgrEnv {
 
 	meta := httptest.NewServer(http.HandlerFunc(e.meta))
 	google := httptest.NewServer(http.HandlerFunc(e.google))
-	oldM, oldG, oldT := metaAdsBase, googleAdsBase, googleTokenURL
-	metaAdsBase, googleAdsBase, googleTokenURL = meta.URL, google.URL, google.URL+"/token"
+	tiktok := httptest.NewServer(http.HandlerFunc(e.tiktok))
+	oldM, oldG, oldT, oldTT := metaAdsBase, googleAdsBase, googleTokenURL, tiktokAdsBase
+	metaAdsBase, googleAdsBase, googleTokenURL, tiktokAdsBase = meta.URL, google.URL, google.URL+"/token", tiktok.URL
 	t.Cleanup(func() {
 		meta.Close()
 		google.Close()
-		metaAdsBase, googleAdsBase, googleTokenURL = oldM, oldG, oldT
+		tiktok.Close()
+		metaAdsBase, googleAdsBase, googleTokenURL, tiktokAdsBase = oldM, oldG, oldT, oldTT
 	})
 	importLimiter.Lock()
 	importLimiter.hits = map[uint][]time.Time{}
@@ -91,6 +95,10 @@ func newAdsMgrEnv(t *testing.T) *adsMgrEnv {
 }
 
 func (e *adsMgrEnv) meta(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") == "Bearer EAAsecond" && r.URL.Path == "/me/adaccounts" { // người khác, có một tài khoản chung với EAAtoken
+		fmt.Fprint(w, `{"data":[{"account_id":"900","name":"Shop VN","currency":"VND","account_status":1},{"account_id":"901","name":"Mở lại","currency":"USD","account_status":1},{"account_id":"902","name":"Shop US","currency":"USD","account_status":1}]}`)
+		return
+	}
 	if r.Header.Get("Authorization") != "Bearer EAAtoken" || strings.Contains(r.URL.RawQuery, "EAAtoken") {
 		w.WriteHeader(400)
 		fmt.Fprint(w, `{"error":{"message":"Invalid OAuth access token","code":190}}`)

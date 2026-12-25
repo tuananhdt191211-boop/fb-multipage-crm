@@ -1,24 +1,28 @@
 <script setup lang="ts">
-// Quảng cáo: gộp chiến dịch Facebook Ads + Google Ads của mọi tài khoản đã kết nối. Xem số liệu, tạo, bật / tắt, đổi ngân sách, xoá.
+// Quảng cáo: gộp chiến dịch Facebook, Google và TikTok Ads của mọi tài khoản đã kết nối. Xem số liệu, tạo, bật / tắt, đổi ngân sách, xoá.
 // Mỗi tài khoản tải riêng: một tài khoản lỗi không làm mất số liệu của tài khoản khác.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { AlertTriangle, ChevronDown, ChevronRight, Coins, Gauge, Link2, Loader2, Megaphone, Pencil, Plus, RefreshCw, Send, SlidersHorizontal, Trash2 } from 'lucide-vue-next'
+import AdsAccountTable from '../components/AdsAccountTable.vue'
 import AdsConnectDialog from '../components/AdsConnectDialog.vue'
 import AdsAnalysis from '../components/AdsAnalysis.vue'
 import AdsAlertDialog from '../components/AdsAlertDialog.vue'
 import AdsCurrencyPanel from '../components/AdsCurrencyPanel.vue'
 import AdsLimitDialog from '../components/AdsLimitDialog.vue'
 import AdsCreateDialog from '../components/AdsCreateDialog.vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth.stores'
 import {
   adsApi,
   autoRate,
   dayBack,
+  hasMetric,
   metricCols,
   metricPresets,
   money,
   platformBadge,
   platformName,
+  platforms,
   rateText,
   stateInfo,
   type AdAccount,
@@ -26,7 +30,9 @@ import {
   type AdCurrency,
   type AdEntity,
   type AdKind,
+  type AdMetricCol,
   type AdMetrics,
+  type AdPlatform,
   type AdReport
 } from '../lib/ads'
 
@@ -49,9 +55,11 @@ const busy = ref('')
 const preset = ref('6')
 const from = ref(dayBack(6))
 const to = ref(dayBack(0))
-const accountFilter = ref(0)
+const accountFilter = ref('') // '' = mọi tài khoản, hoặc tên nền tảng, hoặc id tài khoản
 const stateFilter = ref<'all' | 'on' | 'off'>('all')
 const search = ref('')
+
+const inFilter = (a: AdAccount) => !accountFilter.value || accountFilter.value === a.platform || accountFilter.value === String(a.id)
 
 const apiErr = (e: any, fb: string) => e?.response?.data?.error || fb
 
@@ -88,7 +96,7 @@ async function load() {
   loading.value = true
   try {
     accounts.value = await adsApi.accounts()
-    if (!accounts.value.some((a) => a.id === accountFilter.value)) accountFilter.value = 0
+    if (accountFilter.value && !accounts.value.some(inFilter)) accountFilter.value = ''
   } catch (e) {
     errorMsg.value = apiErr(e, 'Không tải được danh sách tài khoản quảng cáo.')
     return
@@ -97,7 +105,16 @@ async function load() {
   }
   await loadReports()
 }
+// TikTok chuyển khách về đây kèm auth_code sau khi bấm đồng ý: mở sẵn hộp kết nối rồi xoá mã khỏi thanh địa chỉ
+const route = useRoute()
+const router = useRouter()
+const tiktokCode = ref('')
 onMounted(() => {
+  if (typeof route.query.auth_code === 'string' && !readOnly.value) {
+    tiktokCode.value = `?auth_code=${encodeURIComponent(route.query.auth_code)}`
+    showConnect.value = true
+    void router.replace({ query: {} })
+  }
   void load()
   // Tải riêng: nguồn tỉ giá chậm hay lỗi thì trang vẫn hiện, theo tiền của từng tài khoản
   void loadFx()
@@ -167,7 +184,8 @@ interface Row {
   account: AdAccount
   item: AdEntity
 }
-const shownAccounts = computed(() => accounts.value.filter((a) => !accountFilter.value || a.id === accountFilter.value))
+const shownAccounts = computed(() => accounts.value.filter(inFilter))
+const usedPlatforms = computed(() => platforms.filter((p) => accounts.value.some((a) => a.platform === p.key)))
 const rows = computed<Row[]>(() => {
   const q = search.value.trim().toLowerCase()
   return shownAccounts.value
@@ -204,21 +222,36 @@ const showCols = ref(false)
 const samePreset = (keys: string[]) => keys.length === picked.value.length && keys.every((k) => picked.value.includes(k))
 
 const emptyMetrics = (): AdMetrics => ({ spend: 0, impressions: 0, clicks: 0, messages: 0, conversions: 0, value: 0, link_clicks: 0, leads: 0, carts: 0 })
+function addMetrics(to: AdMetrics, m: AdMetrics) {
+  for (const k of Object.keys(to) as (keyof AdMetrics)[]) to[k] += m[k] || 0
+}
 // Không cộng lẫn các loại tiền: mỗi loại tiền (sau quy đổi) một dòng tổng
 const totals = computed(() => {
-  // meta: chỉ tài khoản Facebook, để "giá / tin nhắn" không bị cộng cả chi phí Google
-  const by = new Map<string, { all: AdMetrics; meta: AdMetrics }>()
+  // Cộng riêng từng nền tảng, để "giá / tin nhắn" không bị tính cả chi phí của nền tảng không có số tin nhắn
+  const by = new Map<string, Partial<Record<AdPlatform, AdMetrics>>>()
   for (const a of shownAccounts.value) {
     const raw = reports[a.id]?.data?.totals
     if (!raw) continue
     const t = convert(raw, a.currency)
     const cur = shownCur(a.currency)
-    const s = by.get(cur) || { all: emptyMetrics(), meta: emptyMetrics() }
-    for (const m of a.platform === 'meta' ? [s.all, s.meta] : [s.all]) for (const k of Object.keys(m) as (keyof AdMetrics)[]) m[k] += t[k] || 0
+    const s = by.get(cur) || {}
+    addMetrics((s[a.platform] ??= emptyMetrics()), t)
     by.set(cur, s)
   }
-  return [...by.entries()].map(([currency, m]) => ({ currency, cards: cols.value.map((c) => ({ label: c.label, value: c.show(c.fbOnly ? m.meta : m.all, currency) })) }))
+  const sum = (s: Partial<Record<AdPlatform, AdMetrics>>, c: AdMetricCol) => {
+    const m = emptyMetrics()
+    for (const p of platforms) if (s[p.key] && hasMetric(c, p.key)) addMetrics(m, s[p.key]!)
+    return m
+  }
+  return [...by.entries()].map(([currency, s]) => ({ currency, cards: cols.value.map((c) => ({ label: c.label, value: c.show(sum(s, c), currency) })) }))
 })
+
+const accountRows = computed(() =>
+  accounts.value.map((account) => {
+    const r = reports[account.id]
+    return { account, loading: !!r?.loading, error: r?.error || '', running: r?.data?.campaigns.filter((x) => x.active).length ?? 0, metrics: r?.data ? convert(r.data.totals, account.currency) : null, currency: shownCur(account.currency) }
+  })
+)
 
 function expiry(a: AdAccount): string {
   if (!a.token_expires_at) return ''
@@ -300,7 +333,7 @@ async function onCreated(a: AdAccount) {
   showCreate.value = false
   stateFilter.value = 'all'
   search.value = ''
-  if (accountFilter.value && accountFilter.value !== a.id) accountFilter.value = 0
+  if (!inFilter(a)) accountFilter.value = ''
   say('Đã tạo chiến dịch, đang ở trạng thái tắt. Hãy kiểm tra rồi gạt công tắc để chạy.')
   if (showChanges.value) void loadChanges()
   await loadReports(true)
@@ -347,9 +380,13 @@ const limitText = (a: AdAccount) =>
 const limitCls = (a: AdAccount) =>
   a.limit_level >= 99 ? 'bg-rose-50 text-rose-700 hover:bg-rose-100' : a.limit_error || a.limit_level >= 80 ? 'bg-amber-50 text-amber-900 hover:bg-amber-100' : 'text-emerald-700 hover:bg-emerald-50'
 
-async function onConnected() {
+function closeConnect() {
   showConnect.value = false
-  say('Đã kết nối tài khoản quảng cáo.')
+  tiktokCode.value = ''
+}
+async function onConnected(all: boolean) {
+  closeConnect()
+  say(all ? 'Đã kết nối tài khoản quảng cáo.' : 'Mới kết nối được một phần. Hãy bấm Kết nối tài khoản để thêm lại các tài khoản còn thiếu.')
   await load()
 }
 
@@ -377,7 +414,7 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="max-w-2xl">
           <h1 class="flex items-center gap-2 text-xl font-extrabold"><Megaphone class="h-6 w-6 text-emerald-600" /> Quảng cáo</h1>
-          <p class="mt-1 text-sm text-slate-500">Xem chi phí và kết quả quảng cáo Facebook, Google ở một chỗ. Tạo, bật, tắt, xoá và đổi ngân sách ngay tại đây.</p>
+          <p class="mt-1 text-sm text-slate-500">Xem chi phí và kết quả quảng cáo Facebook, Google, TikTok ở một chỗ. Tạo, bật, tắt, xoá và đổi ngân sách ngay tại đây.</p>
         </div>
         <div v-if="!readOnly" class="flex flex-wrap gap-2">
           <button class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold hover:bg-slate-50" data-testid="alerts" @click="showAlert = true"><Send class="h-4 w-4 text-sky-600" /> Báo cáo Telegram, Zalo</button>
@@ -393,7 +430,7 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
 
       <div v-else-if="!accounts.length" class="space-y-3 rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center" data-testid="ads-empty">
         <div class="text-base font-extrabold">Chưa kết nối tài khoản quảng cáo nào</div>
-        <p class="text-sm text-slate-500">Bấm “Kết nối tài khoản” để thêm Facebook Ads hoặc Google Ads. Trong hộp thoại có hướng dẫn lấy khoá từng bước.</p>
+        <p class="text-sm text-slate-500">Bấm “Kết nối tài khoản” để thêm Facebook Ads, Google Ads hoặc TikTok Ads. Trong hộp thoại có hướng dẫn lấy khoá từng bước.</p>
       </div>
 
       <template v-else>
@@ -420,9 +457,12 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
             <input v-model.lazy="from" type="date" :max="to" :class="sel" aria-label="Từ ngày" />
             <input v-model.lazy="to" type="date" :min="from" :class="sel" aria-label="Đến ngày" />
           </template>
-          <select v-if="accounts.length > 1" v-model.number="accountFilter" :class="sel" aria-label="Tài khoản">
-            <option :value="0">Mọi tài khoản</option>
-            <option v-for="a in accounts" :key="a.id" :value="a.id" data-i18n="skip">{{ a.name }}</option>
+          <select v-if="accounts.length > 1" v-model="accountFilter" :class="[sel, 'max-w-full sm:max-w-64']" aria-label="Tài khoản" data-testid="account-filter">
+            <option value="">Mọi tài khoản</option>
+            <optgroup v-for="p in usedPlatforms" :key="p.key" :label="p.name" data-i18n="skip">
+              <option v-if="usedPlatforms.length > 1" :value="p.key">{{ p.name }} ({{ accounts.filter((a) => a.platform === p.key).length }})</option>
+              <option v-for="a in accounts.filter((x) => x.platform === p.key)" :key="a.id" :value="String(a.id)">{{ a.name }}</option>
+            </optgroup>
           </select>
           <select v-model="stateFilter" :class="sel" aria-label="Trạng thái" data-testid="state-filter">
             <option value="all">Mọi trạng thái</option>
@@ -446,7 +486,7 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
             <label v-for="c in metricCols" :key="c.key" class="flex cursor-pointer items-center gap-2 text-sm">
               <input v-model="picked" type="checkbox" :value="c.key" :disabled="picked.length === 1 && picked[0] === c.key" class="h-4 w-4 accent-emerald-600" :data-testid="`col-${c.key}`" />
               <span>{{ c.label }}</span>
-              <span v-if="c.fbOnly" class="text-xs text-slate-500">chỉ Facebook</span>
+              <span v-if="c.only" class="text-xs text-slate-500">{{ c.only.length > 1 ? 'chỉ Facebook, TikTok' : 'chỉ Facebook' }}</span>
             </label>
           </div>
         </div>
@@ -469,6 +509,8 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
             <div class="mt-0.5 text-lg font-extrabold tabular-nums" data-i18n="skip">{{ k.value }}</div>
           </div>
         </div>
+
+        <AdsAccountTable v-if="accounts.length > 1" v-model="accountFilter" :rows="accountRows" :cols="cols" />
 
         <AdsAnalysis :key="JSON.stringify([fx.currency, fx.custom])" />
 
@@ -532,7 +574,7 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
                   <span v-else-if="it.state === 'archived'">—</span>
                   <span v-else class="text-slate-400">{{ i ? 'Theo chiến dịch' : 'Ở nhóm quảng cáo' }}</span>
                 </td>
-                <td v-for="c in cols" :key="c.key" :class="[num, c.key === 'spend' && 'font-bold']" :data-testid="`cell-${c.key}`" data-i18n="skip">{{ c.fbOnly && r.account.platform !== 'meta' ? '—' : c.show(convert(it.metrics, r.account.currency), shownCur(r.account.currency)) }}</td>
+                <td v-for="c in cols" :key="c.key" :class="[num, c.key === 'spend' && 'font-bold']" :data-testid="`cell-${c.key}`" data-i18n="skip">{{ !hasMetric(c, r.account.platform) ? '—' : c.show(convert(it.metrics, r.account.currency), shownCur(r.account.currency)) }}</td>
                 <td v-if="!readOnly" class="px-2 py-2.5 text-right">
                   <button v-if="it.state !== 'archived'" class="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40" :title="i ? 'Xoá nhóm quảng cáo' : 'Xoá chiến dịch'" :disabled="!!busy" data-testid="delete" @click="removeItem(r.account, it, i ? 'group' : 'campaign')"><Trash2 class="h-3.5 w-3.5" /></button>
                 </td>
@@ -563,7 +605,7 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
       </template>
     </div>
 
-    <AdsConnectDialog v-if="showConnect" @close="showConnect = false" @saved="onConnected" />
+    <AdsConnectDialog v-if="showConnect" :tiktok-code="tiktokCode" @close="closeConnect" @saved="onConnected" />
     <AdsCreateDialog v-if="showCreate" :accounts="accounts" @close="showCreate = false" @created="onCreated" />
     <AdsLimitDialog v-if="limiting" :account="limiting" @close="limiting = null" @changed="onLimit" />
     <AdsAlertDialog v-if="showAlert" :currencies="[...new Set(['VND', ...accounts.map((a) => a.currency)])]" @close="showAlert = false" />

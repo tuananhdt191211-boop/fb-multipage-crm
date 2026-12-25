@@ -1,7 +1,7 @@
-// Quản lý quảng cáo Facebook / Google: kiểu dữ liệu, gọi API và các hàm hiển thị (xem docs/ads-manager.md).
+// Quản lý quảng cáo Facebook / Google / TikTok: kiểu dữ liệu, gọi API và các hàm hiển thị (xem docs/ads-manager.md).
 import { api } from './api'
 
-export type AdPlatform = 'meta' | 'google'
+export type AdPlatform = 'meta' | 'google' | 'tiktok'
 export type AdState = 'active' | 'paused' | 'review' | 'issues' | 'limited' | 'ended' | 'archived'
 export type AdKind = 'campaign' | 'group'
 
@@ -128,6 +128,16 @@ export interface AdDraft {
   descriptions: string[]
   keywords: string[]
   match: string
+  identity: string // TikTok: tài khoản đứng tên quảng cáo
+  video_id: string
+}
+
+/** Tài khoản TikTok đứng tên quảng cáo */
+export interface AdIdentity {
+  id: string
+  name: string
+  posts: boolean // dùng được video đã đăng
+  upload: boolean // dùng được video tải lên
 }
 
 /** Hạn mức chi tiêu của một tài khoản. null = không đọc được, hoặc nền tảng không có */
@@ -186,12 +196,12 @@ export const adsApi = {
     const { data } = await api.get<{ accounts: AdAccount[] }>('/ads/accounts')
     return data.accounts
   },
-  async preview(platform: AdPlatform, credential: string) {
-    const { data } = await api.post<{ accounts: AdFound[] }>('/ads/accounts/preview', { platform, credential })
-    return data.accounts
+  async preview(platform: AdPlatform, credentials: string[]) {
+    const { data } = await api.post<{ accounts: AdFound[]; errors: { index: number; error: string }[] }>('/ads/accounts/preview', { platform, credentials }, { timeout: 180000 })
+    return data
   },
-  async connect(platform: AdPlatform, credential: string, ids: string[]) {
-    await api.post('/ads/accounts', { platform, credential, ids })
+  async connect(platform: AdPlatform, credentials: string[], ids: string[]) {
+    return (await api.post<{ connected: number }>('/ads/accounts', { platform, credentials, ids }, { timeout: 180000 })).data.connected
   },
   async disconnect(id: number) {
     await api.delete(`/ads/accounts/${id}`)
@@ -209,13 +219,23 @@ export const adsApi = {
     return data.item
   },
   async createOptions(account: number) {
-    return (await api.get<{ pages: { id: string; name: string }[]; pixels: { id: string; name: string }[] }>(`/ads/accounts/${account}/create-options`)).data
+    return (await api.get<{ pages: { id: string; name: string }[]; pixels: { id: string; name: string }[]; identities: AdIdentity[] }>(`/ads/accounts/${account}/create-options`)).data
   },
   async locations(account: number, q: string) {
     return (await api.get<{ places: AdPlace[] }>(`/ads/accounts/${account}/locations`, { params: { q } })).data.places
   },
   async posts(account: number, page_id: string) {
     return (await api.get<{ posts: AdPost[] }>(`/ads/accounts/${account}/posts`, { params: { page_id } })).data.posts
+  },
+  async uploadVideo(account: number, file: File, onProgress: (percent: number) => void) {
+    const form = new FormData()
+    form.append('video', file)
+    const { data } = await api.post<{ video_id: string }>(`/ads/accounts/${account}/video`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 900000,
+      onUploadProgress: (e) => onProgress(e.total ? Math.round((e.loaded / e.total) * 100) : 0)
+    })
+    return data.video_id
   },
   async create(account: number, draft: AdDraft) {
     return (await api.post<{ item: AdEntity }>(`/ads/accounts/${account}/create`, draft, { timeout: 200000 })).data.item
@@ -266,8 +286,13 @@ export const adsApi = {
   }
 }
 
-export const platformName = (p: AdPlatform) => (p === 'meta' ? 'Facebook Ads' : 'Google Ads')
-export const platformBadge = (p: AdPlatform) => (p === 'meta' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-800')
+export const platforms: { key: AdPlatform; name: string; badge: string }[] = [
+  { key: 'meta', name: 'Facebook Ads', badge: 'bg-blue-50 text-blue-700' },
+  { key: 'google', name: 'Google Ads', badge: 'bg-amber-50 text-amber-800' },
+  { key: 'tiktok', name: 'TikTok Ads', badge: 'bg-slate-900 text-white' }
+]
+export const platformName = (p: AdPlatform) => platforms.find((x) => x.key === p)?.name || p
+export const platformBadge = (p: AdPlatform) => platforms.find((x) => x.key === p)?.badge || ''
 
 const states: Record<AdState, { label: string; cls: string }> = {
   active: { label: 'Đang chạy', cls: 'bg-emerald-100 text-emerald-700' },
@@ -296,13 +321,14 @@ export function autoRate(perVnd: Record<string, number>, from: string, to: strin
 }
 export const rateText = (v: number) => new Intl.NumberFormat('vi-VN', { maximumSignificantDigits: 6 }).format(v)
 
-/** Một chỉ số trong bảng và ô tổng. fbOnly: Google không có số này, hiện dấu gạch thay vì 0. */
+/** Một chỉ số trong bảng và ô tổng. only: chỉ các nền tảng này có số, nơi khác hiện dấu gạch thay vì 0. */
 export interface AdMetricCol {
   key: string
   label: string
-  fbOnly?: boolean
+  only?: AdPlatform[]
   show: (m: AdMetrics, currency: string) => string
 }
+export const hasMetric = (c: AdMetricCol, p: AdPlatform) => !c.only || c.only.includes(p)
 const per = (a: number, b: number, cur: string) => (a > 0 && b > 0 ? money(a / b, cur) : '—')
 const rate = (a: number, b: number) => (b > 0 ? `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format((a / b) * 100)}%` : '—')
 
@@ -313,12 +339,12 @@ export const metricCols: AdMetricCol[] = [
   { key: 'clicks', label: 'Lượt nhấp', show: (m) => count(m.clicks) },
   { key: 'ctr', label: 'Tỷ lệ nhấp (CTR)', show: (m) => rate(m.clicks, m.impressions) },
   { key: 'cpc', label: 'Giá / nhấp', show: (m, c) => per(m.spend, m.clicks, c) },
-  { key: 'link_clicks', label: 'Nhấp vào đường dẫn', fbOnly: true, show: (m) => count(m.link_clicks) },
-  { key: 'messages', label: 'Tin nhắn', fbOnly: true, show: (m) => count(m.messages) },
-  { key: 'cost_message', label: 'Giá / tin nhắn', fbOnly: true, show: (m, c) => per(m.spend, m.messages, c) },
-  { key: 'leads', label: 'Khách tiềm năng', fbOnly: true, show: (m) => count(m.leads) },
-  { key: 'cost_lead', label: 'Giá / khách tiềm năng', fbOnly: true, show: (m, c) => per(m.spend, m.leads, c) },
-  { key: 'carts', label: 'Thêm vào giỏ', fbOnly: true, show: (m) => count(m.carts) },
+  { key: 'link_clicks', label: 'Nhấp vào đường dẫn', only: ['meta'], show: (m) => count(m.link_clicks) },
+  { key: 'messages', label: 'Tin nhắn', only: ['meta', 'tiktok'], show: (m) => count(m.messages) },
+  { key: 'cost_message', label: 'Giá / tin nhắn', only: ['meta', 'tiktok'], show: (m, c) => per(m.spend, m.messages, c) },
+  { key: 'leads', label: 'Khách tiềm năng', only: ['meta'], show: (m) => count(m.leads) },
+  { key: 'cost_lead', label: 'Giá / khách tiềm năng', only: ['meta'], show: (m, c) => per(m.spend, m.leads, c) },
+  { key: 'carts', label: 'Thêm vào giỏ', only: ['meta', 'tiktok'], show: (m) => count(m.carts) },
   { key: 'conversions', label: 'Mua / chuyển đổi', show: (m) => count(m.conversions) },
   { key: 'cost_conversion', label: 'Giá / chuyển đổi', show: (m, c) => per(m.spend, m.conversions, c) },
   { key: 'conversion_rate', label: 'Tỷ lệ chuyển đổi', show: (m) => rate(m.conversions, m.clicks) },

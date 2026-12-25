@@ -85,7 +85,7 @@ const input = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dis
     </div>
     <p v-else-if="currency" class="text-sm text-slate-600">Các tài khoản đang dùng đúng loại tiền này nên không cần quy đổi.</p>
 
-    <p class="text-xs text-slate-600">Chỉ đổi số tiền khi xem và trong báo cáo Telegram, Zalo. Ngân sách trên Facebook, Google vẫn theo tiền của tài khoản.</p>
+    <p class="text-xs text-slate-600">Chỉ đổi số tiền khi xem và trong báo cáo Telegram, Zalo. Ngân sách trên nền tảng quảng cáo vẫn theo tiền của tài khoản.</p>
     <p v-if="error" role="alert" class="rounded-xl bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-600" data-testid="currency-error">{{ error }}</p>
     <div class="flex gap-2">
       <button v-if="!readOnly" class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50" :disabled="busy" data-testid="currency-save"><Loader2 v-if="busy" class="h-4 w-4 animate-spin" /> Lưu</button>

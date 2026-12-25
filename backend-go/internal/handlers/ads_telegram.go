@@ -496,11 +496,7 @@ func alertBlocks(r adsAnalysis) []string {
 			if n == 1 {
 				s = title + "\n"
 			}
-			label := "Facebook"
-			if it.Platform == models.AdPlatformGoogle {
-				label = "Google"
-			}
-			s += "• <b>" + esc(cutRunes(it.Name, 70)) + "</b> (" + label + ")\n" + esc(it.Reason)
+			s += "• <b>" + esc(cutRunes(it.Name, 70)) + "</b> (" + adsPlatformNames[it.Platform] + ")\n" + esc(it.Reason)
 			if it.Tip != "" {
 				s += "\n👉 " + esc(it.Tip)
 			}

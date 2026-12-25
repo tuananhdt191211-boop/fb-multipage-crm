@@ -6,9 +6,10 @@ import "time"
 const (
 	AdPlatformMeta   = "meta"
 	AdPlatformGoogle = "google"
+	AdPlatformTikTok = "tiktok"
 )
 
-// AdAccount: một tài khoản quảng cáo Facebook / Google mà khách đã kết nối (xem docs/ads-manager.md).
+// AdAccount: một tài khoản quảng cáo Facebook / Google / TikTok mà khách đã kết nối (xem docs/ads-manager.md).
 // Chiến dịch và số liệu KHÔNG lưu ở đây: luôn đọc trực tiếp từ nền tảng (có đệm ngắn trong RAM).
 type AdAccount struct {
 	ID              uint       `gorm:"primaryKey" json:"id"`
