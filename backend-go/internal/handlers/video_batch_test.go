@@ -151,6 +151,8 @@ func TestVideoBatchFlow(t *testing.T) {
 	}
 	var first models.VideoProject
 	e.db.Where("batch_id = 2").First(&first)
+	first.PageIDsJSON = `["p1"]` // giờ chạy test quyết định Page nào tới lượt trước, nên cố định lại
+	e.db.Model(&models.VideoProject{}).Where("id = ?", first.ID).Update("page_ids_json", first.PageIDsJSON)
 	var spec videoSpec
 	_ = json.Unmarshal([]byte(first.SpecJSON), &spec)
 	if spec.Clips[0].Text != "Một" || spec.HookKey != "0" || first.Caption != "C1" {
