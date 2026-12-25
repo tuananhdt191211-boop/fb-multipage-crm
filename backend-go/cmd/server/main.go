@@ -416,6 +416,8 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		adsGroup.GET("/accounts/:id/posts", adsHandler.Posts)
 		adsGroup.POST("/accounts/:id/create", adsHandler.Create)
 		adsGroup.POST("/accounts/:id/delete", adsHandler.Delete)
+		adsGroup.GET("/currency", adsHandler.GetCurrency)
+		adsGroup.PUT("/currency", adsHandler.SaveCurrency)
 		adsGroup.GET("/changes", adsHandler.Changes)
 		adsGroup.GET("/analysis", adsHandler.Analysis)
 		adsGroup.GET("/alert", adsHandler.GetAlert)

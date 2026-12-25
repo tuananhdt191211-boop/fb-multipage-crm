@@ -119,7 +119,10 @@ var rateCache = struct {
 	fetched time.Time
 }{}
 
-func (h *StorefrontHandler) fetchRates() (map[string]float64, time.Time, error) {
+func (h *StorefrontHandler) fetchRates() (map[string]float64, time.Time, error) { return vndRates() }
+
+// vndRates: tỉ giá dùng chung cho cả hệ thống, 1 VND = ? ngoại tệ, làm mới mỗi 6 giờ
+func vndRates() (map[string]float64, time.Time, error) {
 	rateCache.Lock()
 	defer rateCache.Unlock()
 	if rateCache.rates != nil && time.Since(rateCache.fetched) < 6*time.Hour {

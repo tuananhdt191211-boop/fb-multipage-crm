@@ -40,6 +40,13 @@ Danh sách chỉ số và ba bộ dựng sẵn nằm ở `metricCols` / `metricP
 `localStorage` theo người dùng (đổi máy phải chọn lại). Chỉ số `fbOnly`: dòng Google hiện "—", ô tổng chỉ tính tài khoản Facebook.
 Không có lượt tiếp cận / tần suất: hai số này không cộng được từ nhóm lên chiến dịch, phải gọi thêm API riêng.
 
+## Quy đổi tiền tệ
+
+- `ads_currency.go`, `AdsCurrencyPanel.vue`. Lưu ở `ad_alerts.display_currency` / `custom_rates` theo không gian dữ liệu, dùng cho bảng, phân tích và báo cáo Telegram / Zalo.
+- Tỉ giá tự động lấy chung nguồn với website (`vndRates`, 6 giờ một lần); khách có thể tự nhập. Áp một tỉ giá hiện tại cho mọi ngày, nên số quy đổi chỉ để tham khảo.
+- **Chỉ đổi số hiển thị.** Ngân sách gửi lên nền tảng và nhật ký thay đổi luôn theo tiền gốc của tài khoản. Không có tỉ giá thì giữ tiền gốc, không hiện 0.
+- Số liệu trong bộ đệm dùng chung: `adsConvert` phải trả bản sao. Mục tiêu chi phí được đổi cùng số liệu trước khi xếp loại.
+
 ## Tạo và xoá chiến dịch
 
 - `ads_create.go` (kiểm tra dữ liệu, API), `ads_meta_create.go`, `ads_google_create.go`. Mỗi lần tạo: một chiến dịch, một nhóm, một quảng cáo, ngân sách ngày ở chiến dịch.
