@@ -50,7 +50,7 @@ Khi chủ shop đang đăng nhập quản trị trên cùng trình duyệt, pixe
 
 ## Chưa làm / hướng tiếp
 
-- Kéo chi phí tự động từ Facebook Marketing API / Google Ads API (cần App Review `ads_read` và developer token).
+- Đưa chi phí từ trang Quảng cáo ([ads-manager.md](ads-manager.md)) vào ROAS của trang Thống kê (hiện vẫn nhập tay).
 - Gửi cả ViewContent / AddToCart / InitiateCheckout qua Conversions API (hiện chỉ Purchase đi từ máy chủ).
 - Gắn đơn với quảng cáo "nhắn tin Messenger" qua `ad_id` trong webhook.
 - TikTok Events API; Google Ads offline conversion bằng `gclid` (hiện Google Ads dựa vào tag trên trình duyệt + GA4).

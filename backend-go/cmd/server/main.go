@@ -107,6 +107,7 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	autoPostHandler := handlers.NewAutoPostHandler(db, cfg, postHandler, aiHandler, competitorHandler)
 	// Tạo video: cắt ghép video tải lên / cảnh AI rồi tự đưa vào lịch đăng
 	videoHandler := handlers.NewVideoHandler(db, cfg, aiHandler, storefrontHandler.Store)
+	adsHandler := handlers.NewAdsHandler(db, cfg) // quản lý quảng cáo Facebook Ads / Google Ads
 	customerHandler := handlers.NewCustomerHandler(db)
 	webhookHandler := handlers.NewWebhookHandler(db, cfg, aiHandler)
 	broadcastHandler := handlers.NewBroadcastHandler(db, cfg)
@@ -397,6 +398,19 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		videoGroup.POST("/projects/:id/retry", videoHandler.RetryProject)
 		videoGroup.POST("/projects/:id/publish", videoHandler.PublishProject)
 		videoGroup.DELETE("/projects/:id", videoHandler.DeleteProject)
+	}
+
+	// Quảng cáo Facebook Ads / Google Ads: tiền thật nên chỉ chủ tài khoản
+	adsGroup := r.Group("/api/v1/ads", jwt, tenant, middleware.OwnerOnly())
+	{
+		adsGroup.GET("/accounts", adsHandler.ListAccounts)
+		adsGroup.POST("/accounts/preview", adsHandler.Preview)
+		adsGroup.POST("/accounts", adsHandler.Connect)
+		adsGroup.DELETE("/accounts/:id", adsHandler.Disconnect)
+		adsGroup.GET("/accounts/:id/campaigns", adsHandler.Campaigns)
+		adsGroup.POST("/accounts/:id/status", adsHandler.SetStatus)
+		adsGroup.POST("/accounts/:id/budget", adsHandler.SetBudget)
+		adsGroup.GET("/changes", adsHandler.Changes)
 	}
 
 	// Route nghiên cứu & bám kênh đối thủ

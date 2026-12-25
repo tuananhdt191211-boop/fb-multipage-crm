@@ -97,6 +97,12 @@ const appRoutes: RouteRecordRaw[] = [
   meta: { requiresAuth: true, feature: 'posts' }
 },
 {
+  path: '/ads',
+  name: 'ads',
+  component: () => import('@/views/AdsView.vue'),
+  meta: { requiresAuth: true, ownerOnly: true }
+},
+{
   path: '/competitors',
   name: 'competitors',
   component: () => import('@/views/CompetitorView.vue'),
