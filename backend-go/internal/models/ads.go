@@ -34,7 +34,7 @@ type AdChange struct {
 	Currency    string    `gorm:"size:8" json:"currency"`
 	TargetID    string    `gorm:"size:40" json:"target_id"`
 	TargetName  string    `gorm:"size:300" json:"target_name"`
-	Action      string    `gorm:"size:10" json:"action"` // status | budget
+	Action      string    `gorm:"size:10" json:"action"` // status | budget | create | delete
 	OldValue    string    `gorm:"size:40" json:"old_value"`
 	NewValue    string    `gorm:"size:40" json:"new_value"`
 	Error       string    `gorm:"type:text" json:"error"` // "" = thành công
@@ -42,7 +42,7 @@ type AdChange struct {
 	CreatedAt   time.Time `gorm:"index" json:"created_at"`
 }
 
-// AdAlert: báo cáo quảng cáo tự gửi qua Telegram. Mỗi không gian dữ liệu một dòng.
+// AdAlert: báo cáo quảng cáo tự gửi qua Telegram và / hoặc Zalo. Mỗi không gian dữ liệu một dòng.
 // Không đặt `default:` cho số / bool: 0 và false là giá trị hợp lệ.
 type AdAlert struct {
 	ID          uint   `gorm:"primaryKey" json:"-"`
@@ -51,6 +51,11 @@ type AdAlert struct {
 	BotName     string `gorm:"size:100" json:"bot_name"` // "" = chưa nối bot
 	ChatID      string `gorm:"size:40" json:"chat_id"`
 	ChatTitle   string `gorm:"size:200" json:"chat_title"`
+
+	EncZaloToken  string `gorm:"type:text" json:"-"`
+	ZaloBotName   string `gorm:"size:100" json:"zalo_bot_name"`
+	ZaloChatID    string `gorm:"size:80" json:"zalo_chat_id"`
+	ZaloChatTitle string `gorm:"size:200" json:"zalo_chat_title"`
 
 	Enabled  bool   `gorm:"index" json:"enabled"`
 	SendHour int    `json:"send_hour"` // 0–23 theo Timezone
@@ -67,7 +72,8 @@ type AdAlert struct {
 	NextRunAt  time.Time  `gorm:"index" json:"next_run_at"`
 	LastSentAt *time.Time `json:"last_sent_at"`
 	LastError  string     `gorm:"type:text" json:"last_error"`
-	Fails      int        `json:"-"` // số lần gửi lỗi liên tiếp trong lượt hôm nay
+	Fails      int        `json:"-"`                // số lần gửi lỗi liên tiếp trong lượt hôm nay
+	Pending    string     `gorm:"size:40" json:"-"` // lượt thử lại chỉ gửi kênh còn lỗi ("" = mọi kênh)
 	CreatedAt  time.Time  `json:"-"`
 	UpdatedAt  time.Time  `json:"-"`
 }

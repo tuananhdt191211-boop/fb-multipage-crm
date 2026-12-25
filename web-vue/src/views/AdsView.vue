@@ -1,16 +1,18 @@
 <script setup lang="ts">
-// Quảng cáo: gộp chiến dịch Facebook Ads + Google Ads của mọi tài khoản đã kết nối. Xem số liệu, bật / tắt, đổi ngân sách hằng ngày.
+// Quảng cáo: gộp chiến dịch Facebook Ads + Google Ads của mọi tài khoản đã kết nối. Xem số liệu, tạo, bật / tắt, đổi ngân sách, xoá.
 // Mỗi tài khoản tải riêng: một tài khoản lỗi không làm mất số liệu của tài khoản khác.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { AlertTriangle, ChevronDown, ChevronRight, Loader2, Megaphone, Pencil, Plus, RefreshCw, Send, Trash2 } from 'lucide-vue-next'
+import { AlertTriangle, ChevronDown, ChevronRight, Link2, Loader2, Megaphone, Pencil, Plus, RefreshCw, Send, SlidersHorizontal, Trash2 } from 'lucide-vue-next'
 import AdsConnectDialog from '../components/AdsConnectDialog.vue'
 import AdsAnalysis from '../components/AdsAnalysis.vue'
-import AdsTelegramDialog from '../components/AdsTelegramDialog.vue'
+import AdsAlertDialog from '../components/AdsAlertDialog.vue'
+import AdsCreateDialog from '../components/AdsCreateDialog.vue'
 import { useAuthStore } from '../stores/auth.stores'
 import {
   adsApi,
-  count,
   dayBack,
+  metricCols,
+  metricPresets,
   money,
   platformBadge,
   platformName,
@@ -33,7 +35,8 @@ const loading = ref(true)
 const errorMsg = ref('')
 const flash = ref('')
 const showConnect = ref(false)
-const showTelegram = ref(false)
+const showAlert = ref(false)
+const showCreate = ref(false)
 const showChanges = ref(false)
 const open = ref(new Set<string>())
 const busy = ref('')
@@ -118,30 +121,44 @@ const anyLoading = computed(() => shownAccounts.value.some((a) => reports[a.id]?
 const truncated = computed(() => shownAccounts.value.some((a) => reports[a.id]?.data?.truncated))
 const failed = computed(() => shownAccounts.value.filter((a) => reports[a.id]?.error))
 
+// ---- Chỉ số muốn xem: áp cho cả ô tổng lẫn bảng, nhớ trên trình duyệt này theo từng người dùng
+const colsKey = `pp_ads_cols_${auth.user?.id ?? ''}`
+function savedCols(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(colsKey) || 'null')
+    const ok = Array.isArray(v) ? v.filter((k) => metricCols.some((c) => c.key === k)) : []
+    if (ok.length) return ok
+  } catch {
+    /* dữ liệu hỏng: dùng mặc định */
+  }
+  return [...metricPresets[0].keys]
+}
+const picked = ref<string[]>(savedCols())
+watch(picked, (v) => {
+  try {
+    localStorage.setItem(colsKey, JSON.stringify(v))
+  } catch {
+    /* trình duyệt chặn lưu: vẫn dùng được trong phiên này */
+  }
+})
+const cols = computed(() => metricCols.filter((c) => picked.value.includes(c.key)))
+const showCols = ref(false)
+const samePreset = (keys: string[]) => keys.length === picked.value.length && keys.every((k) => picked.value.includes(k))
+
+const emptyMetrics = (): AdMetrics => ({ spend: 0, impressions: 0, clicks: 0, messages: 0, conversions: 0, value: 0, link_clicks: 0, leads: 0, carts: 0 })
 // Không cộng lẫn các loại tiền: mỗi loại tiền một dòng tổng
 const totals = computed(() => {
-  const by = new Map<string, AdMetrics>()
+  // meta: chỉ tài khoản Facebook, để "giá / tin nhắn" không bị cộng cả chi phí Google
+  const by = new Map<string, { all: AdMetrics; meta: AdMetrics }>()
   for (const a of shownAccounts.value) {
     const t = reports[a.id]?.data?.totals
     if (!t) continue
-    const s = by.get(a.currency) || { spend: 0, impressions: 0, clicks: 0, messages: 0, conversions: 0, value: 0 }
-    for (const k of Object.keys(s) as (keyof AdMetrics)[]) s[k] += t[k]
+    const s = by.get(a.currency) || { all: emptyMetrics(), meta: emptyMetrics() }
+    for (const m of a.platform === 'meta' ? [s.all, s.meta] : [s.all]) for (const k of Object.keys(m) as (keyof AdMetrics)[]) m[k] += t[k] || 0
     by.set(a.currency, s)
   }
-  return [...by.entries()].map(([currency, m]) => ({
-    currency,
-    cards: [
-      { label: 'Chi phí', value: money(m.spend, currency) },
-      { label: 'Lượt hiển thị', value: count(m.impressions) },
-      { label: 'Lượt nhấp', value: count(m.clicks) },
-      { label: 'Tin nhắn', value: count(m.messages) },
-      { label: 'Mua / chuyển đổi', value: count(m.conversions) },
-      { label: 'ROAS', value: roas(m) }
-    ]
-  }))
+  return [...by.entries()].map(([currency, m]) => ({ currency, cards: cols.value.map((c) => ({ label: c.label, value: c.show(c.fbOnly ? m.meta : m.all, currency) })) }))
 })
-const roas = (m: AdMetrics) => (m.spend > 0 && m.value > 0 ? `${count(m.value / m.spend)}x` : '—')
-const per = (m: AdMetrics, n: number, cur: string) => (n > 0 && m.spend > 0 ? money(m.spend / n, cur) : '—')
 
 function expiry(a: AdAccount): string {
   if (!a.token_expires_at) return ''
@@ -211,6 +228,40 @@ async function saveBudget() {
   }
 }
 
+// ---- Tạo và xoá
+function openCreate() {
+  if (accounts.value.length) showCreate.value = true
+  else {
+    say('Hãy kết nối tài khoản quảng cáo trước khi tạo chiến dịch.')
+    showConnect.value = true
+  }
+}
+async function onCreated(a: AdAccount) {
+  showCreate.value = false
+  stateFilter.value = 'all'
+  search.value = ''
+  if (accountFilter.value && accountFilter.value !== a.id) accountFilter.value = 0
+  say('Đã tạo chiến dịch, đang ở trạng thái tắt. Hãy kiểm tra rồi gạt công tắc để chạy.')
+  if (showChanges.value) void loadChanges()
+  await loadReports(true)
+}
+async function removeItem(account: AdAccount, item: AdEntity, kind: AdKind) {
+  if (busy.value) return
+  if (!window.confirm(`Xoá "${item.name}"? Quảng cáo dừng ngay và không khôi phục được. Nếu chỉ muốn dừng, hãy tắt.`)) return
+  busy.value = item.id
+  errorMsg.value = ''
+  try {
+    await adsApi.remove(account.id, kind, item.id)
+    say('Đã xoá.')
+    void loadReports(true)
+  } catch (e) {
+    errorMsg.value = apiErr(e, 'Không xoá được.')
+  } finally {
+    busy.value = ''
+    if (showChanges.value) void loadChanges()
+  }
+}
+
 async function disconnect(a: AdAccount) {
   if (!window.confirm('Gỡ tài khoản này khỏi PagePilot? Quảng cáo trên nền tảng vẫn giữ nguyên.')) return
   try {
@@ -238,6 +289,7 @@ function toggleChanges() {
   showChanges.value = !showChanges.value
   if (showChanges.value) void loadChanges()
 }
+const actionName: Record<AdChange['action'], string> = { budget: 'Ngân sách', status: 'Trạng thái', create: 'Tạo chiến dịch', delete: 'Đã xoá' }
 const changeText = (c: AdChange, v: string) => (c.action === 'budget' ? money(Number(v), c.currency) : v === 'on' ? 'Bật' : 'Tắt')
 
 const sel = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600'
@@ -250,11 +302,12 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="max-w-2xl">
           <h1 class="flex items-center gap-2 text-xl font-extrabold"><Megaphone class="h-6 w-6 text-emerald-600" /> Quảng cáo</h1>
-          <p class="mt-1 text-sm text-slate-500">Xem chi phí và kết quả quảng cáo Facebook, Google ở một chỗ. Bật, tắt và đổi ngân sách ngay tại đây.</p>
+          <p class="mt-1 text-sm text-slate-500">Xem chi phí và kết quả quảng cáo Facebook, Google ở một chỗ. Tạo, bật, tắt, xoá và đổi ngân sách ngay tại đây.</p>
         </div>
         <div v-if="!readOnly" class="flex flex-wrap gap-2">
-          <button class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold hover:bg-slate-50" data-testid="telegram" @click="showTelegram = true"><Send class="h-4 w-4 text-sky-600" /> Báo cáo Telegram</button>
-          <button class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700" data-testid="connect" @click="showConnect = true"><Plus class="h-4 w-4" /> Kết nối tài khoản</button>
+          <button class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold hover:bg-slate-50" data-testid="alerts" @click="showAlert = true"><Send class="h-4 w-4 text-sky-600" /> Báo cáo Telegram, Zalo</button>
+          <button class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold hover:bg-slate-50" data-testid="connect" @click="showConnect = true"><Link2 class="h-4 w-4" /> Kết nối tài khoản</button>
+          <button class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700" data-testid="create" @click="openCreate"><Plus class="h-4 w-4" /> Tạo chiến dịch</button>
         </div>
       </div>
 
@@ -301,7 +354,22 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
             <option value="off">Đang tắt</option>
           </select>
           <input v-model="search" type="search" placeholder="Tìm chiến dịch" aria-label="Tìm chiến dịch" class="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs" />
-          <button class="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold hover:bg-slate-50 disabled:opacity-50" :disabled="anyLoading" data-testid="refresh" @click="loadReports(true)"><RefreshCw class="h-3.5 w-3.5" :class="anyLoading && 'animate-spin'" /> Làm mới</button>
+          <button class="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold hover:bg-slate-50" :aria-expanded="showCols" data-testid="cols" @click="showCols = !showCols"><SlidersHorizontal class="h-3.5 w-3.5" /> Chọn chỉ số</button>
+          <button class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold hover:bg-slate-50 disabled:opacity-50" :disabled="anyLoading" data-testid="refresh" @click="loadReports(true)"><RefreshCw class="h-3.5 w-3.5" :class="anyLoading && 'animate-spin'" /> Làm mới</button>
+        </div>
+
+        <div v-if="showCols" class="space-y-3 rounded-2xl border border-slate-200 bg-white p-4" data-testid="cols-panel">
+          <div class="flex flex-wrap items-center gap-2">
+            <button v-for="p in metricPresets" :key="p.label" type="button" class="rounded-full border px-3 py-1.5 text-xs font-bold" :class="samePreset(p.keys) ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-slate-200 hover:bg-slate-50'" :data-testid="`preset-${p.keys.length}`" @click="picked = [...p.keys]">{{ p.label }}</button>
+            <button type="button" class="ml-auto rounded-xl px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50" @click="showCols = false">Đóng</button>
+          </div>
+          <div class="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+            <label v-for="c in metricCols" :key="c.key" class="flex cursor-pointer items-center gap-2 text-sm">
+              <input v-model="picked" type="checkbox" :value="c.key" :disabled="picked.length === 1 && picked[0] === c.key" class="h-4 w-4 accent-emerald-600" :data-testid="`col-${c.key}`" />
+              <span>{{ c.label }}</span>
+              <span v-if="c.fbOnly" class="text-xs text-slate-500">chỉ Facebook</span>
+            </label>
+          </div>
         </div>
 
         <div v-for="a in failed" :key="a.id" class="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900" data-testid="account-error">
@@ -326,13 +394,8 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
                 <th class="px-3 py-2.5 text-left font-bold">Bật</th>
                 <th class="px-3 py-2.5 text-left font-bold">Chiến dịch</th>
                 <th class="px-3 py-2.5 text-right font-bold">Ngân sách</th>
-                <th class="px-3 py-2.5 text-right font-bold">Chi phí</th>
-                <th class="px-3 py-2.5 text-right font-bold">Hiển thị</th>
-                <th class="px-3 py-2.5 text-right font-bold">Lượt nhấp</th>
-                <th class="px-3 py-2.5 text-right font-bold">Giá / nhấp</th>
-                <th class="px-3 py-2.5 text-right font-bold">Tin nhắn</th>
-                <th class="px-3 py-2.5 text-right font-bold">Mua / chuyển đổi</th>
-                <th class="px-3 py-2.5 text-right font-bold">ROAS</th>
+                <th v-for="c in cols" :key="c.key" class="min-w-20 px-3 py-2.5 text-right font-bold">{{ c.label }}</th>
+                <th v-if="!readOnly" class="px-2 py-2.5" aria-label="Xoá" />
               </tr>
             </thead>
             <tbody v-for="r in rows" :key="r.key" class="border-b border-slate-100 last:border-0">
@@ -383,13 +446,10 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
                   <span v-else-if="it.state === 'archived'">—</span>
                   <span v-else class="text-slate-400">{{ i ? 'Theo chiến dịch' : 'Ở nhóm quảng cáo' }}</span>
                 </td>
-                <td :class="num" class="font-bold" data-i18n="skip">{{ money(it.metrics.spend, r.account.currency) }}</td>
-                <td :class="num" data-i18n="skip">{{ count(it.metrics.impressions) }}</td>
-                <td :class="num" data-i18n="skip">{{ count(it.metrics.clicks) }}</td>
-                <td :class="num" data-i18n="skip">{{ per(it.metrics, it.metrics.clicks, r.account.currency) }}</td>
-                <td :class="num" data-i18n="skip">{{ r.account.platform === 'meta' ? count(it.metrics.messages) : '—' }}</td>
-                <td :class="num" data-i18n="skip">{{ count(it.metrics.conversions) }}</td>
-                <td :class="num" data-i18n="skip">{{ roas(it.metrics) }}</td>
+                <td v-for="c in cols" :key="c.key" :class="[num, c.key === 'spend' && 'font-bold']" :data-testid="`cell-${c.key}`" data-i18n="skip">{{ c.fbOnly && r.account.platform !== 'meta' ? '—' : c.show(it.metrics, r.account.currency) }}</td>
+                <td v-if="!readOnly" class="px-2 py-2.5 text-right">
+                  <button v-if="it.state !== 'archived'" class="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40" :title="i ? 'Xoá nhóm quảng cáo' : 'Xoá chiến dịch'" :disabled="!!busy" data-testid="delete" @click="removeItem(r.account, it, i ? 'group' : 'campaign')"><Trash2 class="h-3.5 w-3.5" /></button>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -404,8 +464,9 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
               <li v-for="c in changes" :key="c.id" class="px-4 py-2.5 text-xs">
                 <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span class="font-bold" data-i18n="skip">{{ c.target_name }}</span>
-                  <span class="text-slate-500">{{ c.action === 'budget' ? 'Ngân sách' : 'Trạng thái' }}</span>
-                  <span>{{ changeText(c, c.old_value) }}</span><span aria-hidden="true">→</span><span class="font-bold">{{ changeText(c, c.new_value) }}</span>
+                  <span class="text-slate-500">{{ actionName[c.action] }}</span>
+                  <template v-if="c.action === 'budget' || c.action === 'status'"><span>{{ changeText(c, c.old_value) }}</span><span aria-hidden="true">→</span><span class="font-bold">{{ changeText(c, c.new_value) }}</span></template>
+                  <span v-else-if="c.action === 'create'" class="font-bold" data-i18n="skip">{{ money(Number(c.new_value), c.currency) }}</span>
                   <span class="ml-auto text-slate-400" data-i18n="skip">{{ c.user_name }} · {{ new Date(c.created_at).toLocaleString('vi-VN') }}</span>
                 </div>
                 <p v-if="c.error" class="mt-1 font-semibold text-rose-600" data-i18n="skip">{{ c.error }}</p>
@@ -417,7 +478,8 @@ const num = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums'
     </div>
 
     <AdsConnectDialog v-if="showConnect" @close="showConnect = false" @saved="onConnected" />
-    <AdsTelegramDialog v-if="showTelegram" :currencies="[...new Set(['VND', ...accounts.map((a) => a.currency)])]" @close="showTelegram = false" />
+    <AdsCreateDialog v-if="showCreate" :accounts="accounts" @close="showCreate = false" @created="onCreated" />
+    <AdsAlertDialog v-if="showAlert" :currencies="[...new Set(['VND', ...accounts.map((a) => a.currency)])]" @close="showAlert = false" />
 
     <div v-if="editing" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" @click.self="editing = null" @keydown.esc="editing = null">
       <form role="dialog" aria-modal="true" aria-label="Đổi ngân sách" class="w-full max-w-sm space-y-4 rounded-2xl bg-white p-5" data-testid="budget-dialog" @submit.prevent="saveBudget">
