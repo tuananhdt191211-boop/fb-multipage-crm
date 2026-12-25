@@ -10,9 +10,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"log"
+	"math"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // ZALO_BOT_BASE chỉ dùng khi chạy thử với máy chủ giả.
@@ -21,8 +25,12 @@ var zaloBase = adsBase("ZALO_BOT_BASE", "https://bot-api.zaloplatforms.com")
 const (
 	zaloMaxRunes = 1900 // giới hạn 2.000, chừa chỗ vì biểu tượng cảm xúc có thể bị tính là 2 ký tự
 	zaloMaxParts = 3    // mỗi tin đều trừ vào hạn mức tháng của bot
-	zaloMaxPolls = 8
+
+	zaloMaxUpdates = 20 // số tin đọc tối đa mỗi lần tìm nơi nhận
 )
+
+// zaloWait: thời gian chờ khách nhắn cho bot. Phải ngắn hơn giới hạn 40 giây của h.http.
+var zaloWait = 30 * time.Second
 
 var (
 	zaloTokenRe = regexp.MustCompile(`^[0-9]{5,25}:[A-Za-z0-9_-]{10,200}$`) // nằm trong đường dẫn URL nên phải kiểm chặt
@@ -92,26 +100,55 @@ func (h *AdsHandler) zaloName(ctx context.Context, token string) (string, error)
 	return "Zalo Bot", nil
 }
 
+// zaloID nhận cả mã dạng chữ lẫn dạng số.
+type zaloID string
+
+func (z *zaloID) UnmarshalJSON(b []byte) error {
+	if s := strings.Trim(string(b), `"`); s != "null" {
+		*z = zaloID(s)
+	}
+	return nil
+}
+
 type zaloUpdate struct {
+	Event   string `json:"event_name"`
 	Message struct {
 		From struct {
 			Name        string `json:"name"`
 			DisplayName string `json:"display_name"`
 		} `json:"from"`
 		Chat struct {
-			ID    string `json:"id"`
+			ID    zaloID `json:"id"`
 			Type  string `json:"chat_type"`
 			Title string `json:"title"`
 		} `json:"chat"`
 	} `json:"message"`
 }
 
+// zaloChats chờ tin nhắn tới bot trong zaloWait: khách bấm tìm rồi mới nhắn cũng thấy.
+// Thấy nơi đầu tiên thì chỉ vét nốt các tin đang xếp hàng.
 func (h *AdsHandler) zaloChats(ctx context.Context, tok string) ([]alertChat, error) {
+	// Bot đang đặt webhook thì getUpdates không trả tin. Không tự gỡ: có thể phần mềm khác của khách đang dùng bot này.
+	var hook struct {
+		URL string `json:"url"`
+	}
+	if _, err := h.zalo(ctx, tok, "getWebhookInfo", map[string]any{}, &hook); err == nil && hook.URL != "" {
+		return nil, &adsError{Msg: "Bot Zalo này đang nối với một phần mềm khác nên không đọc được tin nhắn ở đây. Hãy tạo một bot mới trong Zalo Bot Manager để nhận báo cáo.", Code: "invalid"}
+	}
 	chats := []alertChat{}
 	seen := map[string]bool{}
-	for range zaloMaxPolls {
+	deadline := time.Now().Add(zaloWait)
+	for got := 0; got < zaloMaxUpdates; {
+		wait := time.Until(deadline)
+		if len(chats) > 0 {
+			wait = min(wait, 2*time.Second)
+		}
+		if wait <= 0 {
+			break
+		}
 		var raw json.RawMessage
-		empty, err := h.zalo(ctx, tok, "getUpdates", map[string]string{"timeout": "2"}, &raw)
+		start := time.Now()
+		empty, err := h.zalo(ctx, tok, "getUpdates", map[string]string{"timeout": strconv.Itoa(int(math.Ceil(wait.Seconds())))}, &raw)
 		if err != nil {
 			if len(chats) > 0 { // tin đã đọc không lấy lại được: trả những gì đã có
 				break
@@ -126,28 +163,44 @@ func (h *AdsHandler) zaloChats(ctx context.Context, tok string) ([]alertChat, er
 				ups = []zaloUpdate{one}
 			}
 		}
-		if empty || len(ups) == 0 || ups[0].Message.Chat.ID == "" {
-			break
+		if empty || len(ups) == 0 {
+			if len(chats) > 0 {
+				break
+			}
+			if time.Since(start) < time.Second { // Zalo trả lời ngay thay vì chờ: đừng hỏi dồn dập
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(min(time.Second, wait)):
+				}
+			}
+			continue
 		}
+		got++
 		for _, u := range ups {
 			m := u.Message
-			if !zaloChatRe.MatchString(m.Chat.ID) || seen[m.Chat.ID] {
+			id := string(m.Chat.ID)
+			if !zaloChatRe.MatchString(id) {
+				log.Printf("[ads] Zalo: tin %q không có mã cuộc trò chuyện dùng được", oneLine(u.Event, 60)) // không ghi nội dung tin
 				continue
 			}
-			seen[m.Chat.ID] = true
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
 			name := m.From.DisplayName
 			if name == "" {
 				name = m.From.Name
 			}
 			if m.Chat.Type == "GROUP" {
 				if name = m.Chat.Title; name == "" {
-					name = "Nhóm Zalo " + m.Chat.ID[max(0, len(m.Chat.ID)-4):]
+					name = "Nhóm Zalo " + id[max(0, len(id)-4):]
 				}
 			}
 			if name == "" {
-				name = m.Chat.ID
+				name = id
 			}
-			chats = append(chats, alertChat{m.Chat.ID, oneLine(name, 200)})
+			chats = append(chats, alertChat{id, oneLine(name, 200)})
 		}
 	}
 	return chats, nil
