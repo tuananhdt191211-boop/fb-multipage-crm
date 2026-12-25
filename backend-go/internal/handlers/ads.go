@@ -8,9 +8,10 @@ package handlers
 //   GET    /ads/accounts/:id/campaigns        chiến dịch + số liệu trong khoảng ngày
 //   POST   /ads/accounts/:id/status           bật / tắt chiến dịch hoặc nhóm quảng cáo
 //   POST   /ads/accounts/:id/budget           đổi ngân sách hằng ngày
+//   .../create, .../delete, .../locations...  tạo và xoá chiến dịch (ads_create.go)
 //   GET    /ads/changes                       nhật ký thay đổi
 //   GET    /ads/analysis                      chiến dịch nào tốt / kém + gợi ý (ads_analysis.go)
-//   /ads/alert...                             báo cáo hằng ngày qua Telegram (ads_telegram.go)
+//   /ads/alert...                             báo cáo hằng ngày qua Telegram, Zalo (ads_telegram.go, ads_zalo.go)
 //
 // Mọi route đều OwnerOnly: đây là tiền thật của khách. Ads* gọi nền tảng qua adsPlatform (ads_meta.go, ads_google.go).
 
@@ -53,6 +54,9 @@ type AdMetrics struct {
 	Messages    float64 `json:"messages"`    // Facebook: cuộc trò chuyện bắt đầu từ quảng cáo
 	Conversions float64 `json:"conversions"` // Facebook: lượt mua; Google: chuyển đổi
 	Value       float64 `json:"value"`       // giá trị lượt mua / chuyển đổi
+	LinkClicks  float64 `json:"link_clicks"` // Facebook: nhấp vào đường dẫn (Clicks gồm cả thích, xem thêm...)
+	Leads       float64 `json:"leads"`       // Facebook: khách tiềm năng
+	Carts       float64 `json:"carts"`       // Facebook: thêm vào giỏ
 }
 
 func (m *AdMetrics) add(o AdMetrics) {
@@ -62,6 +66,9 @@ func (m *AdMetrics) add(o AdMetrics) {
 	m.Messages += o.Messages
 	m.Conversions += o.Conversions
 	m.Value += o.Value
+	m.LinkClicks += o.LinkClicks
+	m.Leads += o.Leads
+	m.Carts += o.Carts
 }
 
 // AdEntity: một chiến dịch, hoặc một nhóm quảng cáo Facebook nằm trong chiến dịch.
@@ -108,6 +115,10 @@ type adsPlatform interface {
 	entity(ctx context.Context, a models.AdAccount, cred, kind, id string) (AdEntity, error)
 	setActive(ctx context.Context, a models.AdAccount, cred string, e AdEntity, active bool) error
 	setBudget(ctx context.Context, a models.AdAccount, cred string, e AdEntity, amount float64) error
+	places(ctx context.Context, a models.AdAccount, cred, q string) ([]adsPlace, error)
+	// create tạo chiến dịch ở trạng thái TẮT; hỏng giữa chừng thì không để lại phần dở dang
+	create(ctx context.Context, a models.AdAccount, cred string, d adsDraft) (id string, err error)
+	remove(ctx context.Context, a models.AdAccount, cred, kind, id string) error
 }
 
 // adsError: lỗi đọc được để hiện cho khách
@@ -471,6 +482,12 @@ func (h *AdsHandler) SetStatus(c *gin.Context) {
 	h.finish(c, a, e, "status", adsOnOff(old), adsOnOff(*req.Active), err)
 }
 
+// adsRound làm tròn tới đơn vị nhỏ nhất của loại tiền: đồng, xu
+func adsRound(v float64, cur string) float64 {
+	unit := float64(metaCurrencyUnit(cur))
+	return math.Round(v*unit) / unit
+}
+
 func (h *AdsHandler) SetBudget(c *gin.Context) {
 	a, p, cred, req, e, ok := h.target(c)
 	if !ok {
@@ -487,8 +504,7 @@ func (h *AdsHandler) SetBudget(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Mục này không có ngân sách hằng ngày để đổi."})
 		return
 	}
-	unit := float64(metaCurrencyUnit(a.Currency)) // làm tròn tới đơn vị nhỏ nhất: đồng, xu
-	amount := math.Round(req.Amount*unit) / unit
+	amount := adsRound(req.Amount, a.Currency)
 	if !(amount > 0) || amount > adsMaxBudget {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Ngân sách không hợp lệ."})
 		return

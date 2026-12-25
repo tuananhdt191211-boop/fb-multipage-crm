@@ -233,9 +233,14 @@ type metaAction struct {
 	Value adsNum `json:"value"`
 }
 
-// metaPurchase: Facebook trả cùng một lượt mua dưới nhiều tên; lấy tên bao quát nhất có mặt, KHÔNG cộng dồn.
+// metaPurchase: Facebook trả cùng một lượt mua dưới nhiều tên.
 func metaPurchase(list []metaAction) float64 {
-	for _, want := range []string{"omni_purchase", "purchase", "offsite_conversion.fb_pixel_purchase"} {
+	return metaCount(list, "omni_purchase", "purchase", "offsite_conversion.fb_pixel_purchase")
+}
+
+// metaCount lấy tên đầu tiên có mặt (xếp từ bao quát nhất), KHÔNG cộng dồn.
+func metaCount(list []metaAction, names ...string) float64 {
+	for _, want := range names {
 		for _, a := range list {
 			if a.Type == want {
 				return float64(a.Value)
@@ -253,13 +258,16 @@ type metaInsight struct {
 	Spend        adsNum       `json:"spend"`
 	Impressions  adsNum       `json:"impressions"`
 	Clicks       adsNum       `json:"clicks"`
+	LinkClicks   adsNum       `json:"inline_link_clicks"`
 	Actions      []metaAction `json:"actions"`
 	ActionValues []metaAction `json:"action_values"`
 }
 
 func (r metaInsight) metrics() AdMetrics {
 	m := AdMetrics{Spend: float64(r.Spend), Impressions: int64(r.Impressions), Clicks: int64(r.Clicks),
-		Conversions: metaPurchase(r.Actions), Value: metaPurchase(r.ActionValues)}
+		Conversions: metaPurchase(r.Actions), Value: metaPurchase(r.ActionValues), LinkClicks: float64(r.LinkClicks),
+		Leads: metaCount(r.Actions, "lead", "onsite_conversion.lead_grouped", "offsite_conversion.fb_pixel_lead"),
+		Carts: metaCount(r.Actions, "omni_add_to_cart", "add_to_cart", "offsite_conversion.fb_pixel_add_to_cart")}
 	for _, a := range r.Actions {
 		if a.Type == "onsite_conversion.messaging_conversation_started_7d" {
 			m.Messages = float64(a.Value)
@@ -282,7 +290,7 @@ func (m *metaAds) report(ctx context.Context, a models.AdAccount, cred, from, to
 	}
 	ins, tr3, err := metaList[metaInsight](ctx, m, act+"/insights", url.Values{
 		"level":      {"adset"},
-		"fields":     {"campaign_id,campaign_name,adset_id,adset_name,spend,impressions,clicks,actions,action_values"},
+		"fields":     {"campaign_id,campaign_name,adset_id,adset_name,spend,impressions,clicks,inline_link_clicks,actions,action_values"},
 		"time_range": {fmt.Sprintf(`{"since":"%s","until":"%s"}`, from, to)},
 		"limit":      {"200"},
 	}, cred)

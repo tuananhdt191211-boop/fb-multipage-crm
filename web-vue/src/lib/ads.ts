@@ -31,6 +31,9 @@ export interface AdMetrics {
   messages: number
   conversions: number
   value: number
+  link_clicks: number
+  leads: number
+  carts: number
 }
 
 export interface AdEntity {
@@ -57,7 +60,7 @@ export interface AdChange {
   account_name: string
   currency: string
   target_name: string
-  action: 'status' | 'budget'
+  action: 'status' | 'budget' | 'create' | 'delete'
   old_value: string
   new_value: string
   error: string
@@ -86,7 +89,50 @@ export interface AdAnalysis {
   ai_error: string
 }
 
+export type AdGoal = 'messages' | 'post' | 'traffic' | 'sales' | 'clicks' | 'conversions'
+
+export interface AdPlace {
+  id: string
+  name: string
+  type: string
+}
+
+export interface AdPost {
+  id: string
+  text: string
+  image: string
+  created: string
+}
+
+export interface AdDraft {
+  goal: AdGoal
+  name: string
+  budget: number
+  end_date: string
+  places: AdPlace[]
+  url: string
+  page_id: string
+  post_id: string
+  pixel_id: string
+  text: string
+  headline: string
+  cta: string
+  image: string | null
+  age_min: number
+  age_max: number
+  gender: string
+  headlines: string[]
+  descriptions: string[]
+  keywords: string[]
+  match: string
+}
+
+export type AlertChannel = 'telegram' | 'zalo'
+
 export interface AdAlert {
+  zalo_bot_name: string
+  zalo_chat_id: string
+  zalo_chat_title: string
   bot_name: string
   chat_id: string
   chat_title: string
@@ -137,6 +183,21 @@ export const adsApi = {
     const { data } = await api.post<{ item: AdEntity }>(`/ads/accounts/${account}/budget`, { kind, id, amount, confirm_big })
     return data.item
   },
+  async createOptions(account: number) {
+    return (await api.get<{ pages: { id: string; name: string }[]; pixels: { id: string; name: string }[] }>(`/ads/accounts/${account}/create-options`)).data
+  },
+  async locations(account: number, q: string) {
+    return (await api.get<{ places: AdPlace[] }>(`/ads/accounts/${account}/locations`, { params: { q } })).data.places
+  },
+  async posts(account: number, page_id: string) {
+    return (await api.get<{ posts: AdPost[] }>(`/ads/accounts/${account}/posts`, { params: { page_id } })).data.posts
+  },
+  async create(account: number, draft: AdDraft) {
+    return (await api.post<{ item: AdEntity }>(`/ads/accounts/${account}/create`, draft, { timeout: 200000 })).data.item
+  },
+  async remove(account: number, kind: AdKind, id: string) {
+    await api.post(`/ads/accounts/${account}/delete`, { kind, id })
+  },
   async changes() {
     const { data } = await api.get<{ changes: AdChange[] }>('/ads/changes')
     return data.changes
@@ -151,14 +212,14 @@ export const adsApi = {
   async saveAlert(a: AdAlert) {
     return (await api.put<AdAlertInfo>('/ads/alert', a)).data
   },
-  async connectBot(token: string) {
-    return (await api.post<AdAlertInfo>('/ads/alert/bot', { token })).data
+  async connectBot(channel: AlertChannel, token: string) {
+    return (await api.post<AdAlertInfo>('/ads/alert/bot', { channel, token })).data
   },
-  async removeBot() {
-    return (await api.delete<AdAlertInfo>('/ads/alert/bot')).data
+  async removeBot(channel: AlertChannel) {
+    return (await api.delete<AdAlertInfo>('/ads/alert/bot', { params: { channel } })).data
   },
-  async findChats() {
-    return (await api.post<{ chats: { id: string; title: string }[] }>('/ads/alert/chats')).data.chats
+  async findChats(channel: AlertChannel) {
+    return (await api.post<{ chats: { id: string; title: string }[] }>('/ads/alert/chats', undefined, { params: { channel } })).data.chats
   },
   async sendAlert() {
     await api.post('/ads/alert/send', undefined, { timeout: 180000 })
@@ -187,6 +248,42 @@ export function money(v: number, currency: string): string {
   }
 }
 export const count = (v: number) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(v)
+
+/** Một chỉ số trong bảng và ô tổng. fbOnly: Google không có số này, hiện dấu gạch thay vì 0. */
+export interface AdMetricCol {
+  key: string
+  label: string
+  fbOnly?: boolean
+  show: (m: AdMetrics, currency: string) => string
+}
+const per = (a: number, b: number, cur: string) => (a > 0 && b > 0 ? money(a / b, cur) : '—')
+const rate = (a: number, b: number) => (b > 0 ? `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format((a / b) * 100)}%` : '—')
+
+export const metricCols: AdMetricCol[] = [
+  { key: 'spend', label: 'Chi phí', show: (m, c) => money(m.spend, c) },
+  { key: 'impressions', label: 'Hiển thị', show: (m) => count(m.impressions) },
+  { key: 'cpm', label: 'Giá / 1.000 lần hiển thị (CPM)', show: (m, c) => per(m.spend * 1000, m.impressions, c) },
+  { key: 'clicks', label: 'Lượt nhấp', show: (m) => count(m.clicks) },
+  { key: 'ctr', label: 'Tỷ lệ nhấp (CTR)', show: (m) => rate(m.clicks, m.impressions) },
+  { key: 'cpc', label: 'Giá / nhấp', show: (m, c) => per(m.spend, m.clicks, c) },
+  { key: 'link_clicks', label: 'Nhấp vào đường dẫn', fbOnly: true, show: (m) => count(m.link_clicks) },
+  { key: 'messages', label: 'Tin nhắn', fbOnly: true, show: (m) => count(m.messages) },
+  { key: 'cost_message', label: 'Giá / tin nhắn', fbOnly: true, show: (m, c) => per(m.spend, m.messages, c) },
+  { key: 'leads', label: 'Khách tiềm năng', fbOnly: true, show: (m) => count(m.leads) },
+  { key: 'cost_lead', label: 'Giá / khách tiềm năng', fbOnly: true, show: (m, c) => per(m.spend, m.leads, c) },
+  { key: 'carts', label: 'Thêm vào giỏ', fbOnly: true, show: (m) => count(m.carts) },
+  { key: 'conversions', label: 'Mua / chuyển đổi', show: (m) => count(m.conversions) },
+  { key: 'cost_conversion', label: 'Giá / chuyển đổi', show: (m, c) => per(m.spend, m.conversions, c) },
+  { key: 'conversion_rate', label: 'Tỷ lệ chuyển đổi', show: (m) => rate(m.conversions, m.clicks) },
+  { key: 'value', label: 'Doanh thu từ quảng cáo', show: (m, c) => money(m.value, c) },
+  { key: 'aov', label: 'Giá trị mỗi đơn', show: (m, c) => per(m.value, m.conversions, c) },
+  { key: 'roas', label: 'ROAS', show: (m) => (m.spend > 0 && m.value > 0 ? `${count(m.value / m.spend)}x` : '—') }
+]
+export const metricPresets: { label: string; keys: string[] }[] = [
+  { label: 'Mặc định', keys: ['spend', 'impressions', 'clicks', 'cpc', 'messages', 'conversions', 'roas'] },
+  { label: 'Bán qua tin nhắn', keys: ['spend', 'cpm', 'ctr', 'messages', 'cost_message'] },
+  { label: 'Bán trên website', keys: ['spend', 'cpm', 'ctr', 'cpc', 'carts', 'conversions', 'cost_conversion', 'value', 'roas'] }
+]
 
 /** Ngày YYYY-MM-DD theo giờ của trình duyệt, lùi `back` ngày so với hôm nay */
 export function dayBack(back: number): string {
