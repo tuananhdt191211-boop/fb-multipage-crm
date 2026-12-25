@@ -65,6 +65,51 @@ export interface AdChange {
   created_at: string
 }
 
+export interface AdScore {
+  platform: AdPlatform
+  account: string
+  currency: string
+  id: string
+  name: string
+  verdict: 'good' | 'bad' | 'watch'
+  reason: string
+  tip: string
+}
+
+export interface AdAnalysis {
+  from: string
+  to: string
+  items: AdScore[]
+  errors: string[]
+  ai: string
+  ai_tips: string[]
+  ai_error: string
+}
+
+export interface AdAlert {
+  bot_name: string
+  chat_id: string
+  chat_title: string
+  enabled: boolean
+  send_hour: number
+  timezone: string
+  days: number
+  use_ai: boolean
+  target_roas: number
+  target_currency: string
+  target_message_cost: number
+  target_result_cost: number
+  next_run_at: string
+  last_sent_at: string | null
+  last_error: string
+}
+
+export interface AdAlertInfo {
+  alert: AdAlert
+  timezones: string[]
+  ai_ready: boolean
+}
+
 export const adsApi = {
   async accounts() {
     const { data } = await api.get<{ accounts: AdAccount[] }>('/ads/accounts')
@@ -95,6 +140,28 @@ export const adsApi = {
   async changes() {
     const { data } = await api.get<{ changes: AdChange[] }>('/ads/changes')
     return data.changes
+  },
+  async analysis(ai: boolean) {
+    const { data } = await api.get<AdAnalysis>('/ads/analysis', { params: { ai: ai ? 1 : undefined }, timeout: 180000 })
+    return data
+  },
+  async alert() {
+    return (await api.get<AdAlertInfo>('/ads/alert')).data
+  },
+  async saveAlert(a: AdAlert) {
+    return (await api.put<AdAlertInfo>('/ads/alert', a)).data
+  },
+  async connectBot(token: string) {
+    return (await api.post<AdAlertInfo>('/ads/alert/bot', { token })).data
+  },
+  async removeBot() {
+    return (await api.delete<AdAlertInfo>('/ads/alert/bot')).data
+  },
+  async findChats() {
+    return (await api.post<{ chats: { id: string; title: string }[] }>('/ads/alert/chats')).data.chats
+  },
+  async sendAlert() {
+    await api.post('/ads/alert/send', undefined, { timeout: 180000 })
   }
 }
 

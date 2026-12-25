@@ -23,20 +23,21 @@ import (
 
 type adsMgrEnv struct {
 	*tenEnv
-	h      *AdsHandler
-	writes []string // mọi lệnh ghi mà nền tảng giả nhận được
-	reads  int
-	status string // trạng thái chiến dịch Meta 111
-	budget string
-	fail   string // khác rỗng: Meta trả lỗi này cho mọi yêu cầu
-	hangUp bool   // cắt kết nối khi có lệnh ghi
-	key    string // tệp JSON tài khoản dịch vụ Google
+	h        *AdsHandler
+	writes   []string // mọi lệnh ghi mà nền tảng giả nhận được
+	reads    int
+	status   string // trạng thái chiến dịch Meta 111
+	budget   string
+	fail     string // khác rỗng: Meta trả lỗi này cho mọi yêu cầu
+	anyRange bool   // số liệu trả cho mọi khoảng ngày
+	hangUp   bool   // cắt kết nối khi có lệnh ghi
+	key      string // tệp JSON tài khoản dịch vụ Google
 }
 
 func newAdsMgrEnv(t *testing.T) *adsMgrEnv {
 	e := &adsMgrEnv{tenEnv: newTenEnv(t), status: "ACTIVE", budget: "200000"}
-	e.h = NewAdsHandler(e.db, e.cfg)
-	e.db.Exec("TRUNCATE ad_accounts, ad_changes RESTART IDENTITY")
+	e.h = NewAdsHandler(e.db, e.cfg, nil)
+	e.db.Exec("TRUNCATE ad_accounts, ad_changes, ad_alerts RESTART IDENTITY")
 	g := e.r.Group("/api/v1/ads", middleware.JWTAuth(e.cfg.JWTSecret), middleware.Tenancy(e.db, true), middleware.OwnerOnly())
 	g.GET("/accounts", e.h.ListAccounts)
 	g.POST("/accounts/preview", e.h.Preview)
@@ -46,6 +47,10 @@ func newAdsMgrEnv(t *testing.T) *adsMgrEnv {
 	g.POST("/accounts/:id/status", e.h.SetStatus)
 	g.POST("/accounts/:id/budget", e.h.SetBudget)
 	g.GET("/changes", e.h.Changes)
+	g.GET("/analysis", e.h.Analysis)
+	g.PUT("/alert", e.h.SaveAlert)
+	g.POST("/alert/bot", e.h.ConnectBot)
+	g.POST("/alert/chats", e.h.FindChats)
 
 	pk, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -111,7 +116,7 @@ func (e *adsMgrEnv) meta(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"data":[{"id":"211","campaign_id":"111","name":"A","status":"ACTIVE","effective_status":"CAMPAIGN_PAUSED"},
 			{"id":"212","campaign_id":"112","name":"B","status":"ACTIVE","effective_status":"PENDING_REVIEW","daily_budget":"150000"}]}`)
 	case "/act_900/insights":
-		if r.URL.Query().Get("time_range") != `{"since":"2026-12-01","until":"2026-12-07"}` {
+		if !e.anyRange && r.URL.Query().Get("time_range") != `{"since":"2026-12-01","until":"2026-12-07"}` {
 			w.WriteHeader(400)
 			return
 		}

@@ -107,7 +107,8 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	autoPostHandler := handlers.NewAutoPostHandler(db, cfg, postHandler, aiHandler, competitorHandler)
 	// Tạo video: cắt ghép video tải lên / cảnh AI rồi tự đưa vào lịch đăng
 	videoHandler := handlers.NewVideoHandler(db, cfg, aiHandler, storefrontHandler.Store)
-	adsHandler := handlers.NewAdsHandler(db, cfg) // quản lý quảng cáo Facebook Ads / Google Ads
+	adsHandler := handlers.NewAdsHandler(db, cfg, aiHandler) // quản lý quảng cáo Facebook Ads / Google Ads
+	go adsHandler.RunAlerts()                                // báo cáo quảng cáo hằng ngày qua Telegram
 	customerHandler := handlers.NewCustomerHandler(db)
 	webhookHandler := handlers.NewWebhookHandler(db, cfg, aiHandler)
 	broadcastHandler := handlers.NewBroadcastHandler(db, cfg)
@@ -411,6 +412,13 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		adsGroup.POST("/accounts/:id/status", adsHandler.SetStatus)
 		adsGroup.POST("/accounts/:id/budget", adsHandler.SetBudget)
 		adsGroup.GET("/changes", adsHandler.Changes)
+		adsGroup.GET("/analysis", adsHandler.Analysis)
+		adsGroup.GET("/alert", adsHandler.GetAlert)
+		adsGroup.PUT("/alert", adsHandler.SaveAlert)
+		adsGroup.POST("/alert/bot", adsHandler.ConnectBot)
+		adsGroup.DELETE("/alert/bot", adsHandler.RemoveBot)
+		adsGroup.POST("/alert/chats", adsHandler.FindChats)
+		adsGroup.POST("/alert/send", adsHandler.SendAlertNow)
 	}
 
 	// Route nghiên cứu & bám kênh đối thủ

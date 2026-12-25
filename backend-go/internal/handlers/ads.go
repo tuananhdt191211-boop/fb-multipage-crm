@@ -9,6 +9,8 @@ package handlers
 //   POST   /ads/accounts/:id/status           bật / tắt chiến dịch hoặc nhóm quảng cáo
 //   POST   /ads/accounts/:id/budget           đổi ngân sách hằng ngày
 //   GET    /ads/changes                       nhật ký thay đổi
+//   GET    /ads/analysis                      chiến dịch nào tốt / kém + gợi ý (ads_analysis.go)
+//   /ads/alert...                             báo cáo hằng ngày qua Telegram (ads_telegram.go)
 //
 // Mọi route đều OwnerOnly: đây là tiền thật của khách. Ads* gọi nền tảng qua adsPlatform (ads_meta.go, ads_google.go).
 
@@ -73,6 +75,7 @@ type AdEntity struct {
 	Metrics    AdMetrics  `json:"metrics"`
 	Groups     []AdEntity `json:"groups,omitempty"`
 
+	objective string // Facebook: mục tiêu chiến dịch
 	budgetRef string // Google: resource name của ngân sách
 }
 
@@ -119,21 +122,30 @@ type AdsHandler struct {
 	DB        *gorm.DB
 	Cfg       *config.Config
 	platforms map[string]adsPlatform
+	http      *http.Client
+	ask       func(system, user string, jsonMode bool) (string, error)
+	now       func() time.Time
+	wake      *waker // báo cáo Telegram: cài đặt vừa đổi
 
 	mu    sync.Mutex
 	cache map[string]adsReportData // "<account id>|<from>|<to>"
 }
 
-func NewAdsHandler(db *gorm.DB, cfg *config.Config) *AdsHandler {
-	_ = db.AutoMigrate(&models.AdAccount{}, &models.AdChange{})
+// NewAdsHandler: ai = nil thì báo cáo chỉ dùng gợi ý theo quy tắc. Vòng gửi Telegram do main gọi RunAlerts.
+func NewAdsHandler(db *gorm.DB, cfg *config.Config, ai *AIHandler) *AdsHandler {
+	_ = db.AutoMigrate(&models.AdAccount{}, &models.AdChange{}, &models.AdAlert{})
 	hc := &http.Client{Timeout: 40 * time.Second}
-	return &AdsHandler{
-		DB: db, Cfg: cfg, cache: map[string]adsReportData{},
+	h := &AdsHandler{
+		DB: db, Cfg: cfg, cache: map[string]adsReportData{}, http: hc, now: time.Now, wake: newWaker(),
 		platforms: map[string]adsPlatform{
 			models.AdPlatformMeta:   &metaAds{http: hc, appID: strings.TrimSpace(cfg.FacebookAppID), appSecret: strings.TrimSpace(cfg.FacebookAppSecret)},
 			models.AdPlatformGoogle: &googleAds{http: hc, tokens: map[string]googleToken{}},
 		},
 	}
+	if ai != nil {
+		h.ask = ai.callUniversalChatAI
+	}
+	return h
 }
 
 // adsDo gửi yêu cầu và đọc JSON. status != 2xx vẫn trả body để từng nền tảng tự đọc lỗi.
@@ -312,6 +324,35 @@ func (h *AdsHandler) forget(accountID uint) {
 	}
 }
 
+// report trả số liệu trong bộ đệm nếu chưa quá maxAge, không thì hỏi nền tảng.
+func (h *AdsHandler) report(ctx context.Context, a models.AdAccount, p adsPlatform, cred, from, to string, maxAge time.Duration) (adsReportData, error) {
+	key := fmt.Sprintf("%d|%s|%s", a.ID, from, to)
+	h.mu.Lock()
+	rep, hit := h.cache[key]
+	h.mu.Unlock()
+	if hit && time.Since(rep.FetchedAt) <= maxAge {
+		return rep, nil
+	}
+	rep, err := p.report(ctx, a, cred, from, to)
+	if err != nil {
+		return rep, err
+	}
+	rep.FetchedAt = time.Now()
+	if rep.Campaigns == nil {
+		rep.Campaigns = []AdEntity{}
+	}
+	for _, e := range rep.Campaigns {
+		rep.Totals.add(e.Metrics)
+	}
+	h.mu.Lock()
+	if len(h.cache) >= adsCacheMax {
+		h.cache = map[string]adsReportData{}
+	}
+	h.cache[key] = rep
+	h.mu.Unlock()
+	return rep, nil
+}
+
 func (h *AdsHandler) Campaigns(c *gin.Context) {
 	a, p, cred, ok := h.load(c)
 	if !ok {
@@ -324,33 +365,14 @@ func (h *AdsHandler) Campaigns(c *gin.Context) {
 		return
 	}
 	f, t := from.Format(adDateLayout), to.Format(adDateLayout)
-	key := fmt.Sprintf("%d|%s|%s", a.ID, f, t)
 	maxAge := adsCacheTTL
 	if c.Query("refresh") == "1" {
 		maxAge = adsRefreshMinAge
 	}
-	h.mu.Lock()
-	rep, hit := h.cache[key]
-	h.mu.Unlock()
-	if !hit || time.Since(rep.FetchedAt) > maxAge {
-		var err error
-		if rep, err = p.report(c.Request.Context(), a, cred, f, t); err != nil {
-			h.fail(c, err)
-			return
-		}
-		rep.FetchedAt = time.Now()
-		if rep.Campaigns == nil {
-			rep.Campaigns = []AdEntity{}
-		}
-		for _, e := range rep.Campaigns {
-			rep.Totals.add(e.Metrics)
-		}
-		h.mu.Lock()
-		if len(h.cache) >= adsCacheMax {
-			h.cache = map[string]adsReportData{}
-		}
-		h.cache[key] = rep
-		h.mu.Unlock()
+	rep, err := h.report(c.Request.Context(), a, p, cred, f, t, maxAge)
+	if err != nil {
+		h.fail(c, err)
+		return
 	}
 	c.JSON(http.StatusOK, rep)
 }
