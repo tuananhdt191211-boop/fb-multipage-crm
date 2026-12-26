@@ -50,6 +50,8 @@ interface SyncPreviewPage {
 const syncStep = ref<'token' | 'pick'>('token')
 const previewing = ref(false)
 const syncError = ref('')
+const shortLived = ref(false) // token vừa dán không đổi được sang loại dài hạn
+const expiredIds = ref<number[]>([]) // Page mà Facebook báo token đã hết hạn
 const previewPages = ref<SyncPreviewPage[]>([])
 const selectedIds = ref<string[]>([])
 const pickQuery = ref('')
@@ -95,10 +97,21 @@ async function fetchPages() {
   try {
     const { data } = await api.get<{ pages: FacebookPageItem[] }>('/pages')
     pages.value = data.pages || []
+    void checkTokens()
   } catch (err: any) {
     errorMsg.value = err.response?.data?.error || 'Không thể tải danh sách Fanpage.'
   } finally {
     loading.value = false
+  }
+}
+
+// Chạy ngầm, lỗi thì bỏ qua: chỉ để báo Page nào cần nối lại
+async function checkTokens() {
+  try {
+    const { data } = await api.get<{ expired: number[] }>('/pages/token-check')
+    expiredIds.value = data.expired || []
+  } catch {
+    /* bỏ qua */
   }
 }
 
@@ -202,13 +215,14 @@ async function handlePreviewFromFb() {
   previewing.value = true
   syncError.value = ''
   try {
-    const { data } = await api.post<{ pages: SyncPreviewPage[]; max_pages: number; current_pages: number }>(
+    const { data } = await api.post<{ pages: SyncPreviewPage[]; max_pages: number; current_pages: number; short_lived?: boolean }>(
       '/pages/sync/preview',
       { user_access_token: userTokenInput.value.trim() }
     )
     previewPages.value = data.pages || []
     maxPages.value = data.max_pages || 0
     currentPages.value = data.current_pages || 0
+    shortLived.value = Boolean(data.short_lived)
     selectedIds.value = []
     pickQuery.value = ''
     syncStep.value = 'pick'
@@ -374,6 +388,16 @@ onMounted(fetchPages)
         {{ errorMsg }}
       </div>
 
+      <div
+        v-if="expiredIds.length"
+        class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-xs font-medium text-amber-800"
+      >
+        <span>{{ expiredIds.length }} Fanpage có token hết hạn nên không nhận và gửi tin được. Hãy đồng bộ lại từ Facebook.</span>
+        <button type="button" class="rounded-lg bg-amber-600 px-3 py-1.5 font-bold text-white hover:bg-amber-700 cursor-pointer" @click="showSyncModal = true">
+          Đồng bộ lại
+        </button>
+      </div>
+
       <!-- Tìm kiếm & Bộ lọc -->
       <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div class="relative w-full sm:max-w-md">
@@ -458,12 +482,14 @@ onMounted(fetchPages)
                 <span
                   class="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold"
                   :class="
-                    page.is_connected
+                    expiredIds.includes(page.id)
+                      ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
+                      : page.is_connected
                       ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
                       : 'bg-slate-100 text-slate-500'
                   "
                 >
-                  {{ page.is_connected ? 'Hoạt động' : 'Tạm ngưng' }}
+                  {{ expiredIds.includes(page.id) ? 'Token hết hạn' : page.is_connected ? 'Hoạt động' : 'Tạm ngưng' }}
                 </span>
               </div>
 
@@ -640,6 +666,9 @@ onMounted(fetchPages)
           </p>
 
           <template v-else>
+            <p v-if="shortLived" class="shrink-0 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-800">
+              Token này có thể hết hạn sau vài giờ, vì không đổi được sang loại dùng lâu dài. Để Page không mất kết nối, hãy lấy token từ đúng app Facebook của hệ thống, hoặc dùng token người dùng hệ thống trong Meta Business.
+            </p>
             <div class="relative shrink-0">
               <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input

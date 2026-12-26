@@ -10,6 +10,12 @@ import (
     "golang.org/x/crypto/bcrypt"
 )
 
+// SessionTTL: phiên đăng nhập hết hạn sau từng này ngày KHÔNG dùng. Còn dùng thì /auth/me cấp token mới (xem RenewJWT).
+const SessionTTL = 30 * 24 * time.Hour
+
+// sessionRenewAfter: token cũ hơn mức này thì /auth/me cấp token mới, để không phải ký lại mỗi lần tải trang.
+const sessionRenewAfter = 24 * time.Hour
+
 type Claims struct {
     UserID     int64  `json:"user_id"`
     SystemRole string `json:"system_role"`
@@ -33,11 +39,23 @@ func GenerateJWT(userID int64, role, secret string) (string, error) {
         UserID:     userID,
         SystemRole: role,
         RegisteredClaims: jwt.RegisteredClaims{
-            ExpiresAt: jwt.NewNumericDate(time.Now().Add(7 * 24 * time.Hour)),
+            ExpiresAt: jwt.NewNumericDate(time.Now().Add(SessionTTL)),
             IssuedAt:  jwt.NewNumericDate(time.Now()),
         },
     }
     return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
+}
+
+// RenewJWT cấp token mới khi token đang dùng đã quá một ngày; chưa tới lúc thì trả chuỗi rỗng.
+func RenewJWT(issuedAt time.Time, userID int64, role, secret string) string {
+    if time.Since(issuedAt) < sessionRenewAfter {
+        return ""
+    }
+    token, err := GenerateJWT(userID, role, secret)
+    if err != nil {
+        return ""
+    }
+    return token
 }
 
 func ParseJWT(tokenStr, secret string) (*Claims, error) {

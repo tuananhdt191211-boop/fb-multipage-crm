@@ -127,10 +127,16 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  let lastMe = 0
+
   async function fetchMe() {
-    if (!token.value) return false
+    const sent = token.value
+    if (!sent) return false
     try {
-      const { data } = await api.get<{ user: User; tenant?: Tenant }>('/auth/me')
+      const { data } = await api.get<{ user: User; tenant?: Tenant; token?: string }>('/auth/me')
+      lastMe = Date.now()
+      // Máy chủ gia hạn phiên. Đã đăng xuất / đổi tài khoản trong lúc chờ thì bỏ qua token này.
+      if (data.token && token.value === sent) setSession(data.token)
       user.value = data.user
       localStorage.setItem(USER_KEY, JSON.stringify(data.user))
       tenant.value = data.tenant || null
@@ -149,6 +155,11 @@ export const useAuthStore = defineStore('auth', () => {
       return status === 401 ? false : Boolean(user.value)
     }
   }
+
+  // Điện thoại hay giữ web mở nhiều ngày mà không tải lại: quay lại web sau 12 giờ thì hỏi máy chủ để gia hạn phiên
+  document.addEventListener('visibilitychange', () => {
+    if (lastMe && document.visibilityState === 'visible' && Date.now() - lastMe > 12 * 3600_000) void fetchMe()
+  })
 
   // Admin xem như khách hàng (chỉ đọc)
   async function startViewAs(id: number, name: string) {

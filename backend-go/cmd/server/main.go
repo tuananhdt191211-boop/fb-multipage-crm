@@ -303,6 +303,7 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	pageWrite := []gin.HandlerFunc{middleware.RequireFeature(models.FeaturePages), middleware.OwnerOnly()}
 	{
 		pagesGroup.GET("", middleware.RequireFeature(models.FeaturePages, models.FeatureInbox, models.FeatureAI, models.FeaturePosts, models.FeatureBroadcasts, models.FeatureCompetitors), pageHandler.ListPages)
+		pagesGroup.GET("/token-check", append(pageWrite, pageHandler.CheckPageTokens)...)
 		pagesGroup.POST("/connect", append(pageWrite, pageHandler.ConnectPage)...)
 		pagesGroup.POST("/sync/preview", append(pageWrite, pageHandler.PreviewFromFacebook)...)
 		pagesGroup.POST("/sync", append(pageWrite, pageHandler.SyncFromFacebook)...)
