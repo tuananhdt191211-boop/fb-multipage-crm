@@ -34,6 +34,9 @@ func JWTAuth(jwtSecret string) gin.HandlerFunc {
 
 		c.Set("user_id", claims.UserID)
 		c.Set("system_role", claims.SystemRole)
+		if claims.IssuedAt != nil {
+			c.Set("token_issued_at", claims.IssuedAt.Time)
+		}
 		c.Next()
 	}
 }

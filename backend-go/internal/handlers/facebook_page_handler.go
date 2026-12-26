@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -37,36 +38,6 @@ func (h *FacebookPageHandler) encKey() string {
 		return h.Cfg.JWTSecret
 	}
 	return "default-dev-master-key-change-in-prod"
-}
-
-// exchangeToLongLivedUserToken đổi User Token ngắn hạn (2h) sang Long-Lived Token (60 ngày)
-// để các Page Access Token lấy từ /me/accounts có thời hạn vĩnh viễn (không bao giờ hết hạn)
-func (h *FacebookPageHandler) exchangeToLongLivedUserToken(shortToken string) string {
-	if h.Cfg == nil || strings.TrimSpace(h.Cfg.FacebookAppID) == "" || strings.TrimSpace(h.Cfg.FacebookAppSecret) == "" {
-		return shortToken
-	}
-
-	exchangeURL := fmt.Sprintf(
-		"https://graph.facebook.com/v21.0/oauth/access_token?grant_type=fb_exchange_token&client_id=%s&client_secret=%s&fb_exchange_token=%s",
-		strings.TrimSpace(h.Cfg.FacebookAppID),
-		strings.TrimSpace(h.Cfg.FacebookAppSecret),
-		shortToken,
-	)
-
-	resp, err := h.HTTPClient.Get(exchangeURL)
-	if err != nil {
-		return shortToken
-	}
-	defer resp.Body.Close()
-
-	body, _ := io.ReadAll(resp.Body)
-	var res struct {
-		AccessToken string `json:"access_token"`
-	}
-	if err := json.Unmarshal(body, &res); err == nil && res.AccessToken != "" {
-		return res.AccessToken
-	}
-	return shortToken
 }
 
 func (h *FacebookPageHandler) ListPages(c *gin.Context) {
@@ -194,7 +165,7 @@ type fbFetchError struct {
 func (h *FacebookPageHandler) fetchUserPages(userToken string) ([]fbUserPage, *fbFetchError) {
 	nextURL := fmt.Sprintf(
 		"https://graph.facebook.com/v21.0/me/accounts?fields=id,name,category,access_token,picture.type(large)&limit=100&access_token=%s",
-		userToken,
+		url.QueryEscape(userToken),
 	)
 	out := []fbUserPage{}
 
@@ -275,7 +246,8 @@ func (h *FacebookPageHandler) PreviewFromFacebook(c *gin.Context) {
 		return
 	}
 
-	fbPages, ferr := h.fetchUserPages(strings.TrimSpace(req.UserAccessToken))
+	userToken, lasting := h.longLivedUserToken(strings.TrimSpace(req.UserAccessToken))
+	fbPages, ferr := h.fetchUserPages(userToken)
 	if ferr != nil {
 		c.JSON(ferr.Status, gin.H{"error": ferr.Message})
 		return
@@ -325,6 +297,7 @@ func (h *FacebookPageHandler) PreviewFromFacebook(c *gin.Context) {
 		"pages":         items,
 		"max_pages":     tn.MaxPages, // 0 = không giới hạn
 		"current_pages": current,
+		"short_lived":   !lasting, // token không đổi được sang loại dài hạn: Page gộp bằng nó sẽ mất kết nối sau vài giờ
 	})
 }
 
@@ -352,7 +325,7 @@ func (h *FacebookPageHandler) SyncFromFacebook(c *gin.Context) {
 		}
 	}
 
-	userToken := h.exchangeToLongLivedUserToken(strings.TrimSpace(req.UserAccessToken))
+	userToken, _ := h.longLivedUserToken(strings.TrimSpace(req.UserAccessToken))
 	fbPages, ferr := h.fetchUserPages(userToken)
 	if ferr != nil {
 		c.JSON(ferr.Status, gin.H{"error": ferr.Message})
