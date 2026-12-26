@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Khung chung cho các trang quản trị: thanh menu bên trái (máy tính), thu gọn được.
-// Trên điện thoại mỗi trang tự có thanh trên cùng riêng nên khung này không hiện.
+// Trên điện thoại thay bằng thanh menu dưới đáy (MobileNav); mỗi trang tự có thanh trên cùng riêng.
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { Feature } from '../types/auth'
@@ -21,11 +21,15 @@ import {
   Users
 } from 'lucide-vue-next'
 import { useAuthStore } from '../stores/auth.stores'
+import { useOnline } from '@vueuse/core'
+import { chatOpen } from '../lib/pwa'
+import MobileNav from './MobileNav.vue'
 import UiLangSwitcher from './UiLangSwitcher.vue'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const online = useOnline()
 
 const collapsed = ref(false)
 try {
@@ -85,7 +89,7 @@ async function logout() {
 </script>
 
 <template>
-  <div class="flex min-h-dvh">
+  <div class="pp-shell flex min-h-dvh" :class="chatOpen ? 'pp-chat-open' : ''">
     <aside
       class="sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 lg:flex"
       :class="collapsed ? 'w-[68px]' : 'w-60'"
@@ -150,8 +154,11 @@ async function logout() {
       </div>
     </aside>
 
-    <div class="min-w-0 flex-1">
+    <div class="pp-shell-main min-w-0 flex-1">
       <slot />
     </div>
+
+    <p v-if="!online" data-testid="offline" class="fixed inset-x-0 bottom-[var(--pp-tabbar)] z-[70] bg-slate-900 px-4 py-1.5 text-center text-xs font-semibold text-white">Mất kết nối mạng. Dữ liệu sẽ cập nhật khi có mạng lại.</p>
+    <MobileNav :items="items" :is-active="isActive" :user-name="userName" :role="role" @logout="logout" />
   </div>
 </template>
