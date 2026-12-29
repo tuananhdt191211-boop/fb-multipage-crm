@@ -1,9 +1,10 @@
 package handlers
 
 // Tạo và xoá chiến dịch ngay trong PagePilot (xem docs/ads-manager.md).
-//   GET  /ads/accounts/:id/create-options   Trang + pixel dùng được (Facebook)
+//   GET  /ads/accounts/:id/create-options   Trang + pixel (Facebook), danh tính + pixel (TikTok)
 //   GET  /ads/accounts/:id/locations?q=     tìm khu vực hiển thị
-//   GET  /ads/accounts/:id/posts?page_id=   bài đã đăng, để quảng cáo bài có sẵn (Facebook)
+//   GET  /ads/accounts/:id/posts?page_id=   bài đã đăng, để quảng cáo bài có sẵn (Facebook, TikTok)
+//   POST /ads/accounts/:id/video            tải video lên thư viện quảng cáo (TikTok)
 //   POST /ads/accounts/:id/create           tạo chiến dịch, LUÔN ở trạng thái tắt
 //   POST /ads/accounts/:id/delete           xoá chiến dịch / nhóm quảng cáo, không khôi phục được
 
@@ -49,7 +50,7 @@ type adsPost struct {
 
 // adsDraft: mọi thứ khách chọn khi tạo một chiến dịch gồm một nhóm và một quảng cáo.
 type adsDraft struct {
-	Goal    string     `json:"goal"` // Facebook: messages | traffic | sales | post; Google: clicks | conversions
+	Goal    string     `json:"goal"` // Facebook: messages | traffic | sales | post; Google: clicks | conversions; TikTok: traffic | sales
 	Name    string     `json:"name"`
 	Budget  float64    `json:"budget"`   // mỗi ngày, đơn vị chính của tài khoản
 	EndDate string     `json:"end_date"` // YYYY-MM-DD theo giờ tài khoản; "" = chạy tới khi tắt
@@ -67,6 +68,10 @@ type adsDraft struct {
 	AgeMin   int    `json:"age_min"`
 	AgeMax   int    `json:"age_max"`
 	Gender   string `json:"gender"` // "" | male | female
+
+	// TikTok: dùng chung PixelID, Text, CTA, tuổi, giới tính với Facebook; Image là ảnh bìa của video; PostID là video đã đăng
+	Identity string `json:"identity"` // "TT_USER|<id>|<business center id>", lấy từ create-options
+	VideoID  string `json:"video_id"` // video vừa tải lên thư viện quảng cáo
 
 	// Google (quảng cáo tìm kiếm)
 	Headlines    []string `json:"headlines"`
@@ -143,6 +148,9 @@ func (d *adsDraft) clean(a models.AdAccount, now time.Time) error {
 	if a.Platform == models.AdPlatformGoogle {
 		return d.cleanGoogle()
 	}
+	if a.Platform == models.AdPlatformTikTok {
+		return d.cleanTikTok()
+	}
 	return d.cleanMeta()
 }
 
@@ -215,7 +223,18 @@ func (h *AdsHandler) CreateOptions(c *gin.Context) {
 	if !ok {
 		return
 	}
-	pages, pixels := []adsNamed{}, []adsNamed{}
+	pages, pixels, identities := []adsNamed{}, []adsNamed{}, []tiktokIdentity{}
+	if t, isTikTok := p.(*tiktokAds); isTikTok {
+		list, err := t.identities(c.Request.Context(), a, cred)
+		if err != nil {
+			h.fail(c, err)
+			return
+		}
+		identities = append(identities, list...)
+		if list, err := t.pixels(c.Request.Context(), a, cred); err == nil && list != nil {
+			pixels = list
+		}
+	}
 	if m, isMeta := p.(*metaAds); isMeta {
 		found, err := m.pages(c.Request.Context(), cred)
 		seen := map[string]bool{}
@@ -239,7 +258,7 @@ func (h *AdsHandler) CreateOptions(c *gin.Context) {
 			pixels = list
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"pages": pages, "pixels": pixels})
+	c.JSON(http.StatusOK, gin.H{"pages": pages, "pixels": pixels, "identities": identities})
 }
 
 func (h *AdsHandler) Locations(c *gin.Context) {
@@ -268,8 +287,17 @@ func (h *AdsHandler) Posts(c *gin.Context) {
 	if !ok {
 		return
 	}
-	m, isMeta := p.(*metaAds)
 	pageID := c.Query("page_id")
+	if t, isTikTok := p.(*tiktokAds); isTikTok && tiktokIdentityRe.MatchString(pageID) {
+		list, err := t.posts(c.Request.Context(), a, cred, pageID)
+		if err != nil {
+			h.fail(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"posts": list})
+		return
+	}
+	m, isMeta := p.(*metaAds)
 	if !isMeta || !adsIDRe.MatchString(pageID) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Dữ liệu không hợp lệ."})
 		return

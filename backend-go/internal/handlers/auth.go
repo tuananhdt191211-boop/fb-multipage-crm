@@ -202,7 +202,9 @@ func (h *AuthHandler) Me(c *gin.Context) {
 	h.DB.Model(&models.FacebookPage{}).Where("workspace_id = ?", t.WorkspaceID).Count(&pages)
 	h.DB.Model(&models.Storefront{}).Where("user_id = ?", t.WorkspaceID).Count(&sites)
 	h.DB.Model(&models.User{}).Where("owner_id = ?", t.WorkspaceID).Count(&staff)
-	c.JSON(http.StatusOK, gin.H{"user": user, "tenant": gin.H{
+	// Phiên tự gia hạn: ai còn mở web thì không bị bắt đăng nhập lại
+	renewed := utils.RenewJWT(c.GetTime("token_issued_at"), user.ID, user.SystemRole, h.Cfg.JWTSecret)
+	c.JSON(http.StatusOK, gin.H{"user": user, "token": renewed, "tenant": gin.H{
 		"workspace_id": t.WorkspaceID, "owner_name": t.OwnerName, "is_owner": t.IsOwner, "viewing": t.Viewing,
 		"features": t.FeatureList(),
 		"limits":   gin.H{"max_pages": t.MaxPages, "max_sites": t.MaxSites, "max_staff": t.MaxStaff},

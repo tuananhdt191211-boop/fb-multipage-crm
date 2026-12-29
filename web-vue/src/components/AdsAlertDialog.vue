@@ -152,13 +152,14 @@ const main = 'inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2
           <div class="text-sm font-bold">Nơi nhận báo cáo</div>
           <template v-if="!form[ch.chat]">
             <p v-if="tab === 'telegram'" class="text-sm text-slate-600">Mở bot ở trên và bấm Bắt đầu, hoặc thêm bot vào nhóm. Sau đó bấm Tìm nơi nhận.</p>
-            <p v-else class="text-sm text-slate-600">Mở bot trong Zalo và nhắn cho bot một câu. Sau đó bấm Tìm nơi nhận.</p>
+            <p v-else class="text-sm text-slate-600">Bấm Tìm nơi nhận, rồi mở bot trong Zalo và nhắn cho bot một câu trong vòng 30 giây. Trong nhóm thì phải nhắc tên bot (@).</p>
           </template>
           <div class="flex gap-2">
             <select v-if="chatOptions.length" v-model="form[ch.chat]" :class="input" aria-label="Nơi nhận báo cáo" data-testid="chat"><option v-for="c in chatOptions" :key="c.id" :value="c.id" data-i18n="skip">{{ c.title }}</option></select>
             <button type="button" :class="ghost" class="shrink-0" :disabled="!!busy" data-testid="find-chats" @click="find"><Loader2 v-if="busy === 'find'" class="h-4 w-4 animate-spin" /> Tìm nơi nhận</button>
           </div>
-          <p v-if="found[tab] && !found[tab]!.length" class="text-xs font-semibold text-amber-700">Chưa thấy tin nhắn nào gửi tới bot. Hãy nhắn cho bot một câu rồi tìm lại.</p>
+          <p v-if="busy === 'find' && tab === 'zalo'" role="status" class="text-xs font-semibold text-emerald-700">Đang chờ tin nhắn. Hãy nhắn cho bot một câu ngay bây giờ.</p>
+          <p v-else-if="found[tab] && !found[tab]!.length" class="text-xs font-semibold text-amber-700">Chưa thấy tin nhắn nào gửi tới bot. Hãy nhắn cho bot một câu rồi tìm lại.</p>
         </div>
 
         <!-- Bước 3: lịch và mục tiêu -->

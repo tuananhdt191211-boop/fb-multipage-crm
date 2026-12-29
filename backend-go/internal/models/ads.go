@@ -6,9 +6,10 @@ import "time"
 const (
 	AdPlatformMeta   = "meta"
 	AdPlatformGoogle = "google"
+	AdPlatformTikTok = "tiktok"
 )
 
-// AdAccount: một tài khoản quảng cáo Facebook / Google mà khách đã kết nối (xem docs/ads-manager.md).
+// AdAccount: một tài khoản quảng cáo Facebook / Google / TikTok mà khách đã kết nối (xem docs/ads-manager.md).
 // Chiến dịch và số liệu KHÔNG lưu ở đây: luôn đọc trực tiếp từ nền tảng (có đệm ngắn trong RAM).
 type AdAccount struct {
 	ID              uint       `gorm:"primaryKey" json:"id"`
@@ -21,8 +22,17 @@ type AdAccount struct {
 	LoginCustomerID string     `gorm:"size:40" json:"-"` // Google: tài khoản quản lý (MCC) dùng để truy cập; "" = truy cập thẳng
 	EncCredential   string     `gorm:"type:text;not null" json:"-"`
 	TokenExpiresAt  *time.Time `json:"token_expires_at"` // Facebook: lúc token hết hạn (nil = không hết hạn hoặc không biết)
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+
+	// Hạn mức PagePilot tự canh (ads_limit.go), tính theo tiền và múi giờ của tài khoản
+	LimitAmount float64 `json:"limit_amount"`                 // 0 = không canh
+	LimitPeriod string  `gorm:"size:10" json:"limit_period"`  // day | month
+	LimitPause  bool    `json:"limit_pause"`                  // chạm mức thì tắt chiến dịch; false = chỉ báo
+	LimitMark   string  `gorm:"size:40" json:"-"`             // mức đã xử lý trong kỳ: "day 2026-12-25|80"
+	LimitError  string  `gorm:"type:text" json:"limit_error"` // lần canh gần nhất không đọc được số tiền
+	LimitLevel  int     `gorm:"-" json:"limit_level"`         // 0 | 80 | 99 | 100
+
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // AdChange: nhật ký mỗi lần bật / tắt / đổi ngân sách từ PagePilot (vì các thao tác này ảnh hưởng tới tiền thật).
@@ -34,7 +44,7 @@ type AdChange struct {
 	Currency    string    `gorm:"size:8" json:"currency"`
 	TargetID    string    `gorm:"size:40" json:"target_id"`
 	TargetName  string    `gorm:"size:300" json:"target_name"`
-	Action      string    `gorm:"size:10" json:"action"` // status | budget | create | delete
+	Action      string    `gorm:"size:10" json:"action"` // status | budget | create | delete | limit | limit_zero
 	OldValue    string    `gorm:"size:40" json:"old_value"`
 	NewValue    string    `gorm:"size:40" json:"new_value"`
 	Error       string    `gorm:"type:text" json:"error"` // "" = thành công
@@ -68,6 +78,10 @@ type AdAlert struct {
 	TargetCurrency    string  `gorm:"size:8" json:"target_currency"`
 	TargetMessageCost float64 `json:"target_message_cost"`
 	TargetResultCost  float64 `json:"target_result_cost"`
+
+	// Quy đổi khi xem và khi báo cáo (ads_currency.go). Không ảnh hưởng ngân sách trên nền tảng.
+	DisplayCurrency string `gorm:"size:8" json:"-"`    // "" = giữ tiền của từng tài khoản
+	CustomRates     string `gorm:"type:text" json:"-"` // JSON {"USD":25500}: 1 USD = 25.500 DisplayCurrency; không có thì dùng tỉ giá tự động
 
 	NextRunAt  time.Time  `gorm:"index" json:"next_run_at"`
 	LastSentAt *time.Time `json:"last_sent_at"`

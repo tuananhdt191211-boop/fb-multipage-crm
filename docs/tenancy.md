@@ -63,6 +63,14 @@ từ chối tài khoản bị khoá, tính `WorkspaceID` + trang được dùng 
 - Menu (`AppShell`, Tổng quan) chỉ hiện trang được dùng; admin có mục **Khách hàng**, chủ tài khoản có mục **Nhân viên**.
 - Tổng quan của khách hàng mới có hướng dẫn "Bắt đầu" (kết nối Fanpage, tạo website) vì dữ liệu trống.
 
+## Phiên đăng nhập và token Fanpage
+
+- Phiên hết hạn sau 30 ngày **không dùng** (`utils.SessionTTL`). `/auth/me` trả `token` mới khi token đang dùng đã quá một ngày; web lưu lại
+  lúc tải trang và lúc quay lại web sau 12 giờ. Khoá tài khoản vẫn chặn ngay vì mỗi yêu cầu đều kiểm tra `is_active`.
+- Token Facebook dán vào được đổi sang loại ~60 ngày (`longLivedUserToken`), Page Token lấy từ đó không có ngày hết hạn. Facebook chỉ đổi token của
+  **đúng app** trong `FACEBOOK_APP_ID` / `FACEBOOK_APP_SECRET`; token app khác chết sau vài giờ → `short_lived`, giao diện cảnh báo trước khi gộp.
+- `GET /pages/token-check` thử token từng Page và báo Page nào cần đồng bộ lại (mã lỗi 190 / 102).
+
 ## Chưa làm
 
 Đăng ký cần admin duyệt / chống đăng ký hàng loạt (hiện ai cũng đăng ký được); hạn mức theo gói tính phí; nhật ký thao tác của admin

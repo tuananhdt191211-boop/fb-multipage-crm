@@ -107,7 +107,8 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	autoPostHandler := handlers.NewAutoPostHandler(db, cfg, postHandler, aiHandler, competitorHandler)
 	// Tạo video: cắt ghép video tải lên / cảnh AI rồi tự đưa vào lịch đăng
 	videoHandler := handlers.NewVideoHandler(db, cfg, aiHandler, storefrontHandler.Store)
-	adsHandler := handlers.NewAdsHandler(db, cfg, aiHandler) // quản lý quảng cáo Facebook Ads / Google Ads
+	adsHandler := handlers.NewAdsHandler(db, cfg, aiHandler) // quản lý quảng cáo Facebook / Google / TikTok Ads
+	go adsHandler.RunLimits()                                // canh hạn mức chi tiêu quảng cáo
 	go adsHandler.RunAlerts()                                // báo cáo quảng cáo hằng ngày qua Telegram, Zalo
 	// Tạo bài tự động: mỗi ngày tạo sẵn ảnh AI, ảnh thường, video; khách duyệt xong mới đăng
 	contentHandler := handlers.NewContentHandler(db, cfg, aiHandler, videoHandler, storefrontHandler.Store, adsHandler.SendTelegram)
@@ -304,6 +305,7 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	pageWrite := []gin.HandlerFunc{middleware.RequireFeature(models.FeaturePages), middleware.OwnerOnly()}
 	{
 		pagesGroup.GET("", middleware.RequireFeature(models.FeaturePages, models.FeatureInbox, models.FeatureAI, models.FeaturePosts, models.FeatureBroadcasts, models.FeatureCompetitors), pageHandler.ListPages)
+		pagesGroup.GET("/token-check", append(pageWrite, pageHandler.CheckPageTokens)...)
 		pagesGroup.POST("/connect", append(pageWrite, pageHandler.ConnectPage)...)
 		pagesGroup.POST("/sync/preview", append(pageWrite, pageHandler.PreviewFromFacebook)...)
 		pagesGroup.POST("/sync", append(pageWrite, pageHandler.SyncFromFacebook)...)
@@ -436,8 +438,14 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		adsGroup.GET("/accounts/:id/create-options", adsHandler.CreateOptions)
 		adsGroup.GET("/accounts/:id/locations", adsHandler.Locations)
 		adsGroup.GET("/accounts/:id/posts", adsHandler.Posts)
+		adsGroup.POST("/accounts/:id/video", adsHandler.UploadVideo)
 		adsGroup.POST("/accounts/:id/create", adsHandler.Create)
 		adsGroup.POST("/accounts/:id/delete", adsHandler.Delete)
+		adsGroup.GET("/accounts/:id/limit", adsHandler.GetLimit)
+		adsGroup.PUT("/accounts/:id/limit", adsHandler.SaveLimit)
+		adsGroup.PUT("/accounts/:id/limit/platform", adsHandler.SavePlatformLimit)
+		adsGroup.GET("/currency", adsHandler.GetCurrency)
+		adsGroup.PUT("/currency", adsHandler.SaveCurrency)
 		adsGroup.GET("/changes", adsHandler.Changes)
 		adsGroup.GET("/analysis", adsHandler.Analysis)
 		adsGroup.GET("/alert", adsHandler.GetAlert)

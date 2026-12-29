@@ -151,7 +151,7 @@ func TestAdsZalo(t *testing.T) {
 	_, tok := e.register("Chủ shop", "a@ads.vn")
 	const bot = "4600123456789:abcDEFghiJKLmno_pqr-stu"
 	var zalo, tele []string
-	zaloDown, queue := false, 2
+	zaloDown, queue, polls, hook := false, 2, 0, ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		var in map[string]any
@@ -162,13 +162,16 @@ func TestAdsZalo(t *testing.T) {
 			fmt.Fprint(w, `{"ok":true,"result":{"id":"46","username":"tele_bot","account_name":"bot.Shop"}}`)
 		case "getChat":
 			fmt.Fprint(w, `{"ok":true,"result":{"id":77,"first_name":"Tuấn"}}`)
+		case "getWebhookInfo":
+			fmt.Fprintf(w, `{"ok":true,"result":{"url":%q}}`, hook)
 		case "getUpdates": // Zalo trả từng tin, hết thì 408
-			if queue == 0 {
+			polls++
+			if polls == 1 || queue == 0 { // lần hỏi đầu: khách chưa kịp nhắn
 				fmt.Fprint(w, `{"ok":false,"error_code":408,"description":"Request timeout"}`)
 				return
 			}
 			queue--
-			fmt.Fprintf(w, `{"ok":true,"result":{"event_name":"message.text.received","message":{"from":{"id":"u","display_name":"Tuấn"},"chat":{"id":"zchat%d","chat_type":"PRIVATE"}}}}`, queue)
+			fmt.Fprintf(w, `{"ok":true,"result":{"event_name":"message.text.received","message":{"from":{"id":"u","display_name":"Tuấn"},"chat":{"id":%s,"chat_type":"PRIVATE"}}}}`, []string{"987654321", `"zchat1"`}[queue])
 		case "sendMessage":
 			if isZalo && zaloDown {
 				fmt.Fprint(w, `{"ok":false,"error_code":429,"description":"quota"}`)
@@ -196,6 +199,17 @@ func TestAdsZalo(t *testing.T) {
 	}
 	if code, out := e.call(tok, "POST", alert+"/chats?channel=zalo", nil); code != 200 || listLen(out, "chats") != 2 {
 		t.Fatalf("tìm nơi nhận: %d %v", code, out)
+	}
+	// không ai nhắn: hết giờ chờ thì trả danh sách trống; bot đang đặt webhook thì báo rõ
+	oldWait := zaloWait
+	zaloWait = 1500 * time.Millisecond
+	defer func() { zaloWait = oldWait }()
+	if code, out := e.call(tok, "POST", alert+"/chats?channel=zalo", nil); code != 200 || listLen(out, "chats") != 0 {
+		t.Fatalf("không có tin: %d %v", code, out)
+	}
+	hook = "https://khac.vn/hook"
+	if code, out := e.call(tok, "POST", alert+"/chats?channel=zalo", nil); code != 400 || !strings.Contains(fmt.Sprint(out["error"]), "phần mềm khác") {
+		t.Fatalf("webhook: %d %v", code, out)
 	}
 	set := map[string]any{"enabled": true, "send_hour": 8, "timezone": "Asia/Ho_Chi_Minh", "days": 7, "target_currency": "VND", "zalo_chat_id": "zchat1", "zalo_chat_title": "Tuấn"}
 	if code, out := e.call(tok, "PUT", alert, set); code != 200 { // chỉ Zalo cũng bật được
