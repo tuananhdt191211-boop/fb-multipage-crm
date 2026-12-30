@@ -21,9 +21,10 @@ const (
 	FeatureCompetitors = "competitors" // Phân tích đối thủ
 	FeatureBroadcasts  = "broadcasts"  // Chăm sóc khách cũ
 	FeatureSites       = "sites"       // Website bán hàng
+	FeatureAgents      = "agents"      // AI Agent
 )
 
-var AllFeatures = []string{FeaturePages, FeatureInbox, FeatureAI, FeaturePosts, FeatureCompetitors, FeatureBroadcasts, FeatureSites}
+var AllFeatures = []string{FeaturePages, FeatureInbox, FeatureAI, FeaturePosts, FeatureCompetitors, FeatureBroadcasts, FeatureSites, FeatureAgents}
 
 func IsFeature(f string) bool {
 	for _, x := range AllFeatures {

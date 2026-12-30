@@ -1,0 +1,298 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { api } from '../lib/api'
+import { useAuthStore } from '../stores/auth.stores'
+import type { Site, AdminProductLite } from '../types/store'
+import type { FacebookPageItem } from '../types/page'
+
+type Campaign = { id: number; product_name: string; product_id: number; site_id: number; status: string; revision: number; attempts: number; error_code?: string; created_at: string }
+type Draft = { description: string; seo_title: string; seo_description: string; posts: string[]; faq: { question: string; answer: string }[]; video_script: string }
+type Detail = { campaign: Campaign; draft: Draft | null; posts: { id: number; content: string; scheduled_at: string; status: string; success_count: number; failed_count: number }[]; audit: { id: number; action: string; created_at: string }[] }
+type Profile = { enabled: boolean; brand_voice: string; auto_draft: boolean }
+const auth = useAuthStore()
+const route = useRoute()
+const profile = ref<Profile>({ enabled: false, brand_voice: '', auto_draft: false })
+const voice = ref('')
+const autoDraft = ref(false)
+const available = ref(false)
+const publishAvailable = ref(false)
+const dailyLimit = ref(3)
+const sites = ref<Site[]>([])
+const products = ref<AdminProductLite[]>([])
+const pages = ref<FacebookPageItem[]>([])
+const campaigns = ref<Campaign[]>([])
+const detail = ref<Detail | null>(null)
+const draft = ref<Draft | null>(null)
+const snapshot = ref('')
+const site = ref(Number(route.query.site) || 0)
+const product = ref(Number(route.query.product) || 0)
+const goal = ref('sales')
+const selectedPages = ref<string[]>([])
+const schedule = ref('')
+const gap = ref(1440)
+const applySEO = ref(false)
+const reviewed = ref(false)
+const busy = ref(false)
+const loading = ref(true)
+const error = ref('')
+const selected = ref(0)
+let requestKey = ''
+let requestSignature = ''
+let productVersion = 0
+let detailVersion = 0
+let timer: ReturnType<typeof setInterval> | undefined
+let stopped = false
+let polling = false
+const write = computed(() => auth.isOwner && !auth.viewing && available.value)
+const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== snapshot.value)
+const canEdit = computed(() => write.value && profile.value.enabled && detail.value?.campaign.status === 'ready')
+const canApprove = computed(() => canEdit.value && auth.can('posts') && publishAvailable.value && !dirty.value && selectedPages.value.length > 0 && selectedPages.value.length <= 5 && reviewed.value && !!schedule.value)
+const statuses: Record<string, string> = { queued: 'Chờ xử lý', generating: 'Đang tạo nội dung', ready: 'Chờ duyệt', failed: 'Thất bại', scheduled: 'Đã lên lịch', cancelled: 'Đã hủy', pending: 'Chờ đăng', processing: 'Đang đăng', published: 'Đã đăng', partial: 'Thành công một phần' }
+const errors: Record<string, string> = {
+  agent_disabled: 'AI Agent chưa được bật trên máy chủ.', agent_forbidden: 'Agent đã tắt hoặc không có quyền.',
+  publishing_disabled: 'Chế độ đăng tự động chưa được bật.', resource_not_found: 'Không tìm thấy dữ liệu trong workspace.',
+  invalid_input: 'Thông tin chưa hợp lệ.', invalid_draft: 'Bản nháp chưa hợp lệ. Hãy kiểm tra nội dung và độ dài.',
+  conflict: 'Dữ liệu đã thay đổi. Vui lòng tải lại.', daily_limit: 'Đã đạt giới hạn chiến dịch trong 24 giờ.',
+  stale_product: 'Sản phẩm đã thay đổi. Hãy tạo chiến dịch mới.', invalid_pages: 'Fanpage không hợp lệ hoặc đã mất kết nối.',
+  invalid_schedule: 'Lịch đăng không hợp lệ.', site_unavailable: 'Website phải được xuất bản, có HTTPS và sản phẩm còn bán.',
+  ai_failed: 'Nhà cung cấp AI chưa phản hồi thành công.', ai_unconfigured: 'Chưa cấu hình nhà cung cấp AI.',
+  lease_expired: 'Tiến trình hết thời gian xử lý.'
+}
+const actions: Record<string, string> = { auto_created: 'Tự động tạo chiến dịch', created: 'Tạo chiến dịch', generation_started: 'Bắt đầu tạo nội dung', generation_ready: 'Tạo bản nháp thành công', generation_failed: 'Tạo bản nháp thất bại', generation_cancelled: 'Đã dừng tạo nội dung', draft_edited: 'Lưu bản nháp', approved_scheduled: 'Duyệt và lên lịch', retry_requested: 'Yêu cầu thử lại', cancelled: 'Đã hủy' }
+const statusText = (s: string) => statuses[s] || s
+const dateText = (s: string) => new Date(s).toLocaleString()
+function showError(e: any) { error.value = errors[e?.response?.data?.code] || 'Không thể hoàn tất thao tác. Vui lòng thử lại.' }
+async function perform(fn: () => Promise<void>) {
+  if (busy.value) return
+  busy.value = true; error.value = ''
+  try { await fn() } catch (e) { showError(e) } finally { busy.value = false }
+}
+async function loadProfile() {
+  const { data } = await api.get('/agents/profile')
+  profile.value = data.profile; voice.value = data.profile.brand_voice || ''; autoDraft.value = !!data.profile.auto_draft
+  available.value = data.available; publishAvailable.value = data.publish_available; dailyLimit.value = data.daily_limit
+}
+async function list() { campaigns.value = (await api.get('/agents/campaigns')).data.campaigns || [] }
+async function loadProducts(keep = false) {
+  const current = ++productVersion
+  const wanted = keep ? product.value : 0
+  product.value = 0; products.value = []
+  if (!site.value) return
+  try {
+    const { data } = await api.get('/storefront/sites/' + site.value + '/products', { params: { lite: 1 } })
+    if (current !== productVersion || stopped) return
+    products.value = data.products || []
+    if (products.value.some(p => p.id === wanted)) product.value = wanted
+  } catch (e) { if (current === productVersion) showError(e) }
+}
+watch(site, () => { void loadProducts() })
+watch(dirty, () => { reviewed.value = false })
+watch([selectedPages, schedule, gap, applySEO], () => { reviewed.value = false }, { deep: true })
+async function fetchDetail(id: number, replaceDraft = false) {
+  const version = ++detailVersion
+  const { data } = await api.get<Detail>('/agents/campaigns/' + id)
+  if (selected.value !== id || stopped || version !== detailVersion) return
+  const changed = detail.value?.campaign.revision !== data.campaign.revision
+  // Giữ nội dung đang nhập; nếu revision đổi ở tab khác, server từ chối duyệt/lưu cũ.
+  if (replaceDraft || (!dirty.value && (changed || !draft.value))) {
+    reviewed.value = false
+    draft.value = data.draft
+    snapshot.value = JSON.stringify(data.draft)
+  }
+  if (dirty.value && changed && detail.value) {
+    detail.value = { ...data, campaign: { ...data.campaign, revision: detail.value.campaign.revision } }
+  } else detail.value = data
+}
+async function open(id: number) {
+  if (dirty.value && !window.confirm('Bỏ các chỉnh sửa chưa lưu?')) return
+  selected.value = id; detail.value = null; draft.value = null; snapshot.value = ''
+  reviewed.value = false; selectedPages.value = []; applySEO.value = false
+  await fetchDetail(id, true)
+}
+async function refresh() {
+  if (busy.value || polling || dirty.value || stopped) return
+  polling = true
+  try {
+    await list()
+    if (selected.value && !dirty.value && !busy.value) await fetchDetail(selected.value)
+  } catch { /* Không ghi đè lỗi của thao tác người dùng */ } finally { polling = false }
+}
+async function setProfile(enabled: boolean) {
+  if (!write.value) return
+  if (dirty.value && !window.confirm('Bỏ các chỉnh sửa chưa lưu?')) return
+  if (!enabled && !window.confirm('Tắt Agent sẽ hủy các chiến dịch và bài chưa đăng. Bài đang gửi có thể đã được đăng. Tiếp tục?')) return
+  await perform(async () => {
+    const { data } = await api.put('/agents/profile', { enabled, brand_voice: voice.value, auto_draft: autoDraft.value })
+    profile.value = data.profile; await list(); if (selected.value) await fetchDetail(selected.value, true)
+  })
+}
+async function create() {
+  if (!write.value || !profile.value.enabled || !site.value || !product.value) return
+  if (dirty.value && !window.confirm('Bỏ các chỉnh sửa chưa lưu?')) return
+  const signature = JSON.stringify([site.value, product.value, goal.value])
+  if (signature !== requestSignature || !requestKey) {
+    requestKey = globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2)
+    requestSignature = signature
+  }
+  await perform(async () => {
+    const { data } = await api.post('/agents/campaigns', { site_id: site.value, product_id: product.value, goal: goal.value, request_key: requestKey })
+    requestKey = ''; requestSignature = ''
+    snapshot.value = JSON.stringify(draft.value)
+    await open(data.campaign.id); await list()
+  })
+}
+async function save() {
+  if (!canEdit.value || !draft.value || !detail.value) return
+  await perform(async () => {
+    await api.put('/agents/campaigns/' + selected.value + '/draft', { revision: detail.value!.campaign.revision, draft: draft.value })
+    reviewed.value = false; await fetchDetail(selected.value, true)
+  })
+}
+async function approve() {
+  if (!canApprove.value || !detail.value || !draft.value) return
+  const at = new Date(schedule.value)
+  if (!Number.isFinite(at.getTime())) { error.value = errors.invalid_schedule!; return }
+  if (!window.confirm('Duyệt nội dung đã lưu và tạo lịch đăng thật trên các Fanpage được chọn?')) return
+  await perform(async () => {
+    await api.post('/agents/campaigns/' + selected.value + '/approve', { revision: detail.value!.campaign.revision, page_ids: selectedPages.value, start_at: at.toISOString(), gap_minutes: Number(gap.value), apply_seo: applySEO.value })
+    reviewed.value = false; await fetchDetail(selected.value, true); await list()
+  })
+}
+async function action(name: 'cancel' | 'retry') {
+  if (!selected.value) return
+  if (name === 'cancel' && !window.confirm('Hủy chiến dịch và các bài đang chờ đăng? Không thể thu hồi bài đã gửi.')) return
+  await perform(async () => {
+    await api.post('/agents/campaigns/' + selected.value + '/' + name)
+    await fetchDetail(selected.value, true); await list()
+  })
+}
+onMounted(async () => {
+  const d = new Date(Date.now() + 60 * 60 * 1000)
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset())
+  schedule.value = d.toISOString().slice(0, 16)
+  try {
+    await loadProfile()
+    if (available.value) {
+      await list()
+      sites.value = (await api.get('/storefront/sites')).data.sites || []
+      await loadProducts(true)
+      if (auth.can('posts')) pages.value = ((await api.get('/posts')).data.pages || []).filter((p: FacebookPageItem) => p.is_connected)
+    } else await list().catch(() => {})
+  } catch (e) { showError(e) } finally { loading.value = false }
+  if (!stopped) timer = setInterval(() => {
+    const active = campaigns.value.some(c => c.status === 'queued' || c.status === 'generating')
+    const upcoming = detail.value?.posts.some(p => p.status === 'processing' || (p.status === 'pending' && new Date(p.scheduled_at).getTime() <= Date.now() + 60000))
+    if (active || upcoming) void refresh()
+  }, 6000)
+})
+onUnmounted(() => { stopped = true; if (timer) clearInterval(timer) })
+</script>
+
+<template>
+  <main class="min-h-dvh bg-slate-50 p-4 text-slate-900 md:p-8">
+    <header class="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <div><router-link to="/" class="text-sm text-slate-500 hover:underline">← Tổng quan</router-link><h1 class="mt-2 text-2xl font-extrabold">AI Agent</h1><p class="mt-1 text-sm text-slate-500">Tạo nội dung bán hàng từ sản phẩm và lên lịch sau khi duyệt.</p></div>
+      <span class="rounded-full px-3 py-1 text-xs font-bold" :class="profile.enabled && available ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'">{{ profile.enabled && available ? 'Đang bật' : 'Đang tắt' }}</span>
+    </header>
+    <p v-if="error" role="alert" class="mb-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{{ error }}</p>
+    <p v-if="loading" class="text-sm text-slate-500">Đang tải...</p>
+    <div v-else class="space-y-5">
+      <section class="rounded-2xl border border-slate-200 bg-white p-5">
+        <h2 class="font-bold">Cài đặt Agent</h2>
+        <p v-if="!available" class="mt-2 text-sm text-amber-700">AI Agent chưa được bật trên máy chủ.</p>
+        <p v-if="available && !publishAvailable" class="mt-2 text-sm text-amber-700">Chế độ bản nháp: chưa được phép đăng Fanpage.</p>
+        <label class="mt-4 block text-sm font-semibold">Giọng thương hiệu
+          <textarea v-model="voice"  :disabled="!write || busy" maxlength="1000" rows="2" class="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm" placeholder="Ví dụ: thân thiện, ngắn gọn, trung thực." />
+        </label>
+        <label class="mt-3 flex items-start gap-2 text-sm"><input v-model="autoDraft" type="checkbox" class="mt-1" :disabled="!write || busy" /> Tự tạo bản nháp khi thêm sản phẩm đang bán hoặc bật sản phẩm trên website đã xuất bản.</label>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <button :disabled="!write || busy" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" @click="setProfile(true)">{{ profile.enabled ? 'Lưu cài đặt' : 'Bật Agent' }}</button>
+          <button v-if="profile.enabled" :disabled="!write || busy" class="rounded-lg border border-rose-300 px-4 py-2 text-sm font-bold text-rose-700 disabled:opacity-50" @click="setProfile(false)">Tắt Agent và hủy lịch</button>
+        </div>
+      </section>
+      <section class="rounded-2xl border border-slate-200 bg-white p-5">
+        <h2 class="font-bold">Tạo chiến dịch sản phẩm</h2>
+        <p class="mt-1 text-xs text-slate-500">Giới hạn {{ dailyLimit }} chiến dịch / 24 giờ.</p>
+        <div class="mt-4 grid gap-3 md:grid-cols-3">
+          <label class="text-sm font-semibold">Website
+            <select v-model="site" :disabled="busy" class="mt-1 block w-full rounded-lg border border-slate-300 p-2 font-normal"><option :value="0">Chọn website</option><option v-for="s in sites" :key="s.id" :value="s.id" data-i18n="skip">{{ s.site_title }}</option></select>
+          </label>
+          <label class="text-sm font-semibold">Sản phẩm
+            <select v-model="product" :disabled="busy || !site" class="mt-1 block w-full rounded-lg border border-slate-300 p-2 font-normal"><option :value="0">Chọn sản phẩm</option><option v-for="p in products" :key="p.id" :value="p.id" data-i18n="skip">{{ p.name }}</option></select>
+          </label>
+          <label class="text-sm font-semibold">Mục tiêu
+            <select v-model="goal" :disabled="busy" class="mt-1 block w-full rounded-lg border border-slate-300 p-2 font-normal"><option value="sales">Bán hàng</option><option value="awareness">Nhận diện thương hiệu</option><option value="messages">Tăng tin nhắn</option></select>
+          </label>
+        </div>
+        <button :disabled="!write || !profile.enabled || !product || busy" class="mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" @click="create">Tạo bản nháp bằng AI</button>
+      </section>
+      <div class="grid items-start gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
+        <section class="rounded-2xl border border-slate-200 bg-white p-4">
+          <div class="mb-3 flex items-center justify-between gap-2"><h2 class="font-bold">Chiến dịch</h2><button :disabled="dirty || busy" class="text-xs font-semibold text-emerald-700 disabled:opacity-50" @click="refresh">Tải lại</button></div>
+          <p v-if="!campaigns.length" class="text-sm text-slate-500">Chưa có chiến dịch.</p>
+          <button v-for="c in campaigns" :key="c.id" :disabled="busy" class="mb-2 block w-full rounded-lg border p-3 text-left text-sm" :class="selected === c.id ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200'" @click="perform(() => open(c.id))">
+            <span data-i18n="skip" class="block font-bold">{{ c.product_name }}</span><span class="mt-1 block text-xs text-slate-600">{{ statusText(c.status) }} · #{{ c.id }}</span>
+          </button>
+        </section>
+        <section v-if="detail" class="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div><h2 data-i18n="skip" class="font-bold">{{ detail.campaign.product_name }}</h2><p class="text-xs text-slate-500">{{ statusText(detail.campaign.status) }} · #{{ detail.campaign.id }}</p></div>
+            <div class="flex gap-2">
+              <button v-if="write && profile.enabled && detail.campaign.status === 'failed' && detail.campaign.attempts < 2" :disabled="busy" class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold" @click="action('retry')">Thử lại</button>
+              <button v-if="auth.isOwner && !auth.viewing && ['queued','generating','ready','scheduled','failed'].includes(detail.campaign.status)" :disabled="busy" class="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700" @click="action('cancel')">Hủy chiến dịch</button>
+            </div>
+          </div>
+          <p v-if="detail.campaign.error_code" class="mt-3 text-sm text-rose-600">{{ errors[detail.campaign.error_code] || detail.campaign.error_code }}</p>
+          <p v-if="['queued','generating'].includes(detail.campaign.status)" class="mt-4 rounded-lg bg-slate-50 p-3 text-sm">Agent đang xử lý. Bạn có thể quay lại sau.</p>
+          <div v-if="draft" class="mt-5 space-y-4">
+            <h3 class="font-bold">Bản nháp cần kiểm tra</h3>
+            <fieldset :disabled="!canEdit || busy" class="space-y-3">
+              <label class="block text-sm font-semibold">Mô tả sản phẩm<textarea v-model="draft.description" data-i18n="skip" maxlength="4000" rows="4" class="mt-1 block w-full rounded-lg border border-slate-300 p-2 font-normal" /></label>
+              <label class="block text-sm font-semibold">Tiêu đề SEO<input v-model="draft.seo_title" data-i18n="skip" maxlength="160" class="mt-1 block w-full rounded-lg border border-slate-300 p-2 font-normal" /></label>
+              <label class="block text-sm font-semibold">Mô tả SEO<textarea v-model="draft.seo_description" data-i18n="skip" maxlength="320" rows="2" class="mt-1 block w-full rounded-lg border border-slate-300 p-2 font-normal" /></label>
+              <label v-for="(_, i) in draft.posts" :key="i" class="block text-sm font-semibold">Bài đăng {{ i + 1 }}<textarea v-model="draft.posts[i]" data-i18n="skip" maxlength="2000" rows="4" class="mt-1 block w-full rounded-lg border border-slate-300 p-2 font-normal" /></label>
+              <h4 class="text-sm font-semibold">Câu hỏi thường gặp (FAQ)</h4>
+              <div v-for="(f, i) in draft.faq" :key="i" class="space-y-2 rounded-lg bg-slate-50 p-3">
+                <input v-model="f.question" aria-label="Câu hỏi" maxlength="300" class="block w-full rounded-lg border border-slate-300 p-2 text-sm" />
+                <textarea v-model="f.answer" aria-label="Câu trả lời" maxlength="900" rows="2" class="block w-full rounded-lg border border-slate-300 p-2 text-sm" />
+              </div>
+              <label class="block text-sm font-semibold">Kịch bản video<textarea v-model="draft.video_script" data-i18n="skip" maxlength="3000" rows="5" class="mt-1 block w-full rounded-lg border border-slate-300 p-2 font-normal" /></label>
+            </fieldset>
+            <button v-if="canEdit" :disabled="busy || !dirty" class="rounded-lg border border-emerald-700 px-4 py-2 text-sm font-bold text-emerald-700 disabled:opacity-50" @click="save">Lưu bản nháp</button>
+            <div v-if="canEdit" class="space-y-3 rounded-xl border border-slate-200 p-4">
+              <h3 class="font-bold">Duyệt và lên lịch</h3>
+              <p class="text-xs text-slate-500">Chỉ các bài đăng và SEO được chọn có hiệu lực. FAQ, mô tả và kịch bản video vẫn là bản nháp.</p>
+              <p v-if="!publishAvailable || !auth.can('posts')" class="text-sm text-amber-700">Chế độ đăng tự động chưa được bật.</p>
+              <fieldset :disabled="busy || !publishAvailable || !auth.can('posts')" class="space-y-3">
+                <div class="text-sm font-semibold">Fanpage (tối đa 5)</div>
+                <p v-if="!pages.length" class="text-sm text-slate-500">Chưa có Fanpage kết nối.</p>
+                <label v-for="p in pages" :key="p.page_id" class="flex items-center gap-2 text-sm">
+                  <input v-model="selectedPages" type="checkbox" :value="p.page_id" :disabled="selectedPages.length >= 5 && !selectedPages.includes(p.page_id)" /><span data-i18n="skip">{{ p.name }}</span>
+                </label>
+                <label class="block text-sm font-semibold">Thời điểm đăng đầu tiên (giờ máy bạn)<input v-model="schedule" type="datetime-local" class="mt-1 block w-full rounded-lg border border-slate-300 p-2" /></label>
+                <label class="block text-sm font-semibold">Khoảng cách giữa các bài (phút)<input v-model.number="gap" type="number" min="60" max="1440" class="mt-1 block w-full rounded-lg border border-slate-300 p-2" /></label>
+                <label class="flex items-center gap-2 text-sm"><input v-model="applySEO" type="checkbox" /> Cập nhật tiêu đề và mô tả SEO sản phẩm</label>
+                <label class="flex items-start gap-2 text-sm"><input v-model="reviewed" class="mt-1" type="checkbox" :disabled="dirty" /> Tôi đã kiểm tra nội dung, Fanpage, thời gian và đồng ý đăng.</label>
+              </fieldset>
+              <button :disabled="!canApprove || busy" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" @click="approve">Xác nhận lên lịch</button>
+            </div>
+          </div>
+          <div v-if="detail.posts.length" class="mt-5 space-y-2 border-t border-slate-200 pt-4">
+            <h3 class="font-bold">Lịch đăng Fanpage</h3>
+            <div v-for="p in detail.posts" :key="p.id" class="rounded-lg border border-slate-200 p-3 text-sm">
+              <p class="font-semibold">{{ dateText(p.scheduled_at) }} · {{ statusText(p.status) }}</p>
+              <p class="text-xs text-slate-500">Thành công: {{ p.success_count }} · Lỗi: {{ p.failed_count }}</p>
+              <p data-i18n="skip" class="mt-2 whitespace-pre-wrap break-words">{{ p.content }}</p>
+            </div>
+          </div>
+          <div v-if="detail.audit.length" class="mt-5 space-y-2 border-t border-slate-200 pt-4">
+            <h3 class="font-bold">Nhật ký hoạt động</h3>
+            <p v-for="a in detail.audit" :key="a.id" class="text-xs text-slate-600">{{ dateText(a.created_at) }} · {{ actions[a.action] || a.action }}</p>
+          </div>
+        </section>
+        <section v-else class="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">Chọn một chiến dịch để xem tiến trình và duyệt nội dung.</section>
+      </div>
+    </div>
+  </main>
+</template>

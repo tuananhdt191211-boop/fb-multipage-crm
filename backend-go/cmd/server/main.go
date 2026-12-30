@@ -116,6 +116,10 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 
 	// Phân quyền theo khách hàng: chuẩn hoá vai trò, giao dữ liệu dùng chung trước đây cho admin (idempotent)
 	handlers.MigrateTenancy(db)
+	agentHandler := handlers.NewAgentHandler(db, cfg, aiHandler)
+ storefrontHandler.Agent = agentHandler
+ salesAgentHandler := handlers.NewSalesAgentHandler(db,cfg,agentHandler,inboxHandler)
+ webhookHandler.Sales = salesAgentHandler
 	jwt := middleware.JWTAuth(cfg.JWTSecret)
 	tenant := middleware.Tenancy(db, true)         // dùng được header X-Workspace (admin xem như khách, chỉ đọc)
 	tenantNoView := middleware.Tenancy(db, false) // route quản trị: không "xem như khách"
@@ -298,6 +302,19 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		teamGroup.DELETE("/:id", customerHandler.DeleteStaff)
 	}
 
+	// Product Launch Agent: owner-only, xem như khách chỉ đọc.
+	agentGroup := r.Group("/api/v1/agents", jwt, tenant, middleware.OwnerOnly(), middleware.RequireFeature(models.FeatureAgents), middleware.RequireFeature(models.FeatureSites), middleware.RequireFeature(models.FeatureAI))
+	{
+		agentGroup.GET("/profile", agentHandler.Profile)
+		agentGroup.PUT("/profile", agentHandler.SaveProfile)
+		agentGroup.GET("/campaigns", agentHandler.List)
+		agentGroup.POST("/campaigns", agentHandler.Create)
+		agentGroup.GET("/campaigns/:id", agentHandler.Detail)
+		agentGroup.PUT("/campaigns/:id/draft", agentHandler.SaveDraft)
+		agentGroup.POST("/campaigns/:id/retry", agentHandler.Retry)
+		agentGroup.POST("/campaigns/:id/cancel", agentHandler.Cancel)
+		agentGroup.POST("/campaigns/:id/approve", middleware.RequireFeature(models.FeaturePosts), agentHandler.Approve)
+	}
 	// Route gộp và quản lý Fanpage Facebook
 	pagesGroup := r.Group("/api/v1/pages", jwt, tenant)
 	pageWrite := []gin.HandlerFunc{middleware.RequireFeature(models.FeaturePages), middleware.OwnerOnly()}
@@ -313,6 +330,13 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 
 	inboxGroup := r.Group("/api/v1/inbox", jwt, tenant, middleware.RequireFeature(models.FeatureInbox))
 	{
+        // Sales Agent là nhóm mới; các route Inbox/AI hiện có vẫn giữ nguyên.
+        sales := inboxGroup.Group("", middleware.RequireFeature(models.FeatureAgents), middleware.RequireFeature(models.FeatureSites), middleware.RequireFeature(models.FeatureAI))
+        sales.PUT("/sales/pages/:page_id", middleware.OwnerOnly(), salesAgentHandler.SaveSetting)
+        sales.GET("/conversations/:id/sales", salesAgentHandler.Status)
+        sales.POST("/conversations/:id/sales/generate", salesAgentHandler.Generate)
+        sales.POST("/conversations/:id/sales/send", salesAgentHandler.ApproveAndSend)
+        sales.POST("/conversations/:id/sales/discard", salesAgentHandler.Discard)
 		inboxGroup.GET("/rev", inboxHandler.InboxRev) // "có tin mới chưa?" — đọc từ RAM, không chạm database
 		inboxGroup.GET("/conversations", inboxHandler.ListConversations)
 		inboxGroup.POST("/sync", inboxHandler.SyncMessages)

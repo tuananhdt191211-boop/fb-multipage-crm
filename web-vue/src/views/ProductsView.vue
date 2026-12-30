@@ -22,6 +22,8 @@ import type { AdminCategory } from '../lib/categories'
 import { fromRows, rebuildVariants, toPayload, validateVariants, type VariantDefaults } from '../lib/variants'
 import type { AdminProduct, AdminProductLite, AdminVariant, ProductOption, Site } from '../types/store'
 
+import { useAuthStore } from '../stores/auth.stores'
+const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 const siteId = computed(() => String(route.params.id || ''))
@@ -516,7 +518,8 @@ onMounted(() => {
               </div>
             </div>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <router-link v-if="auth.isOwner && !auth.viewing && auth.can('agents') && auth.can('ai') && auth.can('sites')" :to="{ path: '/agents', query: { site: siteId, product: p.id } }" class="rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100">AI Agent</router-link>
             <button class="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold hover:bg-slate-50" @click="toggleActive(p)">
               {{ p.is_active ? 'Đang bán' : 'Đã ẩn' }}
             </button>

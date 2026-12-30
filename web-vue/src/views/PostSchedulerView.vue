@@ -32,6 +32,7 @@ import type { FacebookPageItem } from '../types/page'
 
 interface ScheduledPostItem {
   id: number
+  agent_campaign_id?: number
   content: string
   media_type: 'none' | 'image' | 'video'
   media_url: string
@@ -39,7 +40,7 @@ interface ScheduledPostItem {
   page_ids_json: string
   page_names_json: string
   scheduled_at: string
-  status: 'pending' | 'processing' | 'published' | 'partial' | 'failed'
+  status: 'pending' | 'processing' | 'published' | 'partial' | 'failed' | 'cancelled'
   success_count: number
   failed_count: number
   publish_results: string
@@ -1618,7 +1619,7 @@ onMounted(() => {
                           ? `Đã đăng (${post.success_count} Page)`
                           : post.status === 'partial'
                             ? `Xong ${post.success_count}, lỗi ${post.failed_count}`
-                            : 'Đăng thất bại'
+                            : post.status === 'cancelled' ? 'Đã hủy' : 'Đăng thất bại'
                   }}
                 </span>
 
@@ -1655,7 +1656,7 @@ onMounted(() => {
 
               <div class="flex items-center justify-end gap-2 pt-1 border-t border-slate-200/70">
                 <button
-                  v-if="post.status === 'pending' || post.status === 'failed'"
+                  v-if="!post.agent_campaign_id && (post.status === 'pending' || post.status === 'failed')"
                   type="button"
                   @click="handlePublishNow(post.id)"
                   :disabled="publishingID === post.id"
@@ -1665,7 +1666,9 @@ onMounted(() => {
                   <span>{{ publishingID === post.id ? 'Đang đăng...' : 'Đăng ngay' }}</span>
                 </button>
 
+                <router-link v-if="post.agent_campaign_id" to="/agents" class="text-xs font-bold text-emerald-700">AI Agent</router-link>
                 <button
+                  v-else
                   type="button"
                   @click="handleDelete(post.id)"
                   class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-red-200 hover:text-red-600 cursor-pointer"

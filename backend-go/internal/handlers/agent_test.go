@@ -1,0 +1,93 @@
+package handlers
+
+import (
+ "encoding/json"
+ "fmt"
+ "net/http"
+ "testing"
+ "time"
+
+ "fb-multipage-crm/internal/config"
+ "fb-multipage-crm/internal/models"
+ "fb-multipage-crm/internal/agents"
+ "github.com/gin-gonic/gin"
+)
+
+// Chạy với TEST_DATABASE_URL trỏ tới DB thử nghiệm (_test). Không chạy worker hoặc gọi AI/Meta thật.
+func TestAgentCampaignLifecycle(t *testing.T) {
+ e:=newProductEnv(t)
+ db:=e.db
+ if err:=db.AutoMigrate(&models.User{},&models.FacebookPage{},&models.ScheduledPost{},&models.AgentProfile{},&models.AgentCampaign{},&models.AgentAudit{});err!=nil {t.Fatal(err)}
+ t.Setenv("PAGEPILOT_AGENT_ENABLED","true")
+ t.Setenv("PAGEPILOT_AGENT_PUBLISH_ENABLED","false")
+ u:=models.User{FullName:"Agent test",Email:fmt.Sprintf("agent-%d@example.test",time.Now().UnixNano()),SystemRole:models.RoleCustomer,IsActive:true}
+ if err:=db.Create(&u).Error;err!=nil {t.Fatal(err)}
+ ws:=uint(u.ID)
+ t.Cleanup(func(){
+  db.Where("workspace_id = ?",ws).Delete(&models.AgentAudit{})
+  db.Where("workspace_id = ?",ws).Delete(&models.ScheduledPost{})
+  db.Where("workspace_id = ?",ws).Delete(&models.AgentCampaign{})
+  db.Where("workspace_id = ?",ws).Delete(&models.AgentProfile{})
+  db.Where("workspace_id = ?",ws).Delete(&models.FacebookPage{})
+  db.Delete(&u)
+ })
+ if err:=db.Model(&e.sf).Update("user_id",ws).Error;err!=nil {t.Fatal(err)}
+ p:=models.Product{StorefrontID:e.sf.ID,UserID:ws,Name:"Áo khoác thử",Description:"Áo khoác",IsActive:true,Stock:10}
+ if err:=db.Create(&p).Error;err!=nil {t.Fatal(err)}
+ page:=models.FacebookPage{WorkspaceID:ws,PageID:fmt.Sprintf("agent-page-%d",u.ID),Name:"Page thử",EncryptedPageToken:"not-a-real-token",IsConnected:true}
+ if err:=db.Create(&page).Error;err!=nil {t.Fatal(err)}
+ h:=&AgentHandler{DB:db,Cfg:&config.Config{FrontendURL:"https://example.test"},ready:true,wake:newWaker()}
+ g:=e.r.Group("/agent-test",func(c *gin.Context){c.Set("user_id",u.ID)})
+ g.PUT("/profile",h.SaveProfile)
+ g.POST("/campaigns",h.Create)
+ g.POST("/campaigns/:id/approve",h.Approve)
+ g.PUT("/campaigns/:id/draft",h.SaveDraft)
+ g.POST("/campaigns/:id/cancel",h.Cancel)
+ foreign:=e.r.Group("/agent-foreign",func(c *gin.Context){c.Set("user_id",u.ID+10000000)})
+ foreign.GET("/campaigns/:id",h.Detail)
+ path:="/agent-test"
+ call:=func(method,url string,body any,want int) map[string]any {
+  t.Helper()
+  w,result:=e.do(method,url,body)
+  if w.Code!=want {t.Fatalf("%s %s: got %d want %d: %s",method,url,w.Code,want,w.Body.String())}
+  return result
+ }
+ create:=gin.H{"site_id":e.sf.ID,"product_id":p.ID,"goal":"sales","request_key":"agent-test-request"}
+ call(http.MethodPost,path+"/campaigns",create,403)
+ call(http.MethodPut,path+"/profile",gin.H{"enabled":true,"brand_voice":"Thân thiện"},200)
+ out:=call(http.MethodPost,path+"/campaigns",create,202)
+ id:=uint(out["campaign"].(map[string]any)["id"].(float64))
+ again:=call(http.MethodPost,path+"/campaigns",create,202)
+ if uint(again["campaign"].(map[string]any)["id"].(float64))!=id {t.Fatal("duplicate campaign")}
+ uri:=fmt.Sprintf("%s/campaigns/%d",path,id)
+ call(http.MethodGet,fmt.Sprintf("/agent-foreign/campaigns/%d",id),nil,404)
+ d:=agents.Draft{Description:"Áo khoác",SEOTitle:"Áo khoác",SEODescription:"Xem áo khoác",Posts:[]string{"Khám phá áo khoác"},FAQ:[]agents.FAQ{{Question:"Mua ở đâu?",Answer:"Xem trang sản phẩm"}},VideoScript:"Giới thiệu áo khoác"}
+ raw,_:=json.Marshal(d)
+ if err:=db.Model(&models.AgentCampaign{}).Where("id = ?",id).Updates(map[string]any{"status":"ready","revision":1,"draft_json":string(raw)}).Error;err!=nil {t.Fatal(err)}
+ call(http.MethodPut,uri+"/draft",gin.H{"revision":0,"draft":d},409)
+ call(http.MethodPut,uri+"/draft",gin.H{"revision":1,"draft":d},200)
+ approve:=gin.H{"revision":2,"page_ids":[]string{page.PageID},"start_at":time.Now().Add(time.Hour).UTC().Format(time.RFC3339),"gap_minutes":60,"apply_seo":true}
+ call(http.MethodPost,uri+"/approve",approve,503)
+ t.Setenv("PAGEPILOT_AGENT_PUBLISH_ENABLED","true")
+ approve["page_ids"]=[]string{"foreign-page"}
+ call(http.MethodPost,uri+"/approve",approve,400)
+ approve["page_ids"]=[]string{page.PageID}
+ call(http.MethodPost,uri+"/approve",approve,200)
+ call(http.MethodPost,uri+"/approve",approve,409)
+ var posts []models.ScheduledPost
+ if err:=db.Where("agent_campaign_id = ?",id).Find(&posts).Error;err!=nil || len(posts)!=1 {t.Fatalf("expected exactly one scheduled post, got %v %v",len(posts),err)}
+ if !agentPostAllowed(db,posts[0]) {t.Fatal("approved post should be allowed")}
+ call(http.MethodPost,uri+"/cancel",nil,200)
+ if agentPostAllowed(db,posts[0]) {t.Fatal("cancelled post allowed")}
+ if err:=db.First(&posts[0],posts[0].ID).Error;err!=nil || posts[0].Status!="cancelled" {t.Fatal("scheduled post not cancelled",err)}
+ h.AutoDraft(ws,e.sf.ID,p.ID,u.ID) // chưa opt-in
+ var n int64
+ db.Model(&models.AgentCampaign{}).Where("workspace_id = ?",ws).Count(&n)
+ if n!=1 {t.Fatal("auto draft without opt-in")}
+ call(http.MethodPut,path+"/profile",gin.H{"enabled":true,"auto_draft":true,"brand_voice":"Thân thiện"},200)
+ h.AutoDraft(ws,e.sf.ID,p.ID,u.ID)
+ h.AutoDraft(ws,e.sf.ID,p.ID,u.ID)
+ db.Model(&models.AgentCampaign{}).Where("workspace_id = ?",ws).Count(&n)
+ if n!=2 {t.Fatalf("expected one automatic campaign; total=%d",n)}
+
+}

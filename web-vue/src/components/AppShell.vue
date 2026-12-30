@@ -60,6 +60,7 @@ const items = computed(() => {
     { label: 'Fanpage', path: '/pages', icon: Layers, feature: 'pages' }
   ]
   const list = all.filter((i) => !i.feature || auth.can(i.feature))
+  if (auth.isOwner && auth.can('agents') && auth.can('ai') && auth.can('sites')) list.push({ label: 'AI Agent', path: '/agents', icon: Bot })
   if (auth.isOwner || auth.viewing) list.push({ label: 'Quảng cáo', path: '/ads', icon: Megaphone })
   if (auth.isAdmin && !auth.viewing) list.push({ label: 'Khách hàng', path: '/admin/customers', icon: Users })
   else if (auth.isOwner) list.push({ label: 'Nhân viên', path: '/team', icon: Users })

@@ -2,7 +2,7 @@
 export type SystemRole = 'admin' | 'customer' | 'staff'
 
 // Các trang có thể bật / tắt cho từng tài khoản
-export type Feature = 'pages' | 'inbox' | 'ai' | 'posts' | 'competitors' | 'broadcasts' | 'sites'
+export type Feature = 'pages' | 'inbox' | 'ai' | 'posts' | 'competitors' | 'broadcasts' | 'sites' | 'agents'
 
 export const FEATURE_LABELS: Record<Feature, string> = {
   pages: 'Fanpage',
@@ -11,7 +11,8 @@ export const FEATURE_LABELS: Record<Feature, string> = {
   posts: 'Lên lịch đăng bài',
   competitors: 'Phân tích đối thủ',
   broadcasts: 'CSKH tự động (chăm sóc khách cũ)',
-  sites: 'Website bán hàng'
+  sites: 'Website bán hàng',
+  agents: 'AI Agent'
 }
 
 export const ALL_FEATURES = Object.keys(FEATURE_LABELS) as Feature[]

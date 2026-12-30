@@ -17,6 +17,7 @@ import (
 )
 
 type StorefrontHandler struct {
+ Agent *AgentHandler // tùy chọn, chỉ xếp hàng nháp sau khi sản phẩm được lưu
 	DB  *gorm.DB
 	Cfg *config.Config
 	AI  *AIHandler // dùng để dịch website bằng AI (gán trong main.go)

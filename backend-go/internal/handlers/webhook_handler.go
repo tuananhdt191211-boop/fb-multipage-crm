@@ -20,6 +20,7 @@ import (
 )
 
 type WebhookHandler struct {
+ Sales *SalesAgentHandler // tùy chọn mới; không thay đổi luồng AI/mẫu cũ
 	DB          *gorm.DB
 	Cfg         *config.Config
 	AI          *AIHandler
@@ -73,6 +74,8 @@ func (h *WebhookHandler) HandleWebhook(c *gin.Context) {
 		return
 	}
 
+ // Chỉ Sales Agent tin sự kiện đã ký. Giữ nguyên đường xử lý cũ để không đổi hành vi tích hợp hiện hữu.
+ salesSigned:=h.Sales!=nil && h.Sales.acceptsWebhook(c.GetHeader("X-Hub-Signature-256"),body)
 	var payload struct {
 		Object string `json:"object"`
 		Entry  []struct {
@@ -214,7 +217,9 @@ func (h *WebhookHandler) HandleWebhook(c *gin.Context) {
 					qrPayload = strings.TrimSpace(event.Message.QuickReply.Payload)
 				}
 
-				h.handleCustomerInteraction(page, customerPSID, event.Message.MID, content, qrPayload, attURL, attType)
+				var salesAt time.Time
+ if salesSigned && event.Recipient.ID==pageID && event.Timestamp>0 && event.Message.MID!="" && event.Message.Text!="" {salesAt=time.UnixMilli(event.Timestamp)}
+ h.handleCustomerInteraction(page, customerPSID, event.Message.MID, content, qrPayload, attURL, attType,salesAt)
 			}
 		}
 	}()
@@ -229,6 +234,7 @@ func (h *WebhookHandler) handleCustomerInteraction(
 	actionPayload string,
 	attURL string,
 	attType string,
+ salesReceived ...time.Time,
 ) {
 	now := time.Now()
 	var conv models.Conversation
@@ -268,7 +274,7 @@ func (h *WebhookHandler) handleCustomerInteraction(
 			AttachmentType: attType,
 			SentAt:         now,
 		}
-		_ = h.DB.Create(&customerMsg).Error
+		salesStored := h.DB.Create(&customerMsg).Error == nil
 
 		// Kiểm tra nếu khách bấm "Ngừng nhận tin" hoặc nhắn từ khóa từ chối broadcast
 		normalized := strings.ToLower(strings.TrimSpace(content))
@@ -296,6 +302,11 @@ func (h *WebhookHandler) handleCustomerInteraction(
 			`UPDATE conversations SET is_unsubscribed = FALSE, last_customer_message_at = NOW() WHERE id = ?`,
 			conv.ID,
 		).Error
+
+  // Không chặn hoặc tắt AI Auto/mẫu cũ. Hook chỉ xếp hàng NHÁP, không gửi tin.
+  if h.Sales!=nil && salesStored && len(salesReceived)>0 && !salesReceived[0].IsZero() {
+   go h.Sales.OnIncoming(page,conv,customerMsg,salesReceived[0])
+  }
 
 		// Ưu tiên tự động trả lời ngay lập tức bằng tin nhắn mẫu đã lưu nếu khớp từ khóa
 		if sentTemplate := h.tryAutoReplyWithSavedTemplate(page, &conv, content); sentTemplate {
