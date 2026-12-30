@@ -85,6 +85,12 @@ const appRoutes: RouteRecordRaw[] = [
   meta: { requiresAuth: true, feature: 'posts' }
 },
 {
+  path: '/quet-bai',
+  name: 'reposts',
+  component: () => import('@/views/RepostView.vue'),
+  meta: { requiresAuth: true, feature: 'posts' }
+},
+{
   path: '/auto-post',
   name: 'auto-post',
   component: () => import('@/views/AutoPostView.vue'),

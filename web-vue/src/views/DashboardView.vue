@@ -17,6 +17,7 @@ import {
   Menu,
   MessageSquare,
   RefreshCw,
+  ScanSearch,
   Send,
   ShieldCheck,
   Sparkles,
@@ -87,6 +88,7 @@ const navItems = computed(() => {
     { label: 'CSKH tự động', path: '/broadcasts', icon: Send, active: false, badge: 0, feature: 'broadcasts' },
     { label: 'Phân tích đối thủ', path: '/competitors', icon: TrendingUp, active: false, badge: 0, feature: 'competitors' },
     { label: 'Lên lịch đăng bài', path: '/posts', icon: CalendarClock, active: false, badge: 0, feature: 'posts' },
+    { label: 'Quét bài để đăng', path: '/quet-bai', icon: ScanSearch, active: false, badge: 0, feature: 'posts' },
     { label: 'Tạo video', path: '/video-studio', icon: Clapperboard, active: false, badge: 0, feature: 'posts' },
     { label: 'Gộp Fanpage', path: '/pages', icon: Layers, active: false, badge: 0, feature: 'pages' },
     { label: 'Website bán hàng', path: '/sites', icon: Globe, active: false, badge: 0, feature: 'sites' }

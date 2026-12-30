@@ -173,6 +173,10 @@ function scanGo() {
       for (const m of code.matchAll(/\b(?:videoErr\(c, [\w.]+, |return (?:clip, [\w.]+, |"", )?)"((?:[^"\\\n]|\\.)*)"/g)) add(goString(m[1]), 'backend/' + f)
       for (const m of code.matchAll(/\b(?:text|tooBig|note) :?= "((?:[^"\\\n]|\\.)*)"/g)) add(goString(m[1]), 'backend/' + f)
     }
+    // "Quét bài": bad("..."), badInput / upstream("...") và hằng số câu báo lỗi
+    if (f === 'fb_repost.go') {
+      for (const m of code.matchAll(/\b(?:bad\(|badInput\(|upstream\(|repostNo\w+ *= )"((?:[^"\\\n]|\\.)*)"(?! \+)/g)) add(goString(m[1]), 'backend/' + f)
+    }
   }
 }
 

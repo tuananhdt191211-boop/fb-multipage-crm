@@ -105,6 +105,8 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	competitorHandler := handlers.NewCompetitorHandler(db, cfg)
 	// Tự động đăng: theo dõi kênh nguồn (TikTok / YouTube / Fanpage) → tự tải video mới, viết lại chú thích, tự lên lịch & đăng
 	autoPostHandler := handlers.NewAutoPostHandler(db, cfg, postHandler, aiHandler, competitorHandler)
+	// Quét bài Facebook để đăng lại (docs/quet-bai.md)
+	repostHandler := handlers.NewRepostHandler(db, competitorHandler, aiHandler)
 	// Tạo video: cắt ghép video tải lên / cảnh AI rồi tự đưa vào lịch đăng
 	videoHandler := handlers.NewVideoHandler(db, cfg, aiHandler, storefrontHandler.Store)
 	adsHandler := handlers.NewAdsHandler(db, cfg, aiHandler) // quản lý quảng cáo Facebook / Google / TikTok Ads
@@ -370,6 +372,14 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	}
 
 	// Tự động đăng từ kênh nguồn (luật, hàng chờ, nhật ký)
+	repostGroup := r.Group("/api/v1/reposts", jwt, tenant, middleware.RequireFeature(models.FeaturePosts))
+	{
+		repostGroup.GET("", repostHandler.Overview)
+		repostGroup.POST("/scan", repostHandler.Scan)
+		repostGroup.POST("/rewrite", repostHandler.Rewrite)
+		repostGroup.POST("/schedule", repostHandler.Schedule)
+	}
+
 	autoGroup := r.Group("/api/v1/autopost", jwt, tenant, middleware.RequireFeature(models.FeaturePosts))
 	{
 		autoGroup.GET("", autoPostHandler.List)
