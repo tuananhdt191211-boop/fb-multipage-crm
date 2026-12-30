@@ -118,6 +118,7 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	handlers.MigrateTenancy(db)
 	agentRuntime := handlers.NewAgentRuntimeHandler(db)
 	agentHandler := handlers.NewAgentHandler(db, cfg, aiHandler)
+    businessHandler := handlers.NewBusinessHandler(agentHandler)
  storefrontHandler.Agent = agentHandler
  salesAgentHandler := handlers.NewSalesAgentHandler(db,cfg,agentHandler,inboxHandler)
  webhookHandler.Sales = salesAgentHandler
@@ -310,6 +311,16 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	agentGroup := r.Group("/api/v1/agents", jwt, tenant, middleware.OwnerOnly(), middleware.RequireFeature(models.FeatureAgents), middleware.RequireFeature(models.FeatureSites), middleware.RequireFeature(models.FeatureAI))
 	{
 		agentGroup.GET("/profile", agentHandler.Profile)
+        agentGroup.GET("/business", businessHandler.Dashboard)
+        agentGroup.PUT("/business", businessHandler.Save)
+        agentGroup.GET("/business/site/:id", businessHandler.Snapshot)
+        agentGroup.POST("/business/plans", businessHandler.CreatePlan)
+        agentGroup.GET("/business/plans/:id", businessHandler.Detail)
+        agentGroup.POST("/business/plans/:id/action", businessHandler.Action)
+        agentGroup.POST("/business/plans/:id/publish", middleware.RequireFeature(models.FeaturePosts), businessHandler.Publish)
+        agentGroup.POST("/business/order-drafts", middleware.RequireFeature(models.FeatureInbox), businessHandler.OrderDraft)
+        agentGroup.POST("/business/order-drafts/:id/action", middleware.RequireFeature(models.FeatureInbox), businessHandler.OrderAction)
+        agentGroup.POST("/business/leads/:id/follow-up", middleware.RequireFeature(models.FeatureInbox), businessHandler.LeadFollowUp)
         agentGroup.GET("/workflow", agentHandler.WorkflowStatus)
         agentGroup.PUT("/workflow", agentHandler.WorkflowSave)
         agentGroup.POST("/workflow/enqueue", agentHandler.WorkflowEnqueue)

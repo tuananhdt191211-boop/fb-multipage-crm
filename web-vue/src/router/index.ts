@@ -121,6 +121,12 @@ const appRoutes: RouteRecordRaw[] = [
   meta: { requiresAuth: true, feature: 'broadcasts' }
 },
 {
+  path: '/agents/business',
+  name: 'agent-business',
+  component: () => import('../views/BusinessOSView.vue'),
+  meta: { requiresAuth: true, ownerOnly: true, feature: 'agents' }
+},
+{
   path: '/agents/workflow',
   name: 'agent-workflow',
   component: () => import('../views/AgentWorkflowView.vue'),
