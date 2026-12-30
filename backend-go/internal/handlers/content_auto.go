@@ -309,7 +309,7 @@ func (h *ContentHandler) Overview(c *gin.Context) {
 	h.DB.Model(&models.AdAlert{}).Where("workspace_id = ? AND bot_name <> '' AND chat_id <> ''", ws).Count(&bots)
 	c.JSON(http.StatusOK, gin.H{
 		"plans": plans, "photos": photos, "clips": clips, "pages": pages, "counts": totals,
-		"ai_image_ready": contentImageKey() != "", "ai_image_left": max(0, contentAILimit()-h.aiUsed(ws)), "ai_image_limit": contentAILimit(),
+		"ai_image_engines": contentImageEngines(""), "ai_image_left": max(0, contentAILimit()-h.aiUsed(ws)), "ai_image_limit": contentAILimit(),
 		"storage_ready": h.Store != nil, "telegram_ready": bots > 0,
 	})
 }
@@ -371,6 +371,9 @@ func (h *ContentHandler) readPlan(c *gin.Context, p *models.ContentPlan) string 
 		return "Khung hình không hợp lệ."
 	}
 	p.Ratio, p.UseRef = r.Ratio, r.UseRef
+	if p.AIEngine = r.AIEngine; p.AIEngine != engineGemini && p.AIEngine != engineMuse {
+		p.AIEngine = "" // tự chọn
+	}
 	styles := uniq(r.Styles)
 	for _, s := range styles {
 		if !slices.Contains(contentStyles, s) {

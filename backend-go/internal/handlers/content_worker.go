@@ -241,8 +241,8 @@ func (h *ContentHandler) fillPlan(p models.ContentPlan, manual bool) (string, er
 	}
 	if n := count("ai"); n > 0 {
 		switch left := contentAILimit() - h.aiUsed(p.WorkspaceID); {
-		case contentImageKey() == "":
-			drop("ai", 0, "Chưa bật tạo ảnh AI: máy chủ cần khoá GEMINI_IMAGE_API_KEY.")
+		case len(contentImageEngines("")) == 0:
+			drop("ai", 0, errNoImageKey.Error())
 		case left < n:
 			drop("ai", max(left, 0), "Đã hết lượt tạo ảnh AI hôm nay nên tạo ít ảnh AI hơn.")
 		}
@@ -579,7 +579,7 @@ func (h *ContentHandler) drawItem(it models.ContentItem) (photo, base uint, err 
 	if err := h.DB.First(&p, it.PlanID).Error; err != nil {
 		return 0, 0, errors.New("Kế hoạch đã bị xoá.")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	var r contentRecipe
 	_ = json.Unmarshal([]byte(it.RecipeJSON), &r)
@@ -641,8 +641,8 @@ func (h *ContentHandler) drawItem(it models.ContentItem) (photo, base uint, err 
 }
 
 func (h *ContentHandler) aiPhoto(ctx context.Context, p models.ContentPlan, it models.ContentItem, r contentRecipe) ([]byte, error) {
-	if contentImageKey() == "" {
-		return nil, errors.New("Chưa bật tạo ảnh AI: máy chủ cần khoá GEMINI_IMAGE_API_KEY.")
+	if len(contentImageEngines("")) == 0 {
+		return nil, errNoImageKey
 	}
 	if h.aiUsed(it.WorkspaceID) >= contentAILimit() {
 		return nil, errors.New("Đã hết lượt tạo ảnh AI hôm nay.")
@@ -652,7 +652,7 @@ func (h *ContentHandler) aiPhoto(ctx context.Context, p models.ContentPlan, it m
 		ref, _ = h.photoBytes(ctx, r.Photos[0], it.WorkspaceID)
 	}
 	h.countAI(it.WorkspaceID, 1) // tính trước: máy chủ có tắt giữa chừng thì phí vẫn nằm trong giới hạn
-	raw, err := h.makeImage(ctx, contentImagePrompt(r.Scene, p.Brief, ref != nil), p.Ratio, ref)
+	raw, err := h.makeImage(ctx, p.AIEngine, contentImagePrompt(r.Scene, p.Brief, ref != nil), p.Ratio, ref)
 	if err != nil {
 		h.countAI(it.WorkspaceID, -1)
 	}

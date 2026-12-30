@@ -1,6 +1,6 @@
 package handlers
 
-// Tạo video — phần AI: tạo cảnh quay bằng Gemini Omni Flash (tính phí theo giây, nên phải có khoá riêng GEMINI_VIDEO_API_KEY và có giới hạn mỗi ngày),
+// Tạo video — phần AI: tạo cảnh quay bằng Gemini Omni Flash (tính phí theo giây, nên phải có khoá riêng GEMINI_VIDEO_API_KEY và có giới hạn mỗi ngày) hoặc Muse Video (muse.go),
 // và viết chữ trên video + chú thích bằng AI chữ có sẵn của hệ thống.
 
 import (
@@ -27,6 +27,16 @@ import (
 
 func videoAIKey() string { return strings.TrimSpace(os.Getenv("GEMINI_VIDEO_API_KEY")) }
 
+var (
+	errAIVideoNet    = errors.New("không kết nối được dịch vụ tạo video AI")
+	errAIVideoPolicy = errors.New("AI không tạo được video cho mô tả này (có thể vướng chính sách nội dung). Hãy đổi mô tả rồi thử lại.")
+)
+
+// videoAIEngines: dịch vụ tạo cảnh sẽ dùng; khách không chọn thì ưu tiên Gemini. Rỗng = chưa có khoá nào
+func videoAIEngines(want string) []string {
+	return aiEngines(want, []string{engineGemini, engineMuse}, map[string]string{engineGemini: videoAIKey(), engineMuse: museKey()})
+}
+
 func videoAIModels() []string {
 	if m := strings.TrimSpace(os.Getenv("AI_VIDEO_MODEL")); m != "" {
 		return []string{m}
@@ -52,6 +62,7 @@ func (h *VideoHandler) aiLeft(ws int64) int {
 }
 
 type aiClipReq struct {
+	Engine  string `json:"engine"` // gemini | muse; rỗng = tự chọn
 	Prompt  string `json:"prompt"`
 	Ratio   string `json:"ratio"`   // 9:16 | 16:9
 	Seconds int    `json:"seconds"` // gợi ý cho AI, không phải cam kết
@@ -61,8 +72,8 @@ type aiClipReq struct {
 // GenerateClip POST /api/v1/videos/ai-clip — tạo một cảnh bằng AI, chạy nền rồi hiện trong thư viện
 func (h *VideoHandler) GenerateClip(c *gin.Context) {
 	ws := wsID(c)
-	if videoAIKey() == "" {
-		videoErr(c, http.StatusServiceUnavailable, "Chưa bật tạo video bằng AI: máy chủ cần khoá GEMINI_VIDEO_API_KEY.")
+	if len(videoAIEngines("")) == 0 {
+		videoErr(c, http.StatusServiceUnavailable, "Chưa bật tạo video bằng AI: máy chủ cần khoá GEMINI_VIDEO_API_KEY hoặc MUSE_API_KEY.")
 		return
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
@@ -129,7 +140,11 @@ func (h *VideoHandler) runAIClip(clip models.VideoClip, req aiClipReq, mime stri
 		return
 	}
 	clip.Path = newVideoPath("mp4")
-	if err := h.omniVideo(ctx, h.englishPrompt(req), req, mime, clip.Path); err != nil {
+	run := h.omniVideo
+	if engines := videoAIEngines(req.Engine); len(engines) > 0 && engines[0] == engineMuse {
+		run = h.museClip
+	}
+	if err := run(ctx, h.englishPrompt(req), req, mime, clip.Path); err != nil {
 		_ = os.Remove(clip.Path)
 		fail(err.Error())
 		return
@@ -215,7 +230,7 @@ func (h *VideoHandler) omniCall(ctx context.Context, method, u string, body []by
 	req.Header.Set("x-goog-api-key", videoAIKey())
 	resp, err := (&http.Client{Timeout: 10 * time.Minute}).Do(req)
 	if err != nil {
-		return nil, 0, errors.New("không kết nối được dịch vụ tạo video AI")
+		return nil, 0, errAIVideoNet
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
@@ -270,7 +285,7 @@ func (h *VideoHandler) omniVideo(ctx context.Context, prompt string, req aiClipR
 	}
 	v := res.video()
 	if v == nil {
-		return errors.New("AI không tạo được video cho mô tả này (có thể vướng chính sách nội dung). Hãy đổi mô tả rồi thử lại.")
+		return errAIVideoPolicy
 	}
 	if v.Data != "" {
 		raw, err := base64.StdEncoding.DecodeString(v.Data)

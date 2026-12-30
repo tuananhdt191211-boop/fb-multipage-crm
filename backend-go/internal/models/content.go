@@ -18,8 +18,9 @@ type ContentPlan struct {
 	Videos   int `json:"videos"`
 
 	StylesJSON   string `gorm:"type:text" json:"-"`
-	PhotoIDsJSON string `gorm:"type:text" json:"-"` // [] = mọi ảnh trong kho
-	UseRef       bool   `json:"use_ref"`            // AI dựa theo ảnh sản phẩm trong kho
+	PhotoIDsJSON string `gorm:"type:text" json:"-"`       // [] = mọi ảnh trong kho
+	UseRef       bool   `json:"use_ref"`                  // AI dựa theo ảnh sản phẩm trong kho
+	AIEngine     string `gorm:"size:10" json:"ai_engine"` // dịch vụ tạo ảnh AI: gemini | muse | rỗng = tự chọn
 	Ratio        string `gorm:"size:5" json:"ratio"`
 	ClipIDsJSON  string `gorm:"type:text" json:"-"` // [] = mọi video nguồn
 	VideoSeconds int    `json:"video_seconds"`

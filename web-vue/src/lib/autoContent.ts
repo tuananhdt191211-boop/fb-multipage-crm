@@ -3,6 +3,7 @@ import { api } from './api'
 import { prepareProofImage } from './imageCompress'
 import type { VideoClip } from './videoStudio'
 
+export type AiEngine = 'gemini' | 'muse'
 export type ItemKind = 'ai' | 'image' | 'video'
 export type ItemStatus = 'making' | 'review' | 'approved' | 'failed'
 
@@ -26,6 +27,7 @@ export interface PlanForm {
   styles: string[]
   photo_ids: number[]
   use_ref: boolean
+  ai_engine: '' | AiEngine // rỗng = tự chọn
   ratio: '1:1' | '4:5' | '9:16'
   clip_ids: number[]
   video_seconds: number
@@ -76,7 +78,7 @@ export interface ContentOverview {
   clips: VideoClip[]
   pages: { page_id: string; name: string }[]
   counts: Partial<Record<ItemStatus, number>>
-  ai_image_ready: boolean
+  ai_image_engines: AiEngine[] // dịch vụ tạo ảnh AI đã có khoá; rỗng = chưa bật
   ai_image_left: number
   ai_image_limit: number
   storage_ready: boolean
@@ -103,6 +105,7 @@ export const defaultPlan = (): PlanForm => ({
   styles: STYLES.map((s) => s.v),
   photo_ids: [],
   use_ref: true,
+  ai_engine: '',
   ratio: '4:5',
   clip_ids: [],
   video_seconds: 20,

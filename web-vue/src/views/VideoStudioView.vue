@@ -333,14 +333,14 @@ const icon = 'rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacit
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h2 class="text-sm font-extrabold">1. Video nguồn</h2>
                 <div class="flex flex-wrap gap-2">
-                  <button type="button" :class="btn" :disabled="!data.ai_video_ready" data-testid="open-ai" @click="showAI = true"><Sparkles class="h-3.5 w-3.5 text-emerald-600" /> <span>Tạo cảnh bằng AI</span></button>
+                  <button type="button" :class="btn" :disabled="!data.ai_video_engines.length" data-testid="open-ai" @click="showAI = true"><Sparkles class="h-3.5 w-3.5 text-emerald-600" /> <span>Tạo cảnh bằng AI</span></button>
                   <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700" :class="uploading ? 'pointer-events-none opacity-60' : ''">
                     <Upload class="h-3.5 w-3.5" /> <span>Tải video lên</span>
                     <input type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm" multiple class="hidden" data-testid="upload-video" @change="uploadFiles($event, 'upload')" />
                   </label>
                 </div>
               </div>
-              <p v-if="!data.ai_video_ready" class="text-xs text-slate-500">Tạo cảnh bằng AI chưa bật: máy chủ cần khoá GEMINI_VIDEO_API_KEY.</p>
+              <p v-if="!data.ai_video_engines.length" class="text-xs text-slate-500">Tạo cảnh bằng AI chưa bật: máy chủ cần khoá GEMINI_VIDEO_API_KEY hoặc MUSE_API_KEY.</p>
               <div v-if="uploading" class="space-y-1 text-xs text-slate-600">
                 <div class="flex justify-between"><span class="truncate" data-i18n="skip">{{ uploading.name }}</span><span>{{ uploading.pct }}%</span></div>
                 <div class="h-1.5 overflow-hidden rounded-full bg-slate-100"><div class="h-full bg-emerald-600 transition-all" :style="{ width: uploading.pct + '%' }" /></div>
@@ -503,7 +503,7 @@ const icon = 'rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacit
       </template>
     </div>
 
-    <AiClipDialog v-if="showAI && data" :left="data.ai_video_left" :limit="data.ai_video_limit" @close="showAI = false" @started="(m) => { showAI = false; say(m); load() }" />
+    <AiClipDialog v-if="showAI && data" :engines="data.ai_video_engines" :left="data.ai_video_left" :limit="data.ai_video_limit" @close="showAI = false" @started="(m) => { showAI = false; say(m); load() }" />
 
     <div v-if="publishing && data" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" @click.self="publishing = null">
       <div class="max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl bg-white p-5" role="dialog" aria-modal="true" data-testid="publish-dialog">

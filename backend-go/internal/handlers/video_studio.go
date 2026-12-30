@@ -55,6 +55,7 @@ type VideoHandler struct {
 
 	aiBase   string // địa chỉ Gemini API (test trỏ sang máy chủ giả)
 	aiWait   time.Duration
+	museWait time.Duration // nhịp hỏi Muse video đã xong chưa
 	aiSlots  chan struct{}
 	dlClient *http.Client
 
@@ -73,7 +74,7 @@ func NewVideoHandler(db *gorm.DB, cfg *config.Config, ai *AIHandler, store *stor
 func (h *VideoHandler) init() {
 	_ = h.DB.AutoMigrate(&models.VideoClip{}, &models.VideoProject{}, &models.VideoBatch{}, &models.ScheduledPost{})
 	h.aiBase = "https://generativelanguage.googleapis.com/v1beta"
-	h.aiWait = 5 * time.Second
+	h.aiWait, h.museWait = 5*time.Second, 12*time.Second
 	h.aiSlots = make(chan struct{}, 2)
 	h.dlClient = newSafeHTTPClient(5 * time.Minute)
 }
@@ -163,7 +164,7 @@ func (h *VideoHandler) List(c *gin.Context) {
 	_, ffErr := exec.LookPath("ffmpeg")
 	c.JSON(http.StatusOK, gin.H{
 		"clips": clips, "projects": out, "batches": h.listBatches(ws), "pages": pages,
-		"ai_ready": aiReady, "ai_video_ready": videoAIKey() != "", "ai_video_left": h.aiLeft(ws), "ai_video_limit": videoAIDailyLimit(),
+		"ai_ready": aiReady, "ai_video_engines": videoAIEngines(""), "ai_video_left": h.aiLeft(ws), "ai_video_limit": videoAIDailyLimit(),
 		"ffmpeg_ready": ffErr == nil, "storage_ready": h.Store != nil, "max_seconds": videoMaxTotal,
 	})
 }

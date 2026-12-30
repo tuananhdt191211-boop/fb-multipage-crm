@@ -1,6 +1,6 @@
 package handlers
 
-// Tạo bài tự động — phần AI: viết tiêu đề + chú thích bằng AI chữ của hệ thống, và tạo ảnh bằng Gemini (tính phí theo ảnh).
+// Tạo bài tự động — phần AI: viết tiêu đề + chú thích bằng AI chữ của hệ thống, và tạo ảnh bằng Gemini hoặc Muse (tính phí theo ảnh, xem muse.go).
 
 import (
 	"bytes"
@@ -25,6 +25,16 @@ import (
 // contentImageKey: khoá Gemini có bật thanh toán. Không đặt riêng thì dùng khoá của video AI (cùng một loại khoá trả phí).
 func contentImageKey() string {
 	return firstNonEmpty(os.Getenv("GEMINI_IMAGE_API_KEY"), videoAIKey())
+}
+
+var (
+	errNoImageKey = errors.New("Chưa bật tạo ảnh AI: máy chủ cần khoá GEMINI_IMAGE_API_KEY hoặc MUSE_API_KEY.")
+	errNoAIImage  = errors.New("AI không tạo được ảnh cho nội dung này (có thể vướng chính sách nội dung). Hãy đổi mô tả rồi thử lại.")
+)
+
+// contentImageEngines: dịch vụ tạo ảnh sẽ dùng theo lựa chọn của kế hoạch; rỗng = chưa có khoá nào
+func contentImageEngines(want string) []string {
+	return aiEngines(want, []string{engineMuse, engineGemini}, map[string]string{engineMuse: museKey(), engineGemini: contentImageKey()})
 }
 
 func contentImageModels() []string {
@@ -165,8 +175,7 @@ func contentImagePrompt(scene, brief string, ref bool) string {
 	return s + "\nNo added text, captions, watermarks, prices or logos. Natural lighting, realistic hands and faces."
 }
 
-// makeImage gọi Gemini generateContent (https://ai.google.dev/gemini-api/docs/image-generation); trả dữ liệu ảnh
-func (h *ContentHandler) makeImage(ctx context.Context, prompt, ratio string, ref []byte) ([]byte, error) {
+func geminiImageReq(ctx context.Context, base, model, prompt, ratio string, ref []byte) (*http.Request, error) {
 	parts := []map[string]any{}
 	if len(ref) > 0 {
 		parts = append(parts, map[string]any{"inline_data": map[string]any{"mime_type": "image/jpeg", "data": base64.StdEncoding.EncodeToString(ref)}})
@@ -179,15 +188,40 @@ func (h *ContentHandler) makeImage(ctx context.Context, prompt, ratio string, re
 			"responseFormat":     map[string]any{"image": map[string]any{"aspectRatio": ratio, "imageSize": "1K"}},
 		},
 	})
-	models := contentImageModels()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/models/"+model+":generateContent", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-goog-api-key", contentImageKey())
+	return req, nil
+}
+
+// makeImage tạo một ảnh bằng dịch vụ khách chọn (Muse hoặc Gemini); trả dữ liệu ảnh.
+// Khách để "tự chọn" mà có đủ hai khoá: dùng Muse trước vì rẻ hơn, Muse lỗi thì chuyển sang Gemini.
+func (h *ContentHandler) makeImage(ctx context.Context, engine, prompt, ratio string, ref []byte) (b []byte, err error) {
+	err = errNoImageKey
+	for _, e := range contentImageEngines(engine) {
+		if e == engineMuse {
+			b, err = h.callImage(ctx, museImageModels(), museImageOf, func(m string) (*http.Request, error) { return museImageReq(ctx, m, prompt, ratio, ref) })
+		} else {
+			b, err = h.callImage(ctx, contentImageModels(), imageOf, func(m string) (*http.Request, error) { return geminiImageReq(ctx, h.aiBase, m, prompt, ratio, ref) })
+		}
+		if err == nil || ctx.Err() != nil {
+			break
+		}
+	}
+	return b, err
+}
+
+// callImage thử lần lượt các model, chờ rồi thử lại khi dịch vụ quá tải
+func (h *ContentHandler) callImage(ctx context.Context, models []string, parse func([]byte) ([]byte, error), build func(model string) (*http.Request, error)) ([]byte, error) {
 	last := errors.New("không tạo được ảnh")
 	for i, try := 0, 0; i < len(models); {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.aiBase+"/models/"+models[i]+":generateContent", bytes.NewReader(body))
+		req, err := build(models[i])
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("x-goog-api-key", contentImageKey())
 		resp, err := h.http.Do(req)
 		code := 0
 		var raw []byte
@@ -199,16 +233,17 @@ func (h *ContentHandler) makeImage(ctx context.Context, prompt, ratio string, re
 		if err != nil {
 			last = errors.New("không kết nối được dịch vụ tạo ảnh AI")
 		} else if code == http.StatusOK {
-			return imageOf(raw)
+			return parse(raw)
 		} else {
 			var e struct {
 				Error struct {
 					Message string `json:"message"`
+					Code    any    `json:"code"` // Gemini trả số, Muse trả chữ
 				} `json:"error"`
 			}
 			_ = json.Unmarshal(raw, &e)
 			last = errors.New("dịch vụ tạo ảnh AI báo lỗi: " + cutRunes(firstNonEmpty(e.Error.Message, fmt.Sprintf("HTTP %d", code)), 300))
-			if code == http.StatusNotFound {
+			if code == http.StatusNotFound || e.Error.Code == "model_not_found" {
 				i, try = i+1, 0
 				continue
 			}
@@ -258,5 +293,5 @@ func imageOf(raw []byte) ([]byte, error) {
 			}
 		}
 	}
-	return nil, errors.New("AI không tạo được ảnh cho nội dung này (có thể vướng chính sách nội dung). Hãy đổi mô tả rồi thử lại.")
+	return nil, errNoAIImage
 }

@@ -17,10 +17,12 @@ const songs = computed(() => props.data.clips.filter((c) => c.kind === 'music' &
 const total = computed(() => (f.ai_images || 0) + (f.images || 0) + (f.videos || 0))
 const perPage = computed(() => (f.spread ? Math.ceil(total.value / Math.max(1, f.page_ids.length)) : total.value))
 const kinds = computed(() => [
-  { key: 'ai_images' as const, label: 'Ảnh AI', max: 50, off: !props.data.ai_image_ready, why: 'Chưa bật: máy chủ cần khoá GEMINI_IMAGE_API_KEY.' },
+  { key: 'ai_images' as const, label: 'Ảnh AI', max: 50, off: !props.data.ai_image_engines.length, why: 'Chưa bật: máy chủ cần khoá GEMINI_IMAGE_API_KEY hoặc MUSE_API_KEY.' },
   { key: 'images' as const, label: 'Ảnh thường', max: 200, off: !props.data.photos.length, why: 'Hãy tải ảnh lên ở mục Kho ảnh trước.' },
   { key: 'videos' as const, label: 'Video', max: 200, off: !videos.value.length, why: 'Hãy tải video gốc lên ở mục Tạo video trước.' }
 ])
+const PRICE = { muse: 'Mỗi ảnh Muse tốn khoảng 0,01 USD trả cho Meta.', gemini: 'Mỗi ảnh Gemini tốn khoảng 0,034 USD trả cho Google.' }
+const price = computed(() => PRICE[f.ai_engine && props.data.ai_image_engines.includes(f.ai_engine) ? f.ai_engine : props.data.ai_image_engines[0]])
 const ready = computed(() => f.brief.trim().length >= 10 && total.value > 0 && perPage.value <= 25 && f.page_ids.length > 0 && f.to_hour > f.from_hour && f.styles.length > 0)
 const allPages = () => (f.page_ids = f.page_ids.length === props.data.pages.length ? [] : props.data.pages.map((p) => p.page_id))
 const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
@@ -69,7 +71,10 @@ const offCls = 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
         <div class="grid grid-cols-3 gap-3">
           <label v-for="k in kinds" :key="k.key" :class="label"><span>{{ k.label }}</span><input v-model.number="f[k.key]" type="number" min="0" :max="k.max" :disabled="k.off && !f[k.key]" :class="field" :data-testid="`plan-${k.key}`" /><span v-if="k.off" class="mt-1 block font-normal text-amber-700">{{ k.why }}</span></label>
         </div>
-        <p v-if="data.ai_image_ready && f.ai_images" class="text-xs text-slate-500">Mỗi ảnh AI tốn khoảng 0,034 USD trả cho Google. Giới hạn hiện tại {{ data.ai_image_limit }} ảnh mỗi ngày.</p>
+        <div v-if="data.ai_image_engines.length && f.ai_images" class="space-y-2">
+          <label v-if="data.ai_image_engines.length > 1" :class="label"><span>AI tạo ảnh</span><select v-model="f.ai_engine" :class="field" data-testid="plan-engine"><option value="">Tự chọn: Muse trước, lỗi thì dùng Gemini</option><option value="muse">Muse của Meta</option><option value="gemini">Gemini của Google</option></select></label>
+          <p class="text-xs text-slate-500"><span>{{ price }}</span> <span>Giới hạn hiện tại {{ data.ai_image_limit }} ảnh AI mỗi ngày.</span></p>
+        </div>
 
         <template v-if="f.ai_images || f.images">
           <div>

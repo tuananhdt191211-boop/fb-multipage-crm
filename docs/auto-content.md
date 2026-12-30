@@ -36,17 +36,21 @@ Có R2 / S3: ảnh ở `content/`. Chưa có: ảnh nằm trong PostgreSQL, tố
 
 | Biến | Ý nghĩa |
 |---|---|
-| `GEMINI_IMAGE_API_KEY` | Khoá Gemini có bật thanh toán. Không đặt thì dùng `GEMINI_VIDEO_API_KEY`; không có cả hai = tắt ảnh AI |
+| `MUSE_API_KEY` | Khoá Muse của Meta, tạo ở <https://dev.meta.ai>. Dùng cho cả ảnh AI và cảnh video AI |
+| `GEMINI_IMAGE_API_KEY` | Khoá Gemini có bật thanh toán. Không đặt thì dùng `GEMINI_VIDEO_API_KEY`; không có khoá nào (kể cả Muse) = tắt ảnh AI |
 | `AI_IMAGE_DAILY_LIMIT` | Số ảnh AI mỗi khách mỗi ngày (giờ Việt Nam), mặc định 20. Ảnh lỗi không tính |
-| `AI_IMAGE_MODEL` | Ép dùng một model; mặc định thử `gemini-nano-banana-2.1`, `gemini-3.1-flash-lite-image`, `gemini-3.1-flash-image` |
+| `MUSE_IMAGE_MODEL` | Ép dùng một model Muse; mặc định thử `muse-image-2.0`, `muse-image-1.0` |
+| `AI_IMAGE_MODEL` | Ép dùng một model Gemini; mặc định thử `gemini-nano-banana-2.1`, `gemini-3.1-flash-lite-image`, `gemini-3.1-flash-image` |
 
-Giá lúc viết (12/2026): khoảng 0,034 USD mỗi ảnh 1K, <https://ai.google.dev/pricing>. Tài liệu: <https://ai.google.dev/gemini-api/docs/image-generation>. Ảnh AI có dấu chìm SynthID.
+Giá lúc viết (12/2026): khoảng 0,034 USD mỗi ảnh 1K, <https://ai.google.dev/pricing>. Tài liệu: <https://ai.google.dev/gemini-api/docs/image-generation>. Ảnh Gemini có dấu chìm SynthID.
+
+**Muse** (`handlers/muse.go`): khoảng 0,01 USD mỗi ảnh, <https://dev.meta.ai/docs/pricing-rate-limits>. Có ảnh sản phẩm thì gọi `/images/edits`, không thì `/images/generations`; `size` chỉ quyết định tỉ lệ khung. Kế hoạch chọn dịch vụ ở `ai_engine`: rỗng = tự chọn (Muse trước vì rẻ hơn, lỗi thì sang Gemini), chọn đích danh thì không chuyển sang dịch vụ kia, trừ khi khoá của nó đã bị gỡ. Meta chỉ mở API ở một số nơi (<https://dev.meta.ai/legal/geographic-use-policy>); Việt Nam không nằm trong danh sách cấm nhưng chưa thử đăng ký.
 
 ## Giới hạn đã biết
 
-- Gọi Gemini tạo ảnh và đăng Facebook mới kiểm bằng máy chủ giả.
+- Gọi Gemini, Muse tạo ảnh và đăng Facebook mới kiểm bằng máy chủ giả.
 - Vòng nền cần máy chủ luôn chạy; Render gói miễn phí ngủ thì trễ lượt.
 
 ## Kiểm thử
 
-`go test ./internal/handlers -run Content -p 1` (cần `TEST_DATABASE_URL`, ffmpeg). Chạy cả hệ thống với AI giả: đặt `GEMINI_IMAGE_BASE`, `AI_BASE_URL`.
+`go test ./internal/handlers -run Content -p 1` (cần `TEST_DATABASE_URL`, ffmpeg). Chạy cả hệ thống với AI giả: đặt `GEMINI_IMAGE_BASE`, `MUSE_API_BASE`, `AI_BASE_URL`. Phần Muse: `-run Muse`.
