@@ -28,6 +28,8 @@ type AgentHandler struct {
 	AI *AIHandler
 	ready bool
 	wake *waker
+ workflowReady bool
+ workflowWake *waker
 }
 
 func NewAgentHandler(db *gorm.DB, cfg *config.Config, ai *AIHandler) *AgentHandler {
@@ -37,6 +39,7 @@ func NewAgentHandler(db *gorm.DB, cfg *config.Config, ai *AIHandler) *AgentHandl
   return h
  }
  h.ready = true
+ h.initWorkflow()
 	if h.ready {
 		go h.runWorker()
 	}
@@ -151,13 +154,14 @@ func (h *AgentHandler) SaveProfile(c *gin.Context) {
 		p.Enabled=*req.Enabled; if req.AutoDraft!=nil {p.AutoDraft=*req.AutoDraft}; p.BrandVoice=strings.TrimSpace(req.BrandVoice); if req.AutoCreative!=nil {p.AutoCreative=*req.AutoCreative}
 		if err=tx.Save(&p).Error; err!=nil { return err }
 		if !p.Enabled {
+   if h.workflowReady {if err=tx.Model(&models.AgentWorkflowItem{}).Where("workspace_id = ? AND status IN ?",ws,[]string{"waiting","blocked"}).Update("status","cancelled").Error;err!=nil{return err}}
 			if err=tx.Model(&models.AgentCampaign{}).Where("workspace_id = ? AND status IN ?",ws,[]string{"queued","generating","ready","scheduled"}).Updates(map[string]any{"status":"cancelled","lease_until":nil}).Error; err!=nil { return err }
 			if err=tx.Model(&models.ScheduledPost{}).Where("workspace_id = ? AND agent_campaign_id > 0 AND status = ?",ws,"pending").Update("status","cancelled").Error; err!=nil { return err }
 		}
 		return agentAudit(tx,ws,0,agentActor(c),"profile_updated")
 	})
 	if err!=nil { agentFail(c,err); return }
-	h.wake.Wake(); schedulerWake.Wake()
+	h.wake.Wake(); h.wakeWorkflow(); schedulerWake.Wake()
 	c.JSON(200,gin.H{"profile":p})
 }
 
@@ -166,7 +170,7 @@ func (h *AgentHandler) Create(c *gin.Context) {
 	var req struct { SiteID uint `json:"site_id"`; ProductID uint `json:"product_id"`; Goal string `json:"goal"`; Creative bool `json:"creative"`; Generative bool `json:"generative"`; RequestKey string `json:"request_key"` }
 	if !agentBody(c,&req) { return }
 	req.RequestKey=strings.TrimSpace(req.RequestKey)
-	if req.SiteID==0 || req.ProductID==0 || !agents.AllowedGoal(req.Goal) || len(req.RequestKey)<8 || len(req.RequestKey)>100 || strings.HasPrefix(req.RequestKey,"auto-product-") {
+	if req.SiteID==0 || req.ProductID==0 || !agents.AllowedGoal(req.Goal) || len(req.RequestKey)<8 || len(req.RequestKey)>100 || (strings.HasPrefix(req.RequestKey,"auto-product-") || strings.HasPrefix(req.RequestKey,"workflow-intake-")) {
 		agentFail(c,ae(400,"invalid_input"));return
 	}
 	ws:=agentWS(c); var campaign models.AgentCampaign

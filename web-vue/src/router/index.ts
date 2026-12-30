@@ -48,6 +48,12 @@ const appRoutes: RouteRecordRaw[] = [
       meta: { requiresAuth: true }
     },
     {
+      path: '/help',
+      name: 'guide',
+      component: () => import('@/views/GuideView.vue'),
+      meta: { requiresAuth: true }
+    },
+    {
       // đường dẫn cũ → trang mới theo vai trò
       path: '/roles',
       name: 'roles',
@@ -113,6 +119,12 @@ const appRoutes: RouteRecordRaw[] = [
   name: 'broadcasts',
   component: () => import('../views/BroadcastView.vue'),
   meta: { requiresAuth: true, feature: 'broadcasts' }
+},
+{
+  path: '/agents/workflow',
+  name: 'agent-workflow',
+  component: () => import('../views/AgentWorkflowView.vue'),
+  meta: { requiresAuth: true, ownerOnly: true, feature: 'agents' }
 },
 {
   path: '/agents',

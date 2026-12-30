@@ -310,6 +310,11 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	agentGroup := r.Group("/api/v1/agents", jwt, tenant, middleware.OwnerOnly(), middleware.RequireFeature(models.FeatureAgents), middleware.RequireFeature(models.FeatureSites), middleware.RequireFeature(models.FeatureAI))
 	{
 		agentGroup.GET("/profile", agentHandler.Profile)
+        agentGroup.GET("/workflow", agentHandler.WorkflowStatus)
+        agentGroup.PUT("/workflow", agentHandler.WorkflowSave)
+        agentGroup.POST("/workflow/enqueue", agentHandler.WorkflowEnqueue)
+        agentGroup.POST("/workflow/items/:id", agentHandler.WorkflowItemAction)
+        agentGroup.GET("/workflow/sales", middleware.RequireFeature(models.FeatureInbox), salesAgentHandler.WorkflowSales)
 		agentGroup.PUT("/profile", agentHandler.SaveProfile)
 		agentGroup.GET("/campaigns", agentHandler.List)
 		agentGroup.POST("/campaigns", agentHandler.Create)

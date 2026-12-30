@@ -303,6 +303,7 @@ func (h *StorefrontHandler) Publish(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": pubErr.Error()})
 		return
 	}
+	wasPublished := sf.IsPublished
 	sf.IsPublished = true
 
 	if err := h.DB.Save(sf).Error; err != nil {
@@ -310,6 +311,7 @@ func (h *StorefrontHandler) Publish(c *gin.Context) {
 		return
 	}
 
+	if !wasPublished && h.Agent != nil { h.Agent.workflowAutoSite(sf.UserID, sf.ID, agentActor(c)) }
 	c.JSON(http.StatusOK, gin.H{
 		"message":    fmt.Sprintf("Đã xuất bản lên tên miền %s.", sf.Domain),
 		"storefront": sf,

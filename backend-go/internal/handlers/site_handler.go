@@ -516,11 +516,13 @@ func (h *StorefrontHandler) PublishSite(c *gin.Context) {
 	sf.PublishedThemeJSON = sanitizeThemeJSON(sf.DraftThemeJSON)
 	sf.PublishedI18nJSON = sanitizeI18nJSON(sf.DraftI18nJSON)
 	sf.PublishedShopJSON = sanitizeShopJSON(sf.DraftShopJSON)
+	wasPublished := sf.IsPublished
 	sf.IsPublished = true
 	if err := h.DB.Save(sf).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Xuất bản thất bại."})
 		return
 	}
+	if !wasPublished && h.Agent != nil { h.Agent.workflowAutoSite(sf.UserID, sf.ID, agentActor(c)) }
 	out := h.siteWithPages(sf)
 	out["message"] = "Đã xuất bản website."
 	c.JSON(http.StatusOK, out)

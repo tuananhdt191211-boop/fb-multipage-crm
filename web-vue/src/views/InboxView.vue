@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft,
   Bot,
@@ -107,6 +107,7 @@ interface NewMessageAlert {
 }
 
 const router = useRouter()
+const route = useRoute()
 
 // Điều khiển giao diện Mobile Drawer & Tab cột phải
 const showMobileDrawer = ref(false)
@@ -1629,7 +1630,12 @@ onMounted(() => {
   void loadInboxMeta()
   void loadCommentCounts()
   commentCountTimer = window.setInterval(() => document.visibilityState === 'visible' && loadCommentCounts(), 60000)
-  loadConversations()
+  void loadConversations().then(() => {
+    const wanted = Number(route.query.conversation)
+    if (!Number.isSafeInteger(wanted) || wanted <= 0 || selectedConv.value) return
+    const match = conversations.value.find(c => c.id === wanted)
+    if (match) void selectConversation(match)
+  })
   startInboxWatcher()
 })
 

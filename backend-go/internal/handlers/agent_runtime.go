@@ -188,6 +188,7 @@ func (h *AgentRuntimeHandler) Save(c *gin.Context) {
 	// No restart necessary. Keep the original idle (Neon) behavior.
 	if h.Product != nil && h.Product.wake != nil {
 		h.Product.wake.Wake()
+		h.Product.wakeWorkflow()
 	}
 	if h.Sales != nil && h.Sales.wake != nil {
 		h.Sales.wake.Wake()
