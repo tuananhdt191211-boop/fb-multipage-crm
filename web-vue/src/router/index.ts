@@ -115,6 +115,12 @@ const appRoutes: RouteRecordRaw[] = [
   meta: { requiresAuth: true, feature: 'broadcasts' }
 },
 {
+  path: '/agents',
+  name: 'agents',
+  component: () => import('../views/AgentCenterView.vue'),
+  meta: { requiresAuth: true, ownerOnly: true, feature: 'agents' }
+},
+{
   path: '/sites',
   name: 'sites',
   component: () => import('../views/SitesView.vue'),

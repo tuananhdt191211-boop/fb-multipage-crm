@@ -76,7 +76,7 @@ func (h *PostHandler) startSchedulerWorker() {
 			res := h.DB.Model(&models.ScheduledPost{}).
 				Where("id = ? AND status = ?", post.ID, "pending").
 				Update("status", "processing")
-			if res.RowsAffected == 0 {
+			if res.Error != nil || res.RowsAffected == 0 {
 				continue
 			}
 			h.executePublishPost(post.ID)
@@ -103,7 +103,7 @@ func (h *PostHandler) startSchedulerWorker() {
 // executePublishPost thực thi đăng bài lên từng Fanpage qua Facebook Graph API
 func (h *PostHandler) executePublishPost(postID uint) {
 	var post models.ScheduledPost
-	if err := h.DB.First(&post, postID).Error; err != nil {
+	if err := h.DB.Where("id = ? AND status = ?", postID, "processing").First(&post).Error; err != nil {
 		return
 	}
 
@@ -116,7 +116,7 @@ func (h *PostHandler) executePublishPost(postID uint) {
 
 	for _, pid := range pageIDs {
 		var page models.FacebookPage
-		if err := h.DB.Where("page_id = ?", pid).First(&page).Error; err != nil {
+		if err := h.DB.Where("page_id = ? AND workspace_id = ? AND is_connected = TRUE", pid, post.WorkspaceID).First(&page).Error; err != nil {
 			failedCount++
 			results = append(results, pagePublishResult{
 				PageID:  pid,
@@ -138,6 +138,11 @@ func (h *PostHandler) executePublishPost(postID uint) {
 			continue
 		}
 
+		if !agentPostAllowed(h.DB, post) {
+			failedCount++
+			results = append(results, pagePublishResult{PageID: pid, Error: agentBlockedPostMessage()})
+			continue
+		}
 		fbPostID, errMsg := h.publishToSinglePage(page.PageID, pageToken, post.Content, post.MediaType, post.MediaURL)
 		if errMsg != "" {
 			failedCount++
@@ -523,8 +528,16 @@ func (h *PostHandler) PublishNowPost(c *gin.Context) {
 		return
 	}
 
-	post.Status = "processing"
-	_ = h.DB.Save(&post).Error
+	// Bài Agent chỉ được worker đăng vào thời điểm đã duyệt.
+	if post.AgentCampaignID != 0 {
+		c.JSON(http.StatusConflict, gin.H{"code": "agent_schedule_only", "error": "Hãy quản lý bài này trong AI Agent."})
+		return
+	}
+	res := h.DB.Model(&models.ScheduledPost{}).Where("id = ? AND workspace_id = ? AND status IN ?", post.ID, wsID(c), []string{"pending", "failed"}).Update("status", "processing")
+	if res.Error != nil || res.RowsAffected != 1 {
+		c.JSON(http.StatusConflict, gin.H{"code": "post_not_pending", "error": "Chỉ có thể đăng ngay bài đang chờ hoặc thất bại."})
+		return
+	}
 	h.executePublishPost(post.ID)
 	_ = h.DB.First(&post, post.ID).Error
 
@@ -541,7 +554,16 @@ func (h *PostHandler) DeleteScheduledPost(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "ID bài viết không hợp lệ"})
 		return
 	}
-	if err := h.DB.Where("workspace_id = ?", wsID(c)).Delete(&models.ScheduledPost{}, id).Error; err != nil {
+	var post models.ScheduledPost
+ if err := h.DB.Where("id = ? AND workspace_id = ?", id, wsID(c)).First(&post).Error; err != nil {
+  c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy bài viết"})
+  return
+ }
+ if post.AgentCampaignID != 0 {
+  c.JSON(http.StatusConflict, gin.H{"error": "Hãy quản lý bài này trong AI Agent."})
+  return
+ }
+ if err := h.DB.Where("workspace_id = ?", wsID(c)).Delete(&models.ScheduledPost{}, id).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể xóa bài viết"})
 		return
 	}

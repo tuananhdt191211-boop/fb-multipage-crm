@@ -39,6 +39,7 @@ import AssigneePicker from '../components/inbox/AssigneePicker.vue'
 import ConversationTagPicker from '../components/inbox/ConversationTagPicker.vue'
 import InboxComments from '../components/inbox/InboxComments.vue'
 import InboxSettingsDialog from '../components/inbox/InboxSettingsDialog.vue'
+import SalesAgentPanel from '../components/inbox/SalesAgentPanel.vue'
 import { apiMessage, assigneeById, inboxMeta, loadInboxMeta, tagById, tagStyle } from '../lib/inboxCrm'
 import { useAuthStore } from '../stores/auth.stores'
 import type { FacebookPageItem } from '../types/page'
@@ -1142,6 +1143,18 @@ function toggleSelectMessageForAI(msg: MessageItem) {
   } else {
     selectedTargetMsg.value = msg
   }
+}
+
+// Tin gửi bởi Sales Agent đi vào cùng danh sách Inbox; giữ nguyên nội dung ô soạn tin cũ.
+function onSalesAgentSent(msg: MessageItem) {
+  if (selectedConv.value?.id !== msg.conversation_id) return
+  if (!messages.value.some(m => m.id === msg.id || m.fb_message_id === msg.fb_message_id)) messages.value.push(msg)
+  const conv = conversations.value.find(c => c.id === msg.conversation_id)
+  if (conv && new Date(conv.last_message_time).getTime() <= new Date(msg.sent_at).getTime()) {
+    conv.last_message = msg.content
+    conv.last_message_time = msg.sent_at
+  }
+  void scrollToBottom()
 }
 
 async function handleAISuggest() {
@@ -2360,6 +2373,16 @@ onUnmounted(() => {
                 <span>Mở Meta Business ↗</span>
               </a>
             </div>
+
+            <!-- Tính năng Sales Agent mới, các công cụ AI cũ vẫn hiện nguyên vẹn -->
+            <SalesAgentPanel
+              v-if="authStore.can('agents') && authStore.can('ai') && authStore.can('sites') && !authStore.viewing"
+              :key="'sales-' + selectedConv.id"
+              :conversation-id="selectedConv.id"
+              :page-id="selectedConv.page_id"
+              :last-message-id="messages[messages.length - 1]?.id || 0"
+              @sent="onSalesAgentSent"
+            />
 
             <!-- Hộp Hỏi duyệt câu trả lời AI trước khi gửi -->
             <div

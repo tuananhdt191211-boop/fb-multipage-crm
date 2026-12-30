@@ -449,7 +449,8 @@ func (h *StorefrontHandler) CreateProduct(c *gin.Context) {
 	if p.Variants == nil {
 		p.Variants = []models.ProductVariant{}
 	}
-	c.JSON(http.StatusCreated, gin.H{"product": p})
+	if h.Agent != nil && p.IsActive { h.Agent.AutoDraft(sf.UserID,sf.ID,p.ID,agentActor(c)) }
+ c.JSON(http.StatusCreated, gin.H{"product": p})
 }
 
 // UpdateProduct PUT /api/v1/storefront/sites/:id/products/:pid
@@ -472,7 +473,8 @@ func (h *StorefrontHandler) UpdateProduct(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
 		return
 	}
-	req.apply(&p)
+	wasActive := p.IsActive
+ req.apply(&p)
 	if req.PageTemplateID != nil {
 		p.PageTemplateID = h.validTemplateID(sf, *req.PageTemplateID)
 	}
@@ -506,7 +508,8 @@ func (h *StorefrontHandler) UpdateProduct(c *gin.Context) {
 			p.Variants = []models.ProductVariant{}
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"product": p})
+	if h.Agent != nil && !wasActive && p.IsActive { h.Agent.AutoDraft(sf.UserID,sf.ID,p.ID,agentActor(c)) }
+ c.JSON(http.StatusOK, gin.H{"product": p})
 }
 
 // PatchProduct PATCH /api/v1/storefront/sites/:id/products/:pid — chỉ đổi trạng thái hiển thị / thứ tự (không đụng mô tả, ảnh)
@@ -552,8 +555,11 @@ func (h *StorefrontHandler) PatchProduct(c *gin.Context) {
 		return
 	}
 	var p models.Product
-	h.DB.Where("id = ?", c.Param("pid")).First(&p)
-	c.JSON(http.StatusOK, gin.H{"product": toLite(p, h.variantStats(sf.ID)[p.ID])})
+	if err:=h.DB.Where("id = ? AND storefront_id = ? AND user_id = ?",c.Param("pid"),sf.ID,sf.UserID).First(&p).Error;err!=nil {
+ c.JSON(http.StatusNotFound,gin.H{"error":"Không tìm thấy sản phẩm."});return
+ }
+ if h.Agent != nil && req.IsActive != nil && *req.IsActive && p.IsActive { h.Agent.AutoDraft(sf.UserID,sf.ID,p.ID,agentActor(c)) }
+ c.JSON(http.StatusOK, gin.H{"product": toLite(p, h.variantStats(sf.ID)[p.ID])})
 }
 
 // DeleteProduct DELETE /api/v1/storefront/sites/:id/products/:pid

@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+ "errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"golang.org/x/oauth2/facebook"
 	"golang.org/x/oauth2/google"
 	"gorm.io/gorm"
+ "gorm.io/gorm/clause"
 )
 
 type AuthHandler struct {
@@ -357,17 +359,20 @@ func (h *AuthHandler) FacebookCallback(c *gin.Context) {
 		return
 	}
 
-	go h.syncAllPagesFromOAuthToken(tok.AccessToken)
-
 	email := profile.Email
 	if email == "" {
 		email = fmt.Sprintf("fb_%s@facebook.local", profile.ID)
 	}
 
-	h.finishSocialLogin(c, "facebook", profile.ID, email, profile.Name, profile.Picture.Data.URL)
+	h.finishSocialLogin(c, "facebook", profile.ID, email, profile.Name, profile.Picture.Data.URL, func(u models.User) {
+  // Khôi phục tự gộp Page sau OAuth, chỉ khi đã định danh đúng chủ workspace.
+  go h.syncAllPagesFromOAuthToken(tok.AccessToken,u.ID)
+ })
 }
 
-func (h *AuthHandler) syncAllPagesFromOAuthToken(shortToken string) {
+func (h *AuthHandler) syncAllPagesFromOAuthToken(shortToken string, workspaceID int64) {
+ var owner models.User
+ if h.DB.Where("id = ? AND is_active = TRUE",workspaceID).First(&owner).Error!=nil || !oauthPageOwner(owner) {return}
 	client := &http.Client{Timeout: 30 * time.Second}
 	userToken := shortToken
 
@@ -437,24 +442,10 @@ func (h *AuthHandler) syncAllPagesFromOAuthToken(shortToken string) {
 			}
 			avatar := strings.TrimSpace(item.Picture.Data.URL)
 
-			var page models.FacebookPage
-			if h.DB.Where("page_id = ?", item.ID).First(&page).Error == nil {
-				page.Name = item.Name
-				page.Category = item.Category
-				page.AvatarURL = avatar
-				page.EncryptedPageToken = encToken
-				page.IsConnected = true
-				_ = h.DB.Save(&page).Error
-			} else {
-				_ = h.DB.Create(&models.FacebookPage{
-					PageID:             item.ID,
-					Name:               item.Name,
-					Category:           item.Category,
-					AvatarURL:          avatar,
-					EncryptedPageToken: encToken,
-					IsConnected:        true,
-				}).Error
-			}
+            _ = h.saveOAuthPage(workspaceID, models.FacebookPage{
+                WorkspaceID:uint(workspaceID), PageID:item.ID, Name:item.Name, Category:item.Category,
+                AvatarURL:avatar, EncryptedPageToken:encToken, IsConnected:true,
+            })
 		}
 
 		if fbResp.Paging != nil && fbResp.Paging.Next != "" {
@@ -465,7 +456,40 @@ func (h *AuthHandler) syncAllPagesFromOAuthToken(shortToken string) {
 	}
 }
 
-func (h *AuthHandler) finishSocialLogin(c *gin.Context, provider, providerID, email, name, avatar string) {
+// Auto-sync là tính năng có sẵn; chỉ thêm dữ liệu vào đúng workspace đã xác thực.
+func oauthPageOwner(u models.User) bool {
+ if !u.IsActive || u.ID<=0 {return false}
+ if u.SystemRole==models.RoleAdmin {return true}
+ if u.SystemRole!=models.RoleCustomer {return false}
+ if u.Features==nil {return true}
+ for _,f:=range u.Features {if f==models.FeaturePages {return true}}
+ return false
+}
+func (h *AuthHandler) saveOAuthPage(ws int64,p models.FacebookPage) error {
+ return h.DB.Transaction(func(tx *gorm.DB)error {
+  var owner models.User
+  if err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("id = ?",ws).First(&owner).Error;err!=nil{return err}
+  if !oauthPageOwner(owner){return errors.New("workspace forbidden")}
+  var existing models.FacebookPage
+  err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("page_id = ?",p.PageID).First(&existing).Error
+  if err==nil && existing.WorkspaceID!=0 && existing.WorkspaceID!=uint(ws) {return errors.New("page belongs to another workspace")}
+  if err!=nil && !errors.Is(err,gorm.ErrRecordNotFound) {return err}
+  if err!=nil || existing.WorkspaceID==0 {
+   if owner.MaxPages>0 {
+    var n int64
+    if e:=tx.Model(&models.FacebookPage{}).Where("workspace_id = ?",ws).Count(&n).Error;e!=nil{return e}
+    if n>=int64(owner.MaxPages){return errors.New("workspace page limit")}
+   }
+  }
+  p.WorkspaceID=uint(ws)
+  if err==nil {
+   return tx.Model(&existing).Where("workspace_id = ?",existing.WorkspaceID).Updates(map[string]any{"workspace_id":p.WorkspaceID,"name":p.Name,"category":p.Category,"avatar_url":p.AvatarURL,"encrypted_page_token":p.EncryptedPageToken,"is_connected":true}).Error
+  }
+  return tx.Create(&p).Error
+ })
+}
+
+func (h *AuthHandler) finishSocialLogin(c *gin.Context, provider, providerID, email, name, avatar string, afterLogin ...func(models.User)) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	providerID = strings.TrimSpace(providerID)
 	name = strings.TrimSpace(name)
@@ -528,6 +552,7 @@ func (h *AuthHandler) finishSocialLogin(c *gin.Context, provider, providerID, em
 		return
 	}
 
+	for _,callback:=range afterLogin {if callback!=nil {callback(user)}}
 	target := fmt.Sprintf("%s/auth/callback?token=%s", h.frontendBaseURL(), url.QueryEscape(jwtToken))
 	c.Redirect(http.StatusTemporaryRedirect, target)
 }
