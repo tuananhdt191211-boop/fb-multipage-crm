@@ -32,6 +32,7 @@ func (h *AgentHandler) runWorker() {
 			if q.Error!=nil { return q.Error }; if q.RowsAffected==0 { return nil }
 			lease:=time.Now().Add(2*time.Minute)
 			if job.CreativeEnabled {lease=time.Now().Add(5*time.Minute)}
+			if job.GenerativeEnabled {lease=time.Now().Add(16*time.Minute)}
 			job.Status,job.Attempts,job.LeaseUntil="generating",job.Attempts+1,&lease
 			if err:=tx.Save(&job).Error;err!=nil {return err}
 			return agentAudit(tx,job.WorkspaceID,job.ID,0,"generation_started")
@@ -90,6 +91,12 @@ func (h *AgentHandler) generate(job models.AgentCampaign) {
 	if !job.CreativeEnabled {h.finishGeneration(job,"ready","",string(b));return}
 	mediaCtx,mediaCancel:=context.WithTimeout(context.Background(),100*time.Second);defer mediaCancel()
 	creative,keys:=h.buildCreative(mediaCtx,job,p)
+	mediaCancel()
+	if job.GenerativeEnabled && !h.paused(job) {
+		aiCtx,aiCancel:=context.WithTimeout(context.Background(),12*time.Minute)
+		h.enhanceCreative(aiCtx,job,p,&creative,&keys)
+		aiCancel()
+	}
 	_,latest,err:=agentProduct(h.DB,job.WorkspaceID,job.SiteID,job.ProductID,false)
 	if h.paused(job) {h.removeCreative(keys);h.finishGeneration(job,"cancelled","agent_forbidden","");return}
 	if err!=nil || agentFingerprint(latest)!=job.ProductHash {h.removeCreative(keys);h.finishGeneration(job,"failed","stale_product","");return}

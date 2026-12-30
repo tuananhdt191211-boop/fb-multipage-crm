@@ -6,9 +6,9 @@ import { useAuthStore } from '../stores/auth.stores'
 import type { Site, AdminProductLite } from '../types/store'
 import type { FacebookPageItem } from '../types/page'
 
-type Campaign = { id: number; product_name: string; product_id: number; site_id: number; status: string; revision: number; attempts: number; error_code?: string; created_at: string; creative_enabled?: boolean }
+type Campaign = { id: number; product_name: string; product_id: number; site_id: number; status: string; revision: number; attempts: number; error_code?: string; created_at: string; creative_enabled?: boolean; approved_at?: string }
 type Draft = { description: string; seo_title: string; seo_description: string; posts: string[]; faq: { question: string; answer: string }[]; video_script: string }
-type Creative = { image_url?: string; video_url?: string; image_generated?: boolean; video_generated?: boolean; warning?: string }
+type Creative = { image_url?: string; video_url?: string; image_generated?: boolean; video_generated?: boolean; warning?: string; ai_image?: boolean; ai_video?: boolean; ai_warning?: string }
 type MediaKind = "none" | "image" | "video"
 type Detail = { campaign: Campaign; draft: Draft | null; creative?: Creative; posts: { id: number; content: string; scheduled_at: string; status: string; media_type?: string; success_count: number; failed_count: number }[]; audit: { id: number; action: string; created_at: string }[] }
 type Profile = { enabled: boolean; brand_voice: string; auto_draft: boolean; auto_creative?: boolean }
@@ -26,6 +26,31 @@ const voice = ref('')
 const autoDraft = ref(false)
 const autoCreative = ref(false)
 const createCreative = ref(true)
+const generativeAvailable = ref(false)
+const generative = ref(false)
+watch(createCreative, enabled => { if (!enabled) generative.value = false })
+type Metrics = { visits: number; cart_sessions: number; order_sessions: number; orders: number; paid_orders: number; order_value: number; paid_value: number }
+const metrics = ref<Metrics | null>(null)
+const metricsLoading = ref(false)
+const metricsError = ref(false)
+const conversion = computed(() => metrics.value?.visits ? (100 * metrics.value.order_sessions / metrics.value.visits).toFixed(1) + '%' : '—')
+const money = (value: number) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value)
+async function loadMetrics() {
+  const id = selected.value
+  if (!id || metricsLoading.value) return
+  metricsLoading.value = true; metricsError.value = false; metrics.value = null
+  try {
+    const { data } = await api.get<{ metrics: Metrics | null }>('/agents/campaigns/' + id + '/metrics')
+    if (selected.value === id) metrics.value = data.metrics
+  } catch { if (selected.value === id) metricsError.value = true }
+  finally { metricsLoading.value = false }
+}
+const aiWarnings: Record<string,string> = {
+  generative_unavailable: "Dịch vụ sinh ảnh/video AI chưa sẵn sàng. Agent dùng nội dung gốc nếu có.",
+  generative_partial: "Một phần nội dung AI không tạo được. Agent giữ ảnh/video gốc hoặc bản dựng nếu có; yêu cầu AI có thể vẫn phát sinh phí.",
+  generative_not_retried: "Agent không tự gửi lại yêu cầu AI đã bắt đầu để tránh tính phí trùng.",
+  creative_no_photos: "Cần ảnh sản phẩm hợp lệ để AI tạo nội dung."
+}
 const postMedia = ref<MediaKind[]>([])
 const creative = computed(() => detail.value?.creative || {})
 const creativeWarnings: Record<string, string> = { creative_storage_missing: "Chưa cấu hình R2/S3. Agent chỉ dùng ảnh hoặc video gốc có sẵn.", creative_no_photos: "Không đọc được ảnh sản phẩm. Hãy thêm ảnh JPG hoặc PNG rồi tạo chiến dịch mới.", creative_upload_failed: "Không lưu được ảnh hoặc video vào kho. Kiểm tra R2/S3.", creative_video_failed: "Không dựng được video. Kiểm tra FFmpeg hoặc ảnh sản phẩm." }
@@ -71,7 +96,7 @@ const statuses: Record<string, string> = { queued: 'Chờ xử lý', generating:
 const errors: Record<string, string> = {
   agent_disabled: 'AI Agent chưa được bật trên máy chủ.', agent_forbidden: 'Agent đã tắt hoặc không có quyền.',
   publishing_disabled: 'Chế độ đăng tự động chưa được bật.', resource_not_found: 'Không tìm thấy dữ liệu trong workspace.',
-  invalid_input: 'Thông tin chưa hợp lệ.', invalid_draft: 'Bản nháp chưa hợp lệ. Hãy kiểm tra nội dung và độ dài.',
+  generative_unavailable: 'Dịch vụ sinh ảnh/video AI chưa sẵn sàng. Agent dùng nội dung gốc nếu có.', invalid_input: 'Thông tin chưa hợp lệ.', invalid_draft: 'Bản nháp chưa hợp lệ. Hãy kiểm tra nội dung và độ dài.',
   conflict: 'Dữ liệu đã thay đổi. Vui lòng tải lại.', daily_limit: 'Đã đạt giới hạn chiến dịch trong 24 giờ.',
   stale_product: 'Sản phẩm đã thay đổi. Hãy tạo chiến dịch mới.', invalid_pages: 'Fanpage không hợp lệ hoặc đã mất kết nối.',
   invalid_schedule: 'Lịch đăng không hợp lệ.', invalid_media: 'Ảnh hoặc video được chọn không còn hợp lệ.', site_unavailable: 'Website phải được xuất bản, có HTTPS và sản phẩm còn bán.',
@@ -90,7 +115,7 @@ async function perform(fn: () => Promise<void>) {
 async function loadProfile() {
   const { data } = await api.get('/agents/profile')
   profile.value = data.profile; voice.value = data.profile.brand_voice || ''; autoDraft.value = !!data.profile.auto_draft; autoCreative.value = !!data.profile.auto_creative
-  available.value = data.available; publishAvailable.value = data.publish_available; dailyLimit.value = data.daily_limit
+  available.value = data.available; publishAvailable.value = data.publish_available; dailyLimit.value = data.daily_limit; generativeAvailable.value = !!data.generative_available; if (!generativeAvailable.value) generative.value = false
 }
 async function loadRuntime() {
   if (!canManageRuntime.value) return
@@ -175,7 +200,7 @@ async function fetchDetail(id: number, replaceDraft = false) {
 }
 async function open(id: number) {
   if (dirty.value && !window.confirm('Bỏ các chỉnh sửa chưa lưu?')) return
-  selected.value = id; detail.value = null; draft.value = null; snapshot.value = ''; postMedia.value = []
+  selected.value = id; metrics.value = null; metricsError.value = false; detail.value = null; draft.value = null; snapshot.value = ''; postMedia.value = []
   reviewed.value = false; selectedPages.value = []; applySEO.value = false
   await fetchDetail(id, true)
 }
@@ -199,14 +224,14 @@ async function setProfile(enabled: boolean) {
 async function create() {
   if (!write.value || !profile.value.enabled || !site.value || !product.value) return
   if (dirty.value && !window.confirm('Bỏ các chỉnh sửa chưa lưu?')) return
-  const signature = JSON.stringify([site.value, product.value, goal.value, createCreative.value])
+  const signature = JSON.stringify([site.value, product.value, goal.value, createCreative.value, generative.value])
   if (signature !== requestSignature || !requestKey) {
     requestKey = globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2)
     requestSignature = signature
   }
   await perform(async () => {
-    const { data } = await api.post('/agents/campaigns', { site_id: site.value, product_id: product.value, goal: goal.value, creative: createCreative.value, request_key: requestKey })
-    requestKey = ''; requestSignature = ''
+    const { data } = await api.post('/agents/campaigns', { site_id: site.value, product_id: product.value, goal: goal.value, creative: createCreative.value, generative: generative.value, request_key: requestKey })
+    requestKey = ''; requestSignature = ''; generative.value = false
     snapshot.value = JSON.stringify(draft.value)
     await open(data.campaign.id); await list()
   })
@@ -335,6 +360,9 @@ onUnmounted(() => { stopped = true; if (timer) clearInterval(timer) })
         </div>
         <label class="mt-4 flex items-start gap-2 text-sm font-semibold"><input v-model="createCreative" type="checkbox" class="mt-1" :disabled="busy" /> Tạo ảnh quảng cáo và video ngắn từ ảnh sản phẩm.</label>
         <p v-if="createCreative" class="mt-1 text-xs text-slate-500">Agent giữ nguyên hình ảnh sản phẩm, dựng video tự động không nhạc; cần kho R2/S3 để lưu thành phẩm.</p>
+        <label v-if="createCreative" class="mt-3 flex items-start gap-2 text-sm font-semibold"><input v-model="generative" type="checkbox" class="mt-1" :disabled="busy || !generativeAvailable" /> Sinh ảnh và video bằng Gemini AI (có thể tính phí).</label>
+        <p v-if="createCreative && !generativeAvailable" class="mt-1 text-xs text-slate-500">Quản trị viên cần bật dịch vụ sinh nội dung AI và cấu hình khóa API.</p>
+        <p v-if="generative" class="mt-1 text-xs text-amber-800">Cho phép gửi ảnh sản phẩm đến Gemini và phát sinh phí cho tối đa một ảnh và một cảnh video mỗi chiến dịch. Cần duyệt lại hình ảnh trước khi đăng.</p>
         <button :disabled="!write || !profile.enabled || !product || busy" class="mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" @click="create">Tạo chiến dịch bằng AI</button>
       </section>
       <div class="grid items-start gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
@@ -359,15 +387,16 @@ onUnmounted(() => { stopped = true; if (timer) clearInterval(timer) })
             <h3 class="font-bold">Bản nháp cần kiểm tra</h3>
             <section v-if="detail.campaign.creative_enabled || creative.image_url || creative.video_url" class="rounded-xl border border-slate-200 p-4">
               <h4 class="text-sm font-bold">Ảnh và video chiến dịch</h4>
-              <p v-if="creative.warning" class="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">{{ creativeWarnings[creative.warning] || creative.warning }}</p>
+              <p v-if="creative.ai_warning" class="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">{{ aiWarnings[creative.ai_warning] || creative.ai_warning }}</p>
+              <p v-if="creative.warning && !(creative.ai_image && creative.ai_video)" class="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">{{ creativeWarnings[creative.warning] || creative.warning }}</p>
               <div class="mt-3 grid gap-3 sm:grid-cols-2">
                 <div v-if="creative.image_url" class="min-w-0 rounded-lg border border-slate-200 p-2">
                   <img :src="creative.image_url" alt="Ảnh sản phẩm" referrerpolicy="no-referrer" class="mx-auto max-h-80 w-full rounded-md bg-slate-100 object-contain" />
-                  <p class="mt-2 text-xs font-semibold">{{ creative.image_generated ? 'Ảnh Agent đã tạo' : 'Ảnh gốc sản phẩm' }}</p>
+                  <p class="mt-2 text-xs font-semibold">{{ creative.ai_image ? 'Ảnh sinh bằng Gemini AI' : creative.image_generated ? 'Ảnh Agent đã tạo' : 'Ảnh gốc sản phẩm' }}</p>
                 </div>
                 <div v-if="creative.video_url" class="min-w-0 rounded-lg border border-slate-200 p-2">
                   <video :src="creative.video_url" controls playsinline preload="metadata" class="mx-auto max-h-80 w-full rounded-md bg-slate-900"></video>
-                  <p class="mt-2 text-xs font-semibold">{{ creative.video_generated ? 'Video Agent đã dựng' : 'Video gốc sản phẩm' }}</p>
+                  <p class="mt-2 text-xs font-semibold">{{ creative.ai_video ? 'Video sinh bằng Gemini AI' : creative.video_generated ? 'Video Agent đã dựng' : 'Video gốc sản phẩm' }}</p>
                 </div>
               </div>
               <p v-if="!creative.image_url && !creative.video_url" class="mt-2 text-sm text-slate-500">Chưa có ảnh hoặc video sử dụng được cho chiến dịch.</p>
@@ -414,6 +443,24 @@ onUnmounted(() => { stopped = true; if (timer) clearInterval(timer) })
               <button :disabled="!canApprove || busy" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" @click="approve">Xác nhận lên lịch</button>
             </div>
           </div>
+          <section v-if="detail.campaign.approved_at" class="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="font-bold">Hiệu quả chiến dịch</h3>
+              <button :disabled="metricsLoading" class="rounded-lg border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-700 disabled:opacity-50" @click="loadMetrics">{{ metricsLoading ? 'Đang tải...' : 'Xem báo cáo' }}</button>
+            </div>
+            <p class="text-xs text-slate-500">Ghi nhận theo phiên truy cập Facebook có UTM của chiến dịch từ lúc duyệt, tối đa theo thời gian lưu phiên (180 ngày). Không đo lượt hiển thị Facebook hoặc ROAS.</p>
+            <p v-if="metricsError" class="text-sm text-rose-700">Không tải được báo cáo. Hãy thử lại.</p>
+            <div v-if="metrics" class="grid grid-cols-2 gap-3 md:grid-cols-3">
+              <div class="rounded-lg bg-slate-50 p-3"><p class="text-xs text-slate-600">Phiên truy cập</p><p class="text-xl font-bold">{{ metrics.visits }}</p></div>
+              <div class="rounded-lg bg-slate-50 p-3"><p class="text-xs text-slate-600">Phiên thêm giỏ</p><p class="text-xl font-bold">{{ metrics.cart_sessions }}</p></div>
+              <div class="rounded-lg bg-slate-50 p-3"><p class="text-xs text-slate-600">Tỷ lệ phiên đặt hàng</p><p class="text-xl font-bold">{{ conversion }}</p></div>
+              <div class="rounded-lg bg-slate-50 p-3"><p class="text-xs text-slate-600">Đơn chưa hủy</p><p class="text-xl font-bold">{{ metrics.orders }}</p></div>
+              <div class="rounded-lg bg-slate-50 p-3"><p class="text-xs text-slate-600">Đơn đã thanh toán</p><p class="text-xl font-bold">{{ metrics.paid_orders }}</p></div>
+              <div class="rounded-lg bg-slate-50 p-3"><p class="text-xs text-slate-600">Giá trị đơn chưa hủy</p><p class="break-words text-lg font-bold">{{ money(metrics.order_value) }}</p></div>
+              <div class="rounded-lg bg-emerald-50 p-3"><p class="text-xs text-emerald-800">Giá trị đơn đã thanh toán</p><p class="break-words text-lg font-bold text-emerald-900">{{ money(metrics.paid_value) }}</p></div>
+            </div>
+            <p v-if="metrics && !metrics.visits" class="text-xs text-amber-800">Chưa ghi nhận phiên phù hợp. Kiểm tra tính năng theo dõi website và link UTM.</p>
+          </section>
           <div v-if="detail.posts.length" class="mt-5 space-y-2 border-t border-slate-200 pt-4">
             <h3 class="font-bold">Lịch đăng Fanpage</h3>
             <div v-for="p in detail.posts" :key="p.id" class="rounded-lg border border-slate-200 p-3 text-sm">
