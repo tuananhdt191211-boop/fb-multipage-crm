@@ -8,6 +8,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Clapperboard,
+  CopyCheck,
   Facebook,
   Layers,
   LayoutDashboard,
@@ -17,12 +18,14 @@ import {
   Menu,
   MessageSquare,
   RefreshCw,
+  ScanSearch,
   Send,
   ShieldCheck,
   Sparkles,
   TrendingUp,
   Users,
-  X
+  X,
+  KeyRound
 } from 'lucide-vue-next'
 import { api } from '../lib/api'
 import { useAuthStore } from './../stores/auth.stores'
@@ -87,6 +90,8 @@ const navItems = computed(() => {
     { label: 'CSKH tự động', path: '/broadcasts', icon: Send, active: false, badge: 0, feature: 'broadcasts' },
     { label: 'Phân tích đối thủ', path: '/competitors', icon: TrendingUp, active: false, badge: 0, feature: 'competitors' },
     { label: 'Lên lịch đăng bài', path: '/posts', icon: CalendarClock, active: false, badge: 0, feature: 'posts' },
+    { label: 'Tạo bài tự động', path: '/auto-content', icon: CopyCheck, active: false, badge: 0, feature: 'posts' },
+    { label: 'Quét bài để đăng', path: '/quet-bai', icon: ScanSearch, active: false, badge: 0, feature: 'posts' },
     { label: 'Tạo video', path: '/video-studio', icon: Clapperboard, active: false, badge: 0, feature: 'posts' },
     { label: 'Gộp Fanpage', path: '/pages', icon: Layers, active: false, badge: 0, feature: 'pages' },
     { label: 'Website bán hàng', path: '/sites', icon: Globe, active: false, badge: 0, feature: 'sites' }
@@ -95,7 +100,7 @@ const navItems = computed(() => {
   const list = all.filter((i) => !i.feature || authStore.can(i.feature as Feature))
   if (authStore.isOwner && authStore.can('agents') && authStore.can('sites') && authStore.can('ai')) list.push({ label: 'AI Agent', path: '/agents', icon: Globe, active: false, badge: 0, feature: 'agents' })
   if (authStore.isOwner || authStore.viewing) list.push({ label: 'Quảng cáo', path: '/ads', icon: Megaphone, active: false, badge: 0, feature: '' })
-  if (authStore.isAdmin && !authStore.viewing) list.push({ label: 'Khách hàng', path: '/admin/customers', icon: Users, active: false, badge: 0, feature: '' })
+  if (authStore.isAdmin && !authStore.viewing) list.push({ label: 'Khách hàng', path: '/admin/customers', icon: Users, active: false, badge: 0, feature: '' }, { label: 'Khoá API', path: '/admin/keys', icon: KeyRound, active: false, badge: 0, feature: '' })
   else if (authStore.isOwner) list.push({ label: 'Nhân viên', path: '/team', icon: Users, active: false, badge: 0, feature: '' })
   return list
 })

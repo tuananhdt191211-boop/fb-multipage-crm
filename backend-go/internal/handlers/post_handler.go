@@ -110,6 +110,8 @@ func (h *PostHandler) executePublishPost(postID uint) {
 	var pageIDs []string
 	_ = json.Unmarshal([]byte(post.PageIDsJSON), &pageIDs)
 
+	media, mediaErr := h.repostMediaFor(&post) // chỉ có với bài lấy từ "Quét bài"
+
 	var results []pagePublishResult
 	successCount := 0
 	failedCount := 0
@@ -143,7 +145,17 @@ func (h *PostHandler) executePublishPost(postID uint) {
 			results = append(results, pagePublishResult{PageID: pid, Error: agentBlockedPostMessage()})
 			continue
 		}
-		fbPostID, errMsg := h.publishToSinglePage(page.PageID, pageToken, post.Content, post.MediaType, post.MediaURL)
+		var fbPostID, errMsg string
+		switch {
+		case mediaErr != "":
+			errMsg = mediaErr
+		case len(media) > 1:
+			fbPostID, errMsg = h.publishAlbum(page.PageID, pageToken, post.Content, media)
+		case len(media) == 1:
+			fbPostID, errMsg = h.publishToSinglePage(page.PageID, pageToken, post.Content, media[0].Type, media[0].URL)
+		default:
+			fbPostID, errMsg = h.publishToSinglePage(page.PageID, pageToken, post.Content, post.MediaType, post.MediaURL)
+		}
 		if errMsg != "" {
 			failedCount++
 			results = append(results, pagePublishResult{
@@ -225,6 +237,11 @@ func (h *PostHandler) publishToSinglePage(pageID, pageToken, content, mediaType,
 }
 
 func (h *PostHandler) uploadPhotoToPage(pageID, pageToken, caption, imageSource string) (string, string) {
+	return h.uploadPhoto(pageID, pageToken, caption, imageSource, true)
+}
+
+// uploadPhoto: published = false chỉ tải ảnh lên (trả ID ảnh) để ghép vào bài nhiều ảnh
+func (h *PostHandler) uploadPhoto(pageID, pageToken, caption, imageSource string, published bool) (string, string) {
 	endpoint := fmt.Sprintf("https://graph.facebook.com/v21.0/%s/photos", pageID)
 	localPath := strings.TrimPrefix(imageSource, "/")
 
@@ -241,6 +258,9 @@ func (h *PostHandler) uploadPhotoToPage(pageID, pageToken, caption, imageSource 
 		_ = writer.WriteField("access_token", pageToken)
 		if strings.TrimSpace(caption) != "" {
 			_ = writer.WriteField("caption", caption)
+		}
+		if !published {
+			_ = writer.WriteField("published", "false")
 		}
 
 		part, err := writer.CreateFormFile("source", filepath.Base(diskPath))
@@ -287,6 +307,9 @@ func (h *PostHandler) uploadPhotoToPage(pageID, pageToken, caption, imageSource 
 		"url":          imageSource,
 		"caption":      caption,
 		"access_token": pageToken,
+	}
+	if !published {
+		payload["published"] = false
 	}
 	bodyBytes, _ := json.Marshal(payload)
 	resp, err := h.HTTPClient.Post(endpoint, "application/json", bytes.NewBuffer(bodyBytes))

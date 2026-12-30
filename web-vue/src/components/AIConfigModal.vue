@@ -44,6 +44,13 @@ const presets = [
     placeholder: 'Dán mã sk-... từ platform.openai.com/api-keys'
   },
   {
+    id: 'muse',
+    name: 'Muse của Meta (trả phí)',
+    baseURL: 'https://api.meta.ai/v1',
+    model: 'muse-spark-1.3',
+    placeholder: 'Dán API Key từ dev.meta.ai'
+  },
+  {
     // Nhà cung cấp khác tương thích OpenAI (OpenRouter, Ollama...): tự nhập URL và model
     id: 'custom',
     name: 'Khác',
@@ -155,7 +162,7 @@ onMounted(fetchCurrentConfig)
       <!-- Chọn nhanh nhà cung cấp -->
       <div class="mb-4">
         <label class="mb-1.5 block text-xs font-semibold text-slate-600">Chọn nhanh nhà cung cấp AI:</label>
-        <div class="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+        <div class="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
           <button
             v-for="p in presets"
             :key="p.id"

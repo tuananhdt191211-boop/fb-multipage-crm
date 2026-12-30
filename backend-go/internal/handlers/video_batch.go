@@ -76,8 +76,8 @@ type videoBatchOut struct {
 // ---------------------------------------------------------------- Trộn đoạn
 
 // mixPool chọn và xếp các đoạn thành tối đa count video; hai video bất kỳ không chung quá batchOverlap thời lượng.
-// Trả ít hơn count khi kho đoạn không đủ để tạo thêm bản khác nhau.
-func mixPool(pool []videoPart, count int, seconds float64, rng *rand.Rand) [][]int {
+// Trả ít hơn count khi kho đoạn không đủ để tạo thêm bản khác nhau. prior: các video đã làm từ kho này trước đây, cũng phải tránh trùng.
+func mixPool(pool []videoPart, count int, seconds float64, rng *rand.Rand, prior ...[]int) [][]int {
 	length := func(i int) float64 { return pool[i].End - pool[i].Start }
 	var openers, enders []int
 	for i, p := range pool {
@@ -112,6 +112,17 @@ func mixPool(pool []videoPart, count int, seconds float64, rng *rand.Rand) [][]i
 	}
 	var out [][]int
 	var sets []map[int]bool
+	for _, seq := range prior {
+		set := map[int]bool{}
+		for _, i := range seq {
+			set[i] = true
+			used[i]++
+		}
+		if len(seq) > 0 {
+			opened[seq[0]]++
+			sets = append(sets, set)
+		}
+	}
 	for len(out) < count {
 		var best []int
 		var bestSet map[int]bool
@@ -257,7 +268,7 @@ func (h *VideoHandler) CreateBatch(c *gin.Context) {
 		videoErr(c, http.StatusBadRequest, "Khung hình không hợp lệ.")
 		return
 	}
-	if h.Store == nil && req.Count > batchMaxNoStore {
+	if h.Store.Get() == nil && req.Count > batchMaxNoStore {
 		videoErr(c, http.StatusBadRequest, "Chưa có kho lưu trữ (Cloudflare R2 / S3) nên mỗi lần chỉ tạo thử tối đa 20 video.")
 		return
 	}

@@ -49,6 +49,7 @@ var aiProviderDefaults = map[string]aiProviderDefault{
 	"gemini": {"https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite"},
 	"groq":   {"https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"},
 	"openai": {"https://api.openai.com/v1", "gpt-4o-mini"},
+	"muse":   {"https://api.meta.ai/v1", "muse-spark-1.3"},
 }
 
 // aiProviderOf đoán nhà cung cấp từ Base URL; URL lạ (OpenRouter, Ollama...) thuộc "custom".
@@ -61,6 +62,8 @@ func aiProviderOf(baseURL string) string {
 		return "groq"
 	case strings.Contains(u, "api.openai.com"):
 		return "openai"
+	case strings.Contains(u, "api.meta.ai"):
+		return "muse"
 	}
 	return "custom"
 }
@@ -352,11 +355,16 @@ func (h *AIHandler) callChatAI(systemPrompt string, userContent any, jsonMode bo
 
 	for _, currentModel := range modelsToTry {
 		reqPayload := map[string]interface{}{
-			"model":       currentModel,
-			"messages":    messages,
-			"temperature": 0.75,
+			"model":    currentModel,
+			"messages": messages,
 		}
-		if jsonMode && !strings.Contains(baseURL, "openrouter.ai") {
+		muse := aiProviderOf(baseURL) == "muse"
+		if muse { // Muse luôn suy nghĩ trước khi trả lời: để mức thấp cho kịp thời gian chờ; tài liệu khuyên không đặt temperature
+			reqPayload["reasoning_effort"] = "low"
+		} else {
+			reqPayload["temperature"] = 0.75
+		}
+		if jsonMode && !muse && !strings.Contains(baseURL, "openrouter.ai") {
 			reqPayload["response_format"] = map[string]string{"type": "json_object"}
 		}
 		bodyBytes, _ := json.Marshal(reqPayload)

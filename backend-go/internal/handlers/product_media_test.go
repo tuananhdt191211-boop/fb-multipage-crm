@@ -396,7 +396,7 @@ func TestSiteMediaObjectStorageMode(t *testing.T) {
 	}
 	e := newProductEnv(t)
 	cfg := storage.Config{Endpoint: ep, Region: os.Getenv("TEST_S3_REGION"), Bucket: os.Getenv("TEST_S3_BUCKET"), AccessKey: os.Getenv("TEST_S3_ACCESS"), SecretKey: os.Getenv("TEST_S3_SECRET"), PublicBase: "https://cdn.test.example/media"}
-	e.h.Store = storage.New(cfg)
+	e.h.Store = storage.NewLive(storage.New(cfg))
 	ctx := context.Background()
 	// bucket có sẵn từ test của gói storage; tạo nếu chưa có
 	mk, _ := http.NewRequest(http.MethodPut, ep+"/"+cfg.Bucket, nil)
@@ -420,7 +420,7 @@ func TestSiteMediaObjectStorageMode(t *testing.T) {
 	if len(row.Data) != 0 || row.StorageKey == "" {
 		t.Errorf("ảnh ở kho ngoài không được lưu bytea: data=%d key=%q", len(row.Data), row.StorageKey)
 	}
-	got, err := e.h.Store.Get(ctx, row.StorageKey)
+	got, err := e.h.Store.Get().Get(ctx, row.StorageKey)
 	if err != nil || !bytes.Equal(got, tinyPNG) {
 		t.Fatalf("đọc lại ảnh từ kho: %v", err)
 	}
@@ -437,7 +437,7 @@ func TestSiteMediaObjectStorageMode(t *testing.T) {
 	}
 	var vrow SiteMedia
 	e.db.First(&vrow, vid["id"])
-	if back, err := e.h.Store.Get(ctx, vrow.StorageKey); err != nil || !bytes.Equal(back, mp4) {
+	if back, err := e.h.Store.Get().Get(ctx, vrow.StorageKey); err != nil || !bytes.Equal(back, mp4) {
 		t.Fatalf("video đọc lại không khớp: %v", err)
 	}
 	// danh sách: mặc định chỉ ảnh, kind=video chỉ video
@@ -455,10 +455,10 @@ func TestSiteMediaObjectStorageMode(t *testing.T) {
 	if w, _ := e.do("DELETE", fmt.Sprintf("%s/media/%.0f", e.base(), vid["id"].(float64)), nil); w.Code != 200 {
 		t.Fatalf("xoá video: %d", w.Code)
 	}
-	if _, err := e.h.Store.Get(ctx, vrow.StorageKey); err == nil {
+	if _, err := e.h.Store.Get().Get(ctx, vrow.StorageKey); err == nil {
 		t.Error("xoá xong mà file vẫn còn trong kho")
 	}
-	_ = e.h.Store.Delete(ctx, row.StorageKey)
+	_ = e.h.Store.Get().Delete(ctx, row.StorageKey)
 
 	// sản phẩm dùng video/ảnh ở kho ngoài vẫn qua bộ lọc URL
 	_, p := e.do("POST", e.base()+"/products", map[string]any{"name": "Có video", "media": []map[string]any{{"type": "image", "url": img["url"]}, {"type": "video", "url": vid["url"], "poster": img["url"]}}})

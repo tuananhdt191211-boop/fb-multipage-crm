@@ -60,6 +60,12 @@ const appRoutes: RouteRecordRaw[] = [
       meta: { requiresAuth: true, requiresAdmin: true }
     },
     {
+      path: '/admin/keys',
+      name: 'admin-keys',
+      component: () => import('@/views/AdminKeysView.vue'),
+      meta: { requiresAuth: true, requiresAdmin: true }
+    },
+    {
       path: '/team',
       name: 'team',
       component: () => import('@/views/TeamView.vue'),
@@ -85,9 +91,21 @@ const appRoutes: RouteRecordRaw[] = [
   meta: { requiresAuth: true, feature: 'posts' }
 },
 {
+  path: '/quet-bai',
+  name: 'reposts',
+  component: () => import('@/views/RepostView.vue'),
+  meta: { requiresAuth: true, feature: 'posts' }
+},
+{
   path: '/auto-post',
   name: 'auto-post',
   component: () => import('@/views/AutoPostView.vue'),
+  meta: { requiresAuth: true, feature: 'posts' }
+},
+{
+  path: '/auto-content',
+  name: 'auto-content',
+  component: () => import('@/views/AutoContentView.vue'),
   meta: { requiresAuth: true, feature: 'posts' }
 },
 {
