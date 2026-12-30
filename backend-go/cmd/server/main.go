@@ -125,7 +125,7 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	r.RemoveExtraSlash = true
 	r.HandleMethodNotAllowed = true
 
-	r.Use(corsMiddleware(cfg))
+	r.Use(corsMiddleware(cfg), middleware.KeepGatewayErrors())
 
 	r.Static("/uploads", "./uploads")
 

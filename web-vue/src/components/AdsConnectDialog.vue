@@ -61,7 +61,7 @@ async function run(fn: () => Promise<void>, fallback: string) {
   try {
     await fn()
   } catch (e: any) {
-    error.value = e?.response?.data?.error || fallback
+    error.value = e?.response?.data?.error || (e?.response ? fallback : 'Máy chủ PagePilot chưa trả lời, có thể đang khởi động lại. Hãy đợi 1–2 phút rồi thử lại.')
   } finally {
     busy.value = false
   }
