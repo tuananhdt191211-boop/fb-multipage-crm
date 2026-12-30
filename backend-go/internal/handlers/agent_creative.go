@@ -33,7 +33,10 @@ type agentCreative struct {
 	VideoURL       string `json:"video_url,omitempty"`
 	ImageGenerated bool   `json:"image_generated"`
 	VideoGenerated bool   `json:"video_generated"`
-	Warning        string `json:"warning,omitempty"`
+	AIImage bool `json:"ai_image"`
+ AIVideo bool `json:"ai_video"`
+ AIWarning string `json:"ai_warning,omitempty"`
+ Warning        string `json:"warning,omitempty"`
 }
 
 func readAgentCreative(raw string) agentCreative {

@@ -314,6 +314,7 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		agentGroup.GET("/campaigns", agentHandler.List)
 		agentGroup.POST("/campaigns", agentHandler.Create)
 		agentGroup.GET("/campaigns/:id", agentHandler.Detail)
+		agentGroup.GET("/campaigns/:id/metrics", agentHandler.Metrics)
 		agentGroup.PUT("/campaigns/:id/draft", agentHandler.SaveDraft)
 		agentGroup.POST("/campaigns/:id/retry", agentHandler.Retry)
 		agentGroup.POST("/campaigns/:id/cancel", agentHandler.Cancel)

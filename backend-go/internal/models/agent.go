@@ -25,7 +25,9 @@ type AgentCampaign struct {
 	BrandVoice    string     `gorm:"type:text" json:"-"`
 	Status        string     `gorm:"size:20;not null;index" json:"status"`
 	CreativeEnabled bool `gorm:"not null;default:false" json:"creative_enabled"`
-	CreativeJSON string `gorm:"type:text" json:"-"`
+	GenerativeEnabled bool `gorm:"not null;default:false" json:"generative_enabled"`
+ GenerativeStarted bool `gorm:"not null;default:false" json:"-"`
+ CreativeJSON string `gorm:"type:text" json:"-"`
 	DraftJSON     string     `gorm:"type:text" json:"-"`
 	Revision      int        `gorm:"not null" json:"revision"`
 	Attempts      int        `gorm:"not null" json:"attempts"`
