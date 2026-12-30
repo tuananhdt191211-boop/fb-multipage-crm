@@ -22,13 +22,13 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// contentImageKey: khoá Gemini có bật thanh toán. Không đặt riêng thì dùng khoá của video AI (cùng một loại khoá trả phí).
+// contentImageKey: khoá Gemini có bật thanh toán. Khoá điền trong app dùng chung cho ảnh và video; biến môi trường thì có thể tách riêng.
 func contentImageKey() string {
-	return firstNonEmpty(os.Getenv("GEMINI_IMAGE_API_KEY"), videoAIKey())
+	return firstNonEmpty(storedKey("GEMINI_VIDEO_API_KEY"), strings.TrimSpace(os.Getenv("GEMINI_IMAGE_API_KEY")), videoAIKey())
 }
 
 var (
-	errNoImageKey = errors.New("Chưa bật tạo ảnh AI: máy chủ cần khoá GEMINI_IMAGE_API_KEY hoặc MUSE_API_KEY.")
+	errNoImageKey = errors.New("Chưa bật tạo ảnh AI: quản trị viên cần điền khoá Muse hoặc Gemini ở trang Khoá API.")
 	errNoAIImage  = errors.New("AI không tạo được ảnh cho nội dung này (có thể vướng chính sách nội dung). Hãy đổi mô tả rồi thử lại.")
 )
 

@@ -169,7 +169,7 @@ function scanGo() {
       add(s, 'backend/' + f)
     }
     // "Tạo bài tự động": lỗi API, và ghi chú / lỗi của kế hoạch, bài lưu trong database rồi hiện nguyên câu
-    if (/^content_(auto|worker|ai)\.go$/.test(f)) {
+    if (/^(?:content_(?:auto|worker|ai)|admin_keys)\.go$/.test(f)) {
       for (const m of code.matchAll(/(?:videoErr\(c, [\w.]+, |sendItem\(c, [\w.]+, |errors\.New\(|fmt\.(?:Errorf|Sprintf)\(|\bfail\(|\bdone\(|\bdrop\("\w+", [^\n"]+, |return |\b(?:msg|note) :?= |"" *, *|, )"((?:[^"\\\n]|\\.)*)"(?=[),\n])/g)) {
         let i = 0
         add(goString(m[1]).replace(/%[sd]/g, () => `{${i++}}`), 'backend/' + f)

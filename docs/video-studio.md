@@ -52,6 +52,8 @@ Mục "Tạo video" (`/video-studio`): khách tải video lên (hoặc để AI 
 | `AI_VIDEO_DAILY_LIMIT` | Số cảnh mỗi khách trong 24 giờ, mặc định 5. Cảnh lỗi không tính, cảnh đã xoá vẫn tính |
 | `AI_VIDEO_MODEL` | Ép dùng một model; mặc định thử `gemini-omni-1.2-flash` rồi `gemini-omni-1.1-flash` |
 
+Khoá điền ở trang **Khoá API** (xem [auto-content.md](auto-content.md)) hoặc bằng biến môi trường ở trên.
+
 **Muse Video của Meta** (`handlers/muse.go`) là lựa chọn thứ hai: đặt `MUSE_API_KEY` (dùng chung với ảnh AI), `MUSE_VIDEO_MODEL` mặc định `muse-video-2.0`. Khoảng 0,08 USD mỗi giây, 4 đến 30 giây, 720p, có tiếng. Có cả hai khoá thì khách chọn trong hộp thoại, mặc định Gemini. Lệnh tạo không gọi lại khi lỗi để khỏi trả phí hai lần; chỉ bước hỏi trạng thái và tải về mới thử lại. Tài liệu: <https://dev.meta.ai/docs/muse-video>.
 
 Dùng Interactions API (`POST /v1beta/interactions`, `delivery: "uri"`), tài liệu: <https://ai.google.dev/gemini-api/docs/omni>. Veo 3.1 đã bị Google ngừng ngày 22/10/2026. Mô tả tiếng Việt được AI chữ đổi sang tiếng Anh trước vì model chỉ hỗ trợ đầy đủ tiếng Anh. Tài liệu không có trường độ dài nên số giây chỉ là gợi ý trong câu mô tả. Khoá chỉ được gửi tới đúng máy chủ Gemini.

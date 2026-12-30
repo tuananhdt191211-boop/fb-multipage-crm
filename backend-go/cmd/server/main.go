@@ -86,12 +86,15 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	storefrontHandler.AI = aiHandler
 	storefrontHandler.RunAnalyticsJanitor() // dọn thống kê cũ mỗi ngày
 	// Kho lưu trữ ngoài (R2/S3) cho ảnh & video sản phẩm; chưa cấu hình thì ảnh lưu trong PostgreSQL, tắt tải video lên
-	storefrontHandler.Store = storage.New(storage.Config{
+	envStore := storage.New(storage.Config{
 		Endpoint: cfg.S3Endpoint, Region: cfg.S3Region, Bucket: cfg.S3Bucket,
 		AccessKey: cfg.S3AccessKey, SecretKey: cfg.S3SecretKey, PublicBase: cfg.S3PublicBase,
 	})
-	if storefrontHandler.Store != nil {
-		log.Printf("[media] dùng kho lưu trữ ngoài (bucket %s) cho ảnh & video", cfg.S3Bucket)
+	// Khoá điền ở trang "Khoá API" được ưu tiên hơn biến môi trường và đổi được khi đang chạy
+	storefrontHandler.Store = storage.NewLive(envStore)
+	keysHandler := handlers.NewKeysHandler(db, cfg, storefrontHandler.Store)
+	if s := storefrontHandler.Store.Get(); s != nil {
+		log.Printf("[media] dùng kho lưu trữ ngoài (bucket %s) cho ảnh & video", s.Bucket)
 	} else {
 		log.Printf("[media] chưa cấu hình kho lưu trữ (S3_*/R2_*): ảnh lưu trong PostgreSQL, tắt tải video lên")
 	}
@@ -288,6 +291,9 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		adminGroup.GET("/customers/:id", customerHandler.GetCustomer)
 		adminGroup.PATCH("/customers/:id", customerHandler.UpdateCustomer)
 		adminGroup.POST("/customers/:id/password", customerHandler.SetCustomerPassword)
+		adminGroup.GET("/keys", keysHandler.List)
+		adminGroup.PUT("/keys/:group", keysHandler.Save)
+		adminGroup.DELETE("/keys/:group", keysHandler.Remove)
 	}
 
 	// Nhân viên của khách hàng (chỉ chủ tài khoản quản lý)

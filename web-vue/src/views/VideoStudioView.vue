@@ -340,7 +340,7 @@ const icon = 'rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacit
                   </label>
                 </div>
               </div>
-              <p v-if="!data.ai_video_engines.length" class="text-xs text-slate-500">Tạo cảnh bằng AI chưa bật: máy chủ cần khoá GEMINI_VIDEO_API_KEY hoặc MUSE_API_KEY.</p>
+              <p v-if="!data.ai_video_engines.length" class="text-xs text-slate-500">Tạo cảnh bằng AI chưa bật: quản trị viên cần điền khoá Muse hoặc Gemini ở trang Khoá API.</p>
               <div v-if="uploading" class="space-y-1 text-xs text-slate-600">
                 <div class="flex justify-between"><span class="truncate" data-i18n="skip">{{ uploading.name }}</span><span>{{ uploading.pct }}%</span></div>
                 <div class="h-1.5 overflow-hidden rounded-full bg-slate-100"><div class="h-full bg-emerald-600 transition-all" :style="{ width: uploading.pct + '%' }" /></div>

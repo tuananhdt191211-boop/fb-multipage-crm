@@ -44,7 +44,7 @@ const (
 type ContentHandler struct {
 	DB     *gorm.DB
 	Cfg    *config.Config
-	Store  *storage.S3 // nil = ảnh lưu trong PostgreSQL
+	Store  *storage.Live // nil = ảnh lưu trong PostgreSQL
 	Video  *VideoHandler
 	Notify func(ws int64, text string) error // báo Telegram; nil = tắt
 
@@ -56,7 +56,7 @@ type ContentHandler struct {
 	anyWorkspace bool // test không tạo bảng người dùng
 }
 
-func NewContentHandler(db *gorm.DB, cfg *config.Config, ai *AIHandler, video *VideoHandler, store *storage.S3, notify func(int64, string) error) *ContentHandler {
+func NewContentHandler(db *gorm.DB, cfg *config.Config, ai *AIHandler, video *VideoHandler, store *storage.Live, notify func(int64, string) error) *ContentHandler {
 	h := &ContentHandler{DB: db, Cfg: cfg, Store: store, Video: video, Notify: notify}
 	if ai != nil {
 		h.ask = func(system, user string) (string, error) { return ai.callUniversalChatAI(system, user, true) }
@@ -82,9 +82,9 @@ func (h *ContentHandler) savePhoto(ctx context.Context, ws uint, kind, name stri
 		return models.ContentPhoto{}, errors.New("Không đọc được ảnh.")
 	}
 	p := models.ContentPhoto{WorkspaceID: ws, Kind: kind, Key: randomKeyPart(), FileName: name, Width: cfg.Width, Height: cfg.Height, Size: len(b)}
-	if h.Store != nil {
+	if h.Store.Get() != nil {
 		p.StorageKey = "content/" + p.Key + ".jpg"
-		if err := h.Store.Put(ctx, p.StorageKey, "image/jpeg", bytes.NewReader(b), int64(len(b))); err != nil {
+		if err := h.Store.Get().Put(ctx, p.StorageKey, "image/jpeg", bytes.NewReader(b), int64(len(b))); err != nil {
 			log.Printf("[content] tải ảnh lên kho lỗi: %v", err)
 			return p, errors.New("Tải ảnh lên kho lưu trữ thất bại, hãy thử lại.")
 		}
@@ -93,7 +93,7 @@ func (h *ContentHandler) savePhoto(ctx context.Context, ws uint, kind, name stri
 	}
 	if err := h.DB.Create(&p).Error; err != nil {
 		if p.StorageKey != "" {
-			_ = h.Store.Delete(context.Background(), p.StorageKey)
+			_ = h.Store.Get().Delete(context.Background(), p.StorageKey)
 		}
 		return p, errors.New("Không lưu được ảnh.")
 	}
@@ -105,13 +105,13 @@ func (h *ContentHandler) photoBytes(ctx context.Context, id, ws uint) ([]byte, e
 	if h.DB.Where("id = ? AND workspace_id = ?", id, ws).Limit(1).Find(&p).RowsAffected == 0 {
 		return nil, errPhotoGone
 	}
-	if p.StorageKey == "" || h.Store == nil {
+	if p.StorageKey == "" || h.Store.Get() == nil {
 		if len(p.Data) == 0 {
 			return nil, errPhotoGone
 		}
 		return p.Data, nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.Store.PublicURL(p.StorageKey), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.Store.Get().PublicURL(p.StorageKey), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -134,8 +134,8 @@ func (h *ContentHandler) dropPhotos(ids ...uint) {
 	var rows []models.ContentPhoto
 	h.DB.Omit("data").Where("id IN ?", ids).Find(&rows)
 	for _, p := range rows {
-		if p.StorageKey != "" && h.Store != nil {
-			if err := h.Store.Delete(context.Background(), p.StorageKey); err != nil {
+		if p.StorageKey != "" && h.Store.Get() != nil {
+			if err := h.Store.Get().Delete(context.Background(), p.StorageKey); err != nil {
 				log.Printf("[content] không xoá được ảnh ở kho: %v", err)
 				continue
 			}
@@ -161,8 +161,8 @@ func (h *ContentHandler) dropFiles(it models.ContentItem) {
 }
 
 func (h *ContentHandler) photoURL(c *gin.Context, p models.ContentPhoto) string {
-	if p.StorageKey != "" && h.Store != nil {
-		return h.Store.PublicURL(p.StorageKey)
+	if p.StorageKey != "" && h.Store.Get() != nil {
+		return h.Store.Get().PublicURL(p.StorageKey)
 	}
 	return publicBaseURL(c) + contentMediaPrefix + p.Key + ".jpg"
 }
@@ -310,7 +310,7 @@ func (h *ContentHandler) Overview(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"plans": plans, "photos": photos, "clips": clips, "pages": pages, "counts": totals,
 		"ai_image_engines": contentImageEngines(""), "ai_image_left": max(0, contentAILimit()-h.aiUsed(ws)), "ai_image_limit": contentAILimit(),
-		"storage_ready": h.Store != nil, "telegram_ready": bots > 0,
+		"storage_ready": h.Store.Get() != nil, "telegram_ready": bots > 0,
 	})
 }
 
@@ -364,7 +364,7 @@ func (h *ContentHandler) readPlan(c *gin.Context, p *models.ContentPlan) string 
 	if total == 0 {
 		return "Hãy chọn ít nhất 1 bài mỗi ngày."
 	}
-	if h.Store == nil && (p.AIImages+p.Images > contentMaxNoStore || p.Videos > batchMaxNoStore) {
+	if h.Store.Get() == nil && (p.AIImages+p.Images > contentMaxNoStore || p.Videos > batchMaxNoStore) {
 		return "Chưa có kho lưu trữ (Cloudflare R2 / S3) nên mỗi ngày tối đa 50 ảnh và 20 video."
 	}
 	if _, ok := contentRatios[r.Ratio]; !ok {

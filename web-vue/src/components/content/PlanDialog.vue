@@ -17,7 +17,7 @@ const songs = computed(() => props.data.clips.filter((c) => c.kind === 'music' &
 const total = computed(() => (f.ai_images || 0) + (f.images || 0) + (f.videos || 0))
 const perPage = computed(() => (f.spread ? Math.ceil(total.value / Math.max(1, f.page_ids.length)) : total.value))
 const kinds = computed(() => [
-  { key: 'ai_images' as const, label: 'Ảnh AI', max: 50, off: !props.data.ai_image_engines.length, why: 'Chưa bật: máy chủ cần khoá GEMINI_IMAGE_API_KEY hoặc MUSE_API_KEY.' },
+  { key: 'ai_images' as const, label: 'Ảnh AI', max: 50, off: !props.data.ai_image_engines.length, why: 'Chưa bật: quản trị viên cần điền khoá Muse hoặc Gemini ở trang Khoá API.' },
   { key: 'images' as const, label: 'Ảnh thường', max: 200, off: !props.data.photos.length, why: 'Hãy tải ảnh lên ở mục Kho ảnh trước.' },
   { key: 'videos' as const, label: 'Video', max: 200, off: !videos.value.length, why: 'Hãy tải video gốc lên ở mục Tạo video trước.' }
 ])

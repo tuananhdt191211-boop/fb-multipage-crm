@@ -1,7 +1,7 @@
 package handlers
 
 // Muse của Meta (Meta Model API, https://dev.meta.ai/docs): tạo ảnh cho "Tạo bài tự động" và tạo cảnh quay cho "Tạo video".
-// Tính phí theo ảnh / theo giây, dùng một khoá MUSE_API_KEY; không đặt = tắt.
+// Tính phí theo ảnh / theo giây, dùng một khoá, điền ở trang Khoá API hoặc biến MUSE_API_KEY; không có = tắt.
 
 import (
 	"bytes"
@@ -23,7 +23,7 @@ const (
 	engineMuse   = "muse"
 )
 
-func museKey() string { return strings.TrimSpace(os.Getenv("MUSE_API_KEY")) }
+func museKey() string { return appKey("MUSE_API_KEY") }
 
 // museBase: MUSE_API_BASE chỉ dùng khi chạy thử với máy chủ giả.
 func museBase() string {

@@ -60,6 +60,12 @@ const appRoutes: RouteRecordRaw[] = [
       meta: { requiresAuth: true, requiresAdmin: true }
     },
     {
+      path: '/admin/keys',
+      name: 'admin-keys',
+      component: () => import('@/views/AdminKeysView.vue'),
+      meta: { requiresAuth: true, requiresAdmin: true }
+    },
+    {
       path: '/team',
       name: 'team',
       component: () => import('@/views/TeamView.vue'),

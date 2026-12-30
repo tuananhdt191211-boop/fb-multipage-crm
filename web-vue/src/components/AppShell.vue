@@ -19,7 +19,8 @@ import {
   MessageSquare,
   Send,
   TrendingUp,
-  Users
+  Users,
+  KeyRound
 } from 'lucide-vue-next'
 import { useAuthStore } from '../stores/auth.stores'
 import UiLangSwitcher from './UiLangSwitcher.vue'
@@ -63,7 +64,7 @@ const items = computed(() => {
   ]
   const list = all.filter((i) => !i.feature || auth.can(i.feature))
   if (auth.isOwner || auth.viewing) list.push({ label: 'Quảng cáo', path: '/ads', icon: Megaphone })
-  if (auth.isAdmin && !auth.viewing) list.push({ label: 'Khách hàng', path: '/admin/customers', icon: Users })
+  if (auth.isAdmin && !auth.viewing) list.push({ label: 'Khách hàng', path: '/admin/customers', icon: Users }, { label: 'Khoá API', path: '/admin/keys', icon: KeyRound })
   else if (auth.isOwner) list.push({ label: 'Nhân viên', path: '/team', icon: Users })
   return list
 })

@@ -268,7 +268,7 @@ func (h *VideoHandler) CreateBatch(c *gin.Context) {
 		videoErr(c, http.StatusBadRequest, "Khung hình không hợp lệ.")
 		return
 	}
-	if h.Store == nil && req.Count > batchMaxNoStore {
+	if h.Store.Get() == nil && req.Count > batchMaxNoStore {
 		videoErr(c, http.StatusBadRequest, "Chưa có kho lưu trữ (Cloudflare R2 / S3) nên mỗi lần chỉ tạo thử tối đa 20 video.")
 		return
 	}

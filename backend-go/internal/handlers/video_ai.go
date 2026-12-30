@@ -25,7 +25,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func videoAIKey() string { return strings.TrimSpace(os.Getenv("GEMINI_VIDEO_API_KEY")) }
+func videoAIKey() string { return appKey("GEMINI_VIDEO_API_KEY") }
 
 var (
 	errAIVideoNet    = errors.New("không kết nối được dịch vụ tạo video AI")
@@ -73,7 +73,7 @@ type aiClipReq struct {
 func (h *VideoHandler) GenerateClip(c *gin.Context) {
 	ws := wsID(c)
 	if len(videoAIEngines("")) == 0 {
-		videoErr(c, http.StatusServiceUnavailable, "Chưa bật tạo video bằng AI: máy chủ cần khoá GEMINI_VIDEO_API_KEY hoặc MUSE_API_KEY.")
+		videoErr(c, http.StatusServiceUnavailable, "Chưa bật tạo video bằng AI: quản trị viên cần điền khoá Muse hoặc Gemini ở trang Khoá API.")
 		return
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)

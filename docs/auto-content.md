@@ -34,6 +34,8 @@ Có R2 / S3: ảnh ở `content/`. Chưa có: ảnh nằm trong PostgreSQL, tố
 
 ## Ảnh AI (tốn phí)
 
+Khoá Muse và Gemini điền ở trang **Khoá API** (`/admin/keys`, chỉ admin, `handlers/admin_keys.go`): app thử khoá rồi mới lưu, dùng ngay, ưu tiên hơn biến môi trường. Khoá mã hoá trong bảng `system_secrets` bằng `JWT_SECRET` (đổi `JWT_SECRET` thì phải điền lại), API chỉ trả 4 ký tự cuối. Khoá Gemini điền ở đây dùng cho cả ảnh và cảnh video.
+
 | Biến | Ý nghĩa |
 |---|---|
 | `MUSE_API_KEY` | Khoá Muse của Meta, tạo ở <https://dev.meta.ai>. Dùng cho cả ảnh AI và cảnh video AI |
