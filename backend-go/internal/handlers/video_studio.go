@@ -51,10 +51,11 @@ type VideoHandler struct {
 	DB    *gorm.DB
 	Cfg   *config.Config
 	AI    *AIHandler
-	Store *storage.S3 // nil = chỉ lưu trên ổ đĩa máy chủ (mất khi deploy lại)
+	Store *storage.Live // nil = chỉ lưu trên ổ đĩa máy chủ (mất khi deploy lại)
 
 	aiBase   string // địa chỉ Gemini API (test trỏ sang máy chủ giả)
 	aiWait   time.Duration
+	museWait time.Duration // nhịp hỏi Muse video đã xong chưa
 	aiSlots  chan struct{}
 	dlClient *http.Client
 
@@ -63,7 +64,7 @@ type VideoHandler struct {
 	batch batchState
 }
 
-func NewVideoHandler(db *gorm.DB, cfg *config.Config, ai *AIHandler, store *storage.S3) *VideoHandler {
+func NewVideoHandler(db *gorm.DB, cfg *config.Config, ai *AIHandler, store *storage.Live) *VideoHandler {
 	h := &VideoHandler{DB: db, Cfg: cfg, AI: ai, Store: store}
 	h.init()
 	go h.loop()
@@ -73,7 +74,7 @@ func NewVideoHandler(db *gorm.DB, cfg *config.Config, ai *AIHandler, store *stor
 func (h *VideoHandler) init() {
 	_ = h.DB.AutoMigrate(&models.VideoClip{}, &models.VideoProject{}, &models.VideoBatch{}, &models.ScheduledPost{})
 	h.aiBase = "https://generativelanguage.googleapis.com/v1beta"
-	h.aiWait = 5 * time.Second
+	h.aiWait, h.museWait = 5*time.Second, 12*time.Second
 	h.aiSlots = make(chan struct{}, 2)
 	h.dlClient = newSafeHTTPClient(5 * time.Minute)
 }
@@ -124,8 +125,8 @@ type videoProjectOut struct {
 }
 
 func (h *VideoHandler) fileURL(path, key string) string {
-	if key != "" && h.Store != nil {
-		return h.Store.PublicURL(key)
+	if key != "" && h.Store.Get() != nil {
+		return h.Store.Get().PublicURL(key)
 	}
 	if path != "" {
 		if _, err := os.Stat(path); err == nil {
@@ -163,8 +164,8 @@ func (h *VideoHandler) List(c *gin.Context) {
 	_, ffErr := exec.LookPath("ffmpeg")
 	c.JSON(http.StatusOK, gin.H{
 		"clips": clips, "projects": out, "batches": h.listBatches(ws), "pages": pages,
-		"ai_ready": aiReady, "ai_video_ready": videoAIKey() != "", "ai_video_left": h.aiLeft(ws), "ai_video_limit": videoAIDailyLimit(),
-		"ffmpeg_ready": ffErr == nil, "storage_ready": h.Store != nil, "max_seconds": videoMaxTotal,
+		"ai_ready": aiReady, "ai_video_engines": videoAIEngines(""), "ai_video_left": h.aiLeft(ws), "ai_video_limit": videoAIDailyLimit(),
+		"ffmpeg_ready": ffErr == nil, "storage_ready": h.Store.Get() != nil, "max_seconds": videoMaxTotal,
 	})
 }
 
@@ -204,7 +205,7 @@ func newVideoPath(ext string) string { return videoDir + "/" + randomKeyPart() +
 
 // store đẩy tệp lên kho ngoài (nếu có cấu hình) và trả khoá
 func (h *VideoHandler) store(ctx context.Context, path, ctype string) (string, error) {
-	if h.Store == nil {
+	if h.Store.Get() == nil {
 		return "", nil
 	}
 	f, err := os.Open(path)
@@ -217,15 +218,15 @@ func (h *VideoHandler) store(ctx context.Context, path, ctype string) (string, e
 		return "", err
 	}
 	key := "videos/" + filepath.Base(path)
-	return key, h.Store.Put(ctx, key, ctype, f, st.Size())
+	return key, h.Store.Get().Put(ctx, key, ctype, f, st.Size())
 }
 
 func (h *VideoHandler) removeFile(path, key string) {
 	if strings.HasPrefix(path, videoDir+"/") && !strings.Contains(path, "..") {
 		_ = os.Remove(path)
 	}
-	if key != "" && h.Store != nil {
-		if err := h.Store.Delete(context.Background(), key); err != nil {
+	if key != "" && h.Store.Get() != nil {
+		if err := h.Store.Get().Delete(context.Background(), key); err != nil {
 			log.Printf("[video] không xoá được tệp ở kho: %v", err)
 		}
 	}
@@ -721,7 +722,7 @@ func (h *VideoHandler) loop() {
 // cleanup: khi có kho ngoài, bản trên đĩa chỉ là bản tạm → xoá sau 1 ngày. Không có kho thì đó là bản duy nhất, giữ nguyên.
 func (h *VideoHandler) cleanup() {
 	h.cleanBatches()
-	if h.Store == nil {
+	if h.Store.Get() == nil {
 		return
 	}
 	entries, _ := os.ReadDir(videoDir)
@@ -756,6 +757,9 @@ func (h *VideoHandler) renderNext() bool {
 			fail("Lỗi hệ thống bất ngờ khi dựng video.")
 		}
 	}()
+	if p.BatchID > 0 {
+		defer contentWake.Wake() // bài tự động đang chờ video này
+	}
 	h.heavy.Lock()
 	err := h.renderProject(&p)
 	h.heavy.Unlock()
@@ -780,10 +784,10 @@ func (h *VideoHandler) localFile(ctx context.Context, path, key string) error {
 	if _, err := os.Stat(path); err == nil {
 		return nil
 	}
-	if key == "" || h.Store == nil {
+	if key == "" || h.Store.Get() == nil {
 		return errors.New("tệp nguồn không còn trên máy chủ, hãy tải lên lại")
 	}
-	return downloadToFile(ctx, h.dlClient, h.Store.PublicURL(key), path, videoMaxClipBytes)
+	return downloadToFile(ctx, h.dlClient, h.Store.Get().PublicURL(key), path, videoMaxClipBytes)
 }
 
 func (h *VideoHandler) renderProject(p *models.VideoProject) error {

@@ -86,12 +86,15 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	storefrontHandler.AI = aiHandler
 	storefrontHandler.RunAnalyticsJanitor() // dọn thống kê cũ mỗi ngày
 	// Kho lưu trữ ngoài (R2/S3) cho ảnh & video sản phẩm; chưa cấu hình thì ảnh lưu trong PostgreSQL, tắt tải video lên
-	storefrontHandler.Store = storage.New(storage.Config{
+	envStore := storage.New(storage.Config{
 		Endpoint: cfg.S3Endpoint, Region: cfg.S3Region, Bucket: cfg.S3Bucket,
 		AccessKey: cfg.S3AccessKey, SecretKey: cfg.S3SecretKey, PublicBase: cfg.S3PublicBase,
 	})
-	if storefrontHandler.Store != nil {
-		log.Printf("[media] dùng kho lưu trữ ngoài (bucket %s) cho ảnh & video", cfg.S3Bucket)
+	// Khoá điền ở trang "Khoá API" được ưu tiên hơn biến môi trường và đổi được khi đang chạy
+	storefrontHandler.Store = storage.NewLive(envStore)
+	keysHandler := handlers.NewKeysHandler(db, cfg, storefrontHandler.Store)
+	if s := storefrontHandler.Store.Get(); s != nil {
+		log.Printf("[media] dùng kho lưu trữ ngoài (bucket %s) cho ảnh & video", s.Bucket)
 	} else {
 		log.Printf("[media] chưa cấu hình kho lưu trữ (S3_*/R2_*): ảnh lưu trong PostgreSQL, tắt tải video lên")
 	}
@@ -110,6 +113,8 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	adsHandler := handlers.NewAdsHandler(db, cfg, aiHandler) // quản lý quảng cáo Facebook / Google / TikTok Ads
 	go adsHandler.RunLimits()                                // canh hạn mức chi tiêu quảng cáo
 	go adsHandler.RunAlerts()                                // báo cáo quảng cáo hằng ngày qua Telegram, Zalo
+	// Tạo bài tự động: mỗi ngày tạo sẵn ảnh AI, ảnh thường, video; khách duyệt xong mới đăng
+	contentHandler := handlers.NewContentHandler(db, cfg, aiHandler, videoHandler, storefrontHandler.Store, adsHandler.SendTelegram)
 	customerHandler := handlers.NewCustomerHandler(db)
 	webhookHandler := handlers.NewWebhookHandler(db, cfg, aiHandler)
 	broadcastHandler := handlers.NewBroadcastHandler(db, cfg)
@@ -286,6 +291,9 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		adminGroup.GET("/customers/:id", customerHandler.GetCustomer)
 		adminGroup.PATCH("/customers/:id", customerHandler.UpdateCustomer)
 		adminGroup.POST("/customers/:id/password", customerHandler.SetCustomerPassword)
+		adminGroup.GET("/keys", keysHandler.List)
+		adminGroup.PUT("/keys/:group", keysHandler.Save)
+		adminGroup.DELETE("/keys/:group", keysHandler.Remove)
 	}
 
 	// Nhân viên của khách hàng (chỉ chủ tài khoản quản lý)
@@ -401,6 +409,26 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		videoGroup.POST("/projects/:id/retry", videoHandler.RetryProject)
 		videoGroup.POST("/projects/:id/publish", videoHandler.PublishProject)
 		videoGroup.DELETE("/projects/:id", videoHandler.DeleteProject)
+	}
+
+	// Tạo bài tự động: kế hoạch, kho ảnh, bài chờ duyệt. Ảnh công khai để Facebook tải được
+	r.GET("/api/v1/content/media/:file", contentHandler.Media)
+	contentGroup := r.Group("/api/v1/content", jwt, tenant, middleware.RequireFeature(models.FeaturePosts))
+	{
+		contentGroup.GET("", contentHandler.Overview)
+		contentGroup.POST("/photos", contentHandler.UploadPhoto)
+		contentGroup.DELETE("/photos/:id", contentHandler.DeletePhoto)
+		contentGroup.POST("/plans", contentHandler.CreatePlan)
+		contentGroup.PUT("/plans/:id", contentHandler.UpdatePlan)
+		contentGroup.DELETE("/plans/:id", contentHandler.DeletePlan)
+		contentGroup.POST("/plans/:id/active", contentHandler.SwitchPlan)
+		contentGroup.POST("/plans/:id/run", contentHandler.RunPlan)
+		contentGroup.GET("/items", contentHandler.ListItems)
+		contentGroup.POST("/items/approve", contentHandler.ApproveItems)
+		contentGroup.POST("/items/reject", contentHandler.RejectItems)
+		contentGroup.PUT("/items/:id", contentHandler.UpdateItem)
+		contentGroup.POST("/items/:id/redo", contentHandler.RedoItem)
+		contentGroup.POST("/items/:id/undo", contentHandler.UndoItem)
 	}
 
 	// Quảng cáo Facebook Ads / Google Ads: tiền thật nên chỉ chủ tài khoản

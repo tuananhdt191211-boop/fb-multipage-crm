@@ -4,9 +4,10 @@ import { ref } from 'vue'
 import { ImagePlus, Loader2, Sparkles, X } from 'lucide-vue-next'
 import { imageToJpegBase64, videoApi } from '../../lib/videoStudio'
 
-defineProps<{ left: number; limit: number }>()
+const props = defineProps<{ engines: ('gemini' | 'muse')[]; left: number; limit: number }>()
 const emit = defineEmits<{ close: []; started: [msg: string] }>()
 
+const engine = ref(props.engines[0])
 const prompt = ref('')
 const ratio = ref<'9:16' | '16:9'>('9:16')
 const seconds = ref(8)
@@ -31,7 +32,7 @@ async function submit() {
   busy.value = true
   err.value = ''
   try {
-    const r = await videoApi.aiClip({ prompt: prompt.value, ratio: ratio.value, seconds: seconds.value, image: image.value })
+    const r = await videoApi.aiClip({ engine: engine.value, prompt: prompt.value, ratio: ratio.value, seconds: seconds.value, image: image.value })
     emit('started', r.message)
   } catch (e: any) {
     err.value = e?.response?.data?.error || 'Không tạo được cảnh AI.'
@@ -60,6 +61,12 @@ async function submit() {
         </label>
         <button v-if="image" type="button" class="text-xs font-bold text-rose-600" @click="image = ''">Bỏ ảnh</button>
       </div>
+      <label v-if="engines.length > 1" class="block text-xs font-bold text-slate-600"><span>AI tạo cảnh</span>
+        <select v-model="engine" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900" data-testid="ai-engine">
+          <option value="gemini">Gemini của Google</option>
+          <option value="muse">Muse của Meta</option>
+        </select>
+      </label>
       <div class="grid grid-cols-2 gap-3">
         <label class="text-xs font-bold text-slate-600"><span>Khung hình</span>
           <select v-model="ratio" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900">
@@ -75,7 +82,7 @@ async function submit() {
           </select>
         </label>
       </div>
-      <p class="text-xs text-slate-500">Mỗi cảnh AI đều tốn phí của Google. Còn {{ left }}/{{ limit }} lượt trong 24 giờ.</p>
+      <p class="text-xs text-slate-500"><span>{{ engine === 'muse' ? 'Muse tính khoảng 0,08 USD mỗi giây video, trả cho Meta.' : 'Mỗi cảnh AI đều tốn phí của Google.' }}</span> <span>Còn {{ left }}/{{ limit }} lượt trong 24 giờ.</span></p>
       <p v-if="err" class="rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700" data-testid="ai-error">{{ err }}</p>
       <button type="button" class="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50" :disabled="busy || prompt.trim().length < 5 || left < 1" data-testid="ai-submit" @click="submit">
         <Loader2 v-if="busy" class="h-4 w-4 animate-spin" /><span>Tạo cảnh</span>

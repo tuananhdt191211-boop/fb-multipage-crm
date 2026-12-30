@@ -10,6 +10,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Clapperboard,
+  CopyCheck,
   Globe,
   Layers,
   LayoutDashboard,
@@ -18,7 +19,8 @@ import {
   MessageSquare,
   Send,
   TrendingUp,
-  Users
+  Users,
+  KeyRound
 } from 'lucide-vue-next'
 import { useAuthStore } from '../stores/auth.stores'
 import UiLangSwitcher from './UiLangSwitcher.vue'
@@ -53,6 +55,7 @@ const items = computed(() => {
     { label: 'Hộp thư đa Page', path: '/inbox', icon: MessageSquare, feature: 'inbox' },
     { label: 'CSKH tự động', path: '/broadcasts', icon: Send, feature: 'broadcasts' },
     { label: 'Lên lịch đăng bài', path: '/posts', icon: CalendarClock, feature: 'posts' },
+    { label: 'Tạo bài tự động', path: '/auto-content', icon: CopyCheck, feature: 'posts' },
     { label: 'Tạo video', path: '/video-studio', icon: Clapperboard, feature: 'posts' },
     { label: 'Tự động đăng', path: '/auto-post', icon: Bot, feature: 'posts' },
     { label: 'Phân tích đối thủ', path: '/competitors', icon: TrendingUp, feature: 'competitors' },
@@ -61,7 +64,7 @@ const items = computed(() => {
   ]
   const list = all.filter((i) => !i.feature || auth.can(i.feature))
   if (auth.isOwner || auth.viewing) list.push({ label: 'Quảng cáo', path: '/ads', icon: Megaphone })
-  if (auth.isAdmin && !auth.viewing) list.push({ label: 'Khách hàng', path: '/admin/customers', icon: Users })
+  if (auth.isAdmin && !auth.viewing) list.push({ label: 'Khách hàng', path: '/admin/customers', icon: Users }, { label: 'Khoá API', path: '/admin/keys', icon: KeyRound })
   else if (auth.isOwner) list.push({ label: 'Nhân viên', path: '/team', icon: Users })
   return list
 })

@@ -17,7 +17,8 @@
    - Cửa hàng thật: **Connect Domain** (vd. `cdn.tenmien.com`, tên miền phải nằm trên Cloudflare) — r2.dev có giới hạn tốc độ.
 3. **R2 → Manage R2 API Tokens → Create API token**: quyền **Object Read & Write**, giới hạn vào đúng bucket. Copy
    **Access Key ID** và **Secret Access Key** (chỉ hiện một lần). **Account ID** nằm ở trang tổng quan R2.
-4. Render → service backend → **Environment** → thêm:
+4. Trong app, đăng nhập admin → **Khoá API** → điền 5 ô rồi bấm **Lưu và thử khoá**: app tải thử một tệp lên kho, mở lại, đúng mới lưu, dùng ngay không cần deploy. Hoặc
+   đặt biến môi trường: Render → service backend → **Environment** → thêm (giá trị điền trong app được ưu tiên hơn):
 
 | Biến | Giá trị |
 |---|---|
@@ -27,7 +28,7 @@
 | `R2_BUCKET` | tên bucket, vd. `pagepilot-media` |
 | `R2_PUBLIC_URL` | địa chỉ công khai ở bước 2 (không có dấu `/` cuối) |
 
-5. Deploy lại. Log khởi động phải có dòng `[media] dùng kho lưu trữ ngoài (bucket ...)`; trang **Sản phẩm → Sửa** sẽ sáng nút
+5. Nếu đặt bằng biến môi trường thì deploy lại. Log khởi động phải có dòng `[media] dùng kho lưu trữ ngoài (bucket ...)`; trang **Sản phẩm → Sửa** sẽ sáng nút
    **Tải video lên**.
 
 Không cần cấu hình CORS: máy chủ tự tải file lên kho (trình duyệt không gọi thẳng R2).

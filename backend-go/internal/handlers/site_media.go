@@ -110,7 +110,7 @@ func mediaJSON(c *gin.Context, m SiteMedia) gin.H {
 }
 
 func (h *StorefrontHandler) mediaLimit() int64 {
-	if h.Store != nil {
+	if h.Store.Get() != nil {
 		return maxSiteMediaStorage
 	}
 	return maxSiteMediaDB
@@ -144,18 +144,18 @@ func (h *StorefrontHandler) siteMediaCount(siteID uint) int64 {
 // saveImage lưu ảnh đã kiểm tra (kho ngoài nếu có, không thì PostgreSQL) và ghi 1 dòng vào thư viện
 func (h *StorefrontHandler) saveImage(ctx context.Context, userID, siteID uint, data []byte, ctype, fileName string, w, hgt int) (SiteMedia, error) {
 	m := SiteMedia{UserID: userID, StorefrontID: siteID, Kind: "image", FileName: cleanFileName(fileName), ContentType: ctype, Size: int64(len(data)), Width: w, Height: hgt}
-	if h.Store != nil {
+	if h.Store.Get() != nil {
 		key := storeKey(siteID, allowedSiteMediaTypes[ctype])
-		if err := h.Store.Put(ctx, key, ctype, bytes.NewReader(data), int64(len(data))); err != nil {
+		if err := h.Store.Get().Put(ctx, key, ctype, bytes.NewReader(data), int64(len(data))); err != nil {
 			return m, err
 		}
-		m.StorageKey, m.URL = key, h.Store.PublicURL(key)
+		m.StorageKey, m.URL = key, h.Store.Get().PublicURL(key)
 	} else {
 		m.Data = data
 	}
 	if err := h.DB.Create(&m).Error; err != nil {
 		if m.StorageKey != "" {
-			_ = h.Store.Delete(ctx, m.StorageKey)
+			_ = h.Store.Get().Delete(ctx, m.StorageKey)
 		}
 		return m, fmt.Errorf("lưu ảnh thất bại")
 	}
@@ -228,7 +228,7 @@ func (h *StorefrontHandler) UploadSiteVideo(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if h.Store == nil {
+	if h.Store.Get() == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Chưa cấu hình kho lưu trữ video (Cloudflare R2 / S3) nên chưa tải video lên được. Bạn vẫn có thể dán link YouTube hoặc link file .mp4."})
 		return
 	}
@@ -264,14 +264,14 @@ func (h *StorefrontHandler) UploadSiteVideo(c *gin.Context) {
 		return
 	}
 	key := storeKey(sf.ID, ext)
-	if err := h.Store.Put(c.Request.Context(), key, ctype, f, fh.Size); err != nil {
+	if err := h.Store.Get().Put(c.Request.Context(), key, ctype, f, fh.Size); err != nil {
 		log.Printf("[media] tải video lên kho lỗi: %v", err)
 		c.JSON(http.StatusBadGateway, gin.H{"error": "Tải video lên kho lưu trữ thất bại: " + shortErr(err)})
 		return
 	}
-	m := SiteMedia{UserID: sf.UserID, StorefrontID: sf.ID, Kind: "video", FileName: cleanFileName(fh.Filename), ContentType: ctype, Size: fh.Size, StorageKey: key, URL: h.Store.PublicURL(key)}
+	m := SiteMedia{UserID: sf.UserID, StorefrontID: sf.ID, Kind: "video", FileName: cleanFileName(fh.Filename), ContentType: ctype, Size: fh.Size, StorageKey: key, URL: h.Store.Get().PublicURL(key)}
 	if err := h.DB.Create(&m).Error; err != nil {
-		_ = h.Store.Delete(c.Request.Context(), key)
+		_ = h.Store.Get().Delete(c.Request.Context(), key)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Lưu video thất bại."})
 		return
 	}
@@ -344,12 +344,12 @@ func (h *StorefrontHandler) ImportSiteMedia(c *gin.Context) {
 // MediaConfig GET /api/v1/storefront/media-config — giao diện dùng để biết có bật tải video lên không
 func (h *StorefrontHandler) MediaConfig(c *gin.Context) {
 	storageMode, publicBase := "db", ""
-	if h.Store != nil {
-		storageMode, publicBase = "s3", h.Store.PublicBase
+	if s := h.Store.Get(); s != nil {
+		storageMode, publicBase = "s3", s.PublicBase
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"storage":      storageMode,
-		"video_upload": h.Store != nil,
+		"video_upload": h.Store.Get() != nil,
 		"max_image_mb": maxSiteMediaBytes >> 20,
 		"max_video_mb": maxSiteVideoBytes >> 20,
 		"limit":        h.mediaLimit(),
@@ -401,8 +401,8 @@ func (h *StorefrontHandler) DeleteSiteMedia(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Xoá ảnh thất bại"})
 		return
 	}
-	if m.StorageKey != "" && h.Store != nil {
-		if err := h.Store.Delete(c.Request.Context(), m.StorageKey); err != nil {
+	if m.StorageKey != "" && h.Store.Get() != nil {
+		if err := h.Store.Get().Delete(c.Request.Context(), m.StorageKey); err != nil {
 			log.Printf("[media] xoá file %s khỏi kho lỗi: %v", m.StorageKey, err)
 		}
 	}
