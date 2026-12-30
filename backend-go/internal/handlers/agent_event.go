@@ -15,7 +15,7 @@ import (
 // Chỉ tạo nháp nếu chủ workspace đã bật cả Agent và automation.
 // request_key cố định cho mỗi sản phẩm, kể cả khi gọi lại PATCH.
 func (h *AgentHandler) AutoDraft(ws, siteID, productID uint, actor int64) {
- if h==nil || !h.ready || !agentFlag("PAGEPILOT_AGENT_ENABLED") {return}
+ if h==nil || !h.ready || !agentFlag(h.DB, "PAGEPILOT_AGENT_ENABLED") {return}
  var profile models.AgentProfile
  if h.DB.Where("workspace_id = ? AND enabled = TRUE AND auto_draft = TRUE",ws).First(&profile).Error!=nil {return}
  queued:=false

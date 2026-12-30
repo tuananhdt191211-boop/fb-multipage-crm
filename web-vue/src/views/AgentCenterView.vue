@@ -10,8 +10,15 @@ type Campaign = { id: number; product_name: string; product_id: number; site_id:
 type Draft = { description: string; seo_title: string; seo_description: string; posts: string[]; faq: { question: string; answer: string }[]; video_script: string }
 type Detail = { campaign: Campaign; draft: Draft | null; posts: { id: number; content: string; scheduled_at: string; status: string; success_count: number; failed_count: number }[]; audit: { id: number; action: string; created_at: string }[] }
 type Profile = { enabled: boolean; brand_voice: string; auto_draft: boolean }
+type RuntimeSettings = { product_enabled: boolean; publish_enabled: boolean; sales_enabled: boolean; send_enabled: boolean; revision: number }
+type RuntimeResponse = { settings: RuntimeSettings; product_ready: boolean; sales_ready: boolean; emergency_stop: boolean }
 const auth = useAuthStore()
 const route = useRoute()
+const runtime = ref<RuntimeResponse | null>(null)
+const runtimeDraft = ref<RuntimeSettings | null>(null)
+const runtimeError = ref('')
+const runtimeSaved = ref(false)
+const runtimeLoading = ref(false)
 const profile = ref<Profile>({ enabled: false, brand_voice: '', auto_draft: false })
 const voice = ref('')
 const autoDraft = ref(false)
@@ -44,6 +51,10 @@ let detailVersion = 0
 let timer: ReturnType<typeof setInterval> | undefined
 let stopped = false
 let polling = false
+const canManageRuntime = computed(() => auth.isAdmin && !auth.viewing)
+const runtimeDirty = computed(() => !!runtime.value && !!runtimeDraft.value && JSON.stringify(runtime.value.settings) !== JSON.stringify(runtimeDraft.value))
+watch(() => runtimeDraft.value?.product_enabled, enabled => { if (!enabled && runtimeDraft.value) runtimeDraft.value.publish_enabled = false })
+watch(() => runtimeDraft.value?.sales_enabled, enabled => { if (!enabled && runtimeDraft.value) runtimeDraft.value.send_enabled = false })
 const write = computed(() => auth.isOwner && !auth.viewing && available.value)
 const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== snapshot.value)
 const canEdit = computed(() => write.value && profile.value.enabled && detail.value?.campaign.status === 'ready')
@@ -72,6 +83,50 @@ async function loadProfile() {
   const { data } = await api.get('/agents/profile')
   profile.value = data.profile; voice.value = data.profile.brand_voice || ''; autoDraft.value = !!data.profile.auto_draft
   available.value = data.available; publishAvailable.value = data.publish_available; dailyLimit.value = data.daily_limit
+}
+async function loadRuntime() {
+  if (!canManageRuntime.value) return
+  runtimeLoading.value = true; runtimeError.value = ''; runtimeSaved.value = false
+  try {
+    const { data } = await api.get<RuntimeResponse>('/admin/agent-runtime')
+    runtime.value = data; runtimeDraft.value = { ...data.settings }
+  } catch { runtimeError.value = 'Không tải được cấu hình hệ thống Agent. Kiểm tra backend rồi tải lại.' }
+  finally { runtimeLoading.value = false }
+}
+async function loadAgentData() {
+  await loadProfile()
+  if (available.value) {
+    await list()
+    sites.value = (await api.get('/storefront/sites')).data.sites || []
+    await loadProducts(true)
+    if (auth.can('posts')) pages.value = ((await api.get('/posts')).data.pages || []).filter((p: FacebookPageItem) => p.is_connected)
+  } else {
+    await list().catch(() => {})
+  }
+}
+async function saveRuntime() {
+  if (!canManageRuntime.value || busy.value || !runtime.value || !runtimeDraft.value || !runtimeDirty.value || runtime.value.emergency_stop) return
+  if (dirty.value && !window.confirm('Bỏ các chỉnh sửa chưa lưu?')) return
+  const next = { ...runtimeDraft.value }
+  const previous = runtime.value.settings
+  const enableLive = (!previous.publish_enabled && next.publish_enabled) || (!previous.send_enabled && next.send_enabled)
+  if (!window.confirm(enableLive
+    ? 'Cho phép đăng hoặc gửi tin thật trên toàn hệ thống? Các lịch Agent đã duyệt còn chờ có thể tiếp tục khi bật. Nội dung mới vẫn phải được duyệt.'
+    : 'Áp dụng thay đổi cho toàn hệ thống? Các tác vụ đã bắt đầu có thể hoàn tất; tác vụ đang chờ có thể tiếp tục khi bật lại.')) return
+  busy.value = true; runtimeError.value = ''; runtimeSaved.value = false
+  try {
+    const { data } = await api.put<RuntimeResponse>('/admin/agent-runtime', { ...next, confirm_live: enableLive })
+    runtime.value = data; runtimeDraft.value = { ...data.settings }
+    runtimeSaved.value = true
+    reviewed.value = false
+    await loadAgentData()
+    if (selected.value) await fetchDetail(selected.value, true)
+  } catch (e: any) {
+    const code = e?.response?.data?.code
+    runtimeError.value = code === 'conflict' ? 'Cấu hình đã thay đổi ở nơi khác. Tải lại trước khi lưu.'
+      : code === 'agent_emergency_stop' ? 'Máy chủ đang khóa Agent khẩn cấp.'
+      : 'Không lưu được hoặc chưa xác minh được cấu hình hệ thống Agent. Hãy tải lại.'
+  } finally { busy.value = false }
 }
 async function list() { campaigns.value = (await api.get('/agents/campaigns')).data.campaigns || [] }
 async function loadProducts(keep = false) {
@@ -172,13 +227,8 @@ onMounted(async () => {
   d.setMinutes(d.getMinutes() - d.getTimezoneOffset())
   schedule.value = d.toISOString().slice(0, 16)
   try {
-    await loadProfile()
-    if (available.value) {
-      await list()
-      sites.value = (await api.get('/storefront/sites')).data.sites || []
-      await loadProducts(true)
-      if (auth.can('posts')) pages.value = ((await api.get('/posts')).data.pages || []).filter((p: FacebookPageItem) => p.is_connected)
-    } else await list().catch(() => {})
+    if (canManageRuntime.value) await loadRuntime()
+    await loadAgentData()
   } catch (e) { showError(e) } finally { loading.value = false }
   if (!stopped) timer = setInterval(() => {
     const active = campaigns.value.some(c => c.status === 'queued' || c.status === 'generating')
@@ -198,6 +248,49 @@ onUnmounted(() => { stopped = true; if (timer) clearInterval(timer) })
     <p v-if="error" role="alert" class="mb-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{{ error }}</p>
     <p v-if="loading" class="text-sm text-slate-500">Đang tải...</p>
     <div v-else class="space-y-5">
+      <section v-if="canManageRuntime" class="rounded-2xl border border-emerald-200 bg-white p-5">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 class="font-bold">Bật/tắt Agent toàn hệ thống</h2>
+            <p class="mt-1 text-sm text-slate-500">Chỉ Admin. Cài đặt áp dụng cho mọi workspace; từng chủ shop vẫn phải bật Agent của mình.</p>
+          </div>
+          <button class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold" :disabled="runtimeLoading || busy" @click="loadRuntime">Tải lại cấu hình</button>
+        </div>
+        <p v-if="runtimeError" role="alert" class="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{{ runtimeError }}</p>
+        <p v-if="runtimeSaved" role="status" class="mt-3 text-sm font-semibold text-emerald-700">Đã lưu cấu hình hệ thống Agent.</p>
+        <p v-if="runtimeLoading" class="mt-3 text-sm text-slate-500">Đang tải...</p>
+        <template v-else-if="runtime && runtimeDraft">
+          <p v-if="runtime.emergency_stop" class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Máy chủ đang khóa Agent khẩn cấp.</p>
+          <div class="mt-4 grid gap-3 lg:grid-cols-2">
+            <div class="rounded-xl border border-slate-200 p-4">
+              <h3 class="mb-3 text-sm font-bold">AI Agent sản phẩm</h3>
+              <label class="flex items-center justify-between gap-3 text-sm font-semibold">
+                <span>Bật tạo bản nháp sản phẩm</span>
+                <input v-model="runtimeDraft.product_enabled" type="checkbox" role="switch" class="h-5 w-5 accent-emerald-600" :disabled="busy || runtime.emergency_stop || (!runtime.product_ready && !runtimeDraft.product_enabled)" />
+              </label>
+              <p v-if="!runtime.product_ready" class="mt-2 text-xs text-amber-700">Agent sản phẩm chưa sẵn sàng trên máy chủ.</p>
+              <label class="mt-4 flex items-center justify-between gap-3 border-t border-slate-100 pt-3 text-sm">
+                <span>Cho phép duyệt và đăng Fanpage thật</span>
+                <input v-model="runtimeDraft.publish_enabled" type="checkbox" role="switch" class="h-5 w-5 accent-emerald-600" :disabled="busy || runtime.emergency_stop || !runtimeDraft.product_enabled || !runtime.product_ready" />
+              </label>
+            </div>
+            <div class="rounded-xl border border-slate-200 p-4">
+              <h3 class="mb-3 text-sm font-bold">AI Sales Agent</h3>
+              <label class="flex items-center justify-between gap-3 text-sm font-semibold">
+                <span>Bật tạo bản nháp tư vấn khách hàng</span>
+                <input v-model="runtimeDraft.sales_enabled" type="checkbox" role="switch" class="h-5 w-5 accent-emerald-600" :disabled="busy || runtime.emergency_stop || (!runtime.sales_ready && !runtimeDraft.sales_enabled)" />
+              </label>
+              <p v-if="!runtime.sales_ready" class="mt-2 text-xs text-amber-700">Sales Agent chưa sẵn sàng trên máy chủ.</p>
+              <label class="mt-4 flex items-center justify-between gap-3 border-t border-slate-100 pt-3 text-sm">
+                <span>Cho phép duyệt và gửi tin thật</span>
+                <input v-model="runtimeDraft.send_enabled" type="checkbox" role="switch" class="h-5 w-5 accent-emerald-600" :disabled="busy || runtime.emergency_stop || !runtimeDraft.sales_enabled || !runtime.sales_ready" />
+              </label>
+            </div>
+          </div>
+          <p class="mt-3 text-xs text-slate-500">Bản nháp không tự đăng hoặc tự gửi. Khi bật lại, các tác vụ còn chờ có thể tiếp tục; tác vụ đã bắt đầu có thể hoàn tất.</p>
+          <button class="mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" :disabled="busy || !runtimeDirty || runtime.emergency_stop" @click="saveRuntime">Lưu cấu hình hệ thống</button>
+        </template>
+      </section>
       <section class="rounded-2xl border border-slate-200 bg-white p-5">
         <h2 class="font-bold">Cài đặt Agent</h2>
         <p v-if="!available" class="mt-2 text-sm text-amber-700">AI Agent chưa được bật trên máy chủ.</p>

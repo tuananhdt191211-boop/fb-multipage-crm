@@ -12,7 +12,10 @@ Bản bổ sung trên Product Launch Agent. Giữ nguyên trang, API, CRM, chia 
 - Cần kiểm tra nội dung và dữ kiện, chỉnh sửa reply, đánh dấu xác nhận và bấm **Duyệt và gửi Sales Agent**. Nếu AI Auto hoặc bất cứ mẫu auto-trigger đang bật ở Page, Sales Agent **chỉ tạo nháp**, không sửa/tắt công tắc cũ. Muốn dùng đường gửi Sales Agent riêng thì chủ shop tự chuyển các công tắc cũ phù hợp nhu cầu.
 - Câu hỏi về tiền, hoàn tiền, khiếu nại, bảo hành, thông tin cá nhân có dấu hiệu nhận biết hoặc liên kết ngoài được chuyển người thật. Nếu cần, dùng chức năng chia khách/CRM/gửi thủ công cũ. Không tự gửi lời mời mua ngoài cửa sổ thời gian.
 
-## Cấu hình backend thử nghiệm
+## Bật/tắt trực tiếp
+Admin vào **AI Agent → Bật/tắt Agent toàn hệ thống** để bật/tắt nháp Sales và quyền gửi thật độc lập, không cần Render. Chủ shop vẫn cấu hình từng Fanpage trong Inbox; các công tắc AI Auto cũ không thay đổi. Xem [cấu hình hệ thống](ai-agent.md#bậttắt-trực-tiếp-trong-pagepilot-admin).
+
+## Cấu hình backend thử nghiệm (giá trị mặc định nếu chưa lưu trong UI)
 
 ```dotenv
 PAGEPILOT_SALES_AGENT_ENABLED=true

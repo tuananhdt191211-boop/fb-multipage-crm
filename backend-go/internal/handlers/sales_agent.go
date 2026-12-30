@@ -37,12 +37,12 @@ func NewSalesAgentHandler(db *gorm.DB,cfg *config.Config,model *AgentHandler,inb
 		return h
 	}
 	h.ready=true
-	if h.available() { go h.runSalesWorker() }
+	go h.runSalesWorker()
 	return h
 }
 
-func (h *SalesAgentHandler) available() bool {return h!=nil && h.ready && agentFlag("PAGEPILOT_SALES_AGENT_ENABLED")}
-func (h *SalesAgentHandler) sendAvailable() bool {return h.available() && agentFlag("PAGEPILOT_SALES_AGENT_SEND_ENABLED")}
+func (h *SalesAgentHandler) available() bool {return h!=nil && h.ready && agentFlag(h.DB, "PAGEPILOT_SALES_AGENT_ENABLED")}
+func (h *SalesAgentHandler) sendAvailable() bool {return h.available() && agentFlag(h.DB, "PAGEPILOT_SALES_AGENT_SEND_ENABLED")}
 func (h *SalesAgentHandler) acceptsWebhook(header string,body []byte) bool {
 	return h.available() && h.Cfg!=nil && len(body)<=4*1024*1024 && agents.VerifySalesWebhook(h.Cfg.FacebookAppSecret,header,body)
 }

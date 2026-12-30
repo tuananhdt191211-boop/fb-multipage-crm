@@ -9,7 +9,6 @@ import (
  "log"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -31,11 +30,6 @@ type AgentHandler struct {
 	wake *waker
 }
 
-func agentFlag(name string) bool {
-	s := strings.ToLower(strings.TrimSpace(os.Getenv(name)))
-	return s == "true" || s == "1"
-}
-
 func NewAgentHandler(db *gorm.DB, cfg *config.Config, ai *AIHandler) *AgentHandler {
 	h := &AgentHandler{DB:db, Cfg:cfg, AI:ai, wake:newWaker()}
 	if err := db.AutoMigrate(&models.AgentProfile{}, &models.AgentCampaign{}, &models.AgentAudit{}, &models.ScheduledPost{}); err != nil {
@@ -43,7 +37,7 @@ func NewAgentHandler(db *gorm.DB, cfg *config.Config, ai *AIHandler) *AgentHandl
   return h
  }
  h.ready = true
-	if h.ready && agentFlag("PAGEPILOT_AGENT_ENABLED") {
+	if h.ready {
 		go h.runWorker()
 	}
 	return h
@@ -58,7 +52,7 @@ func agentFail(c *gin.Context, err error) {
 	c.JSON(http.StatusInternalServerError,gin.H{"code":"agent_internal"})
 }
 func (h *AgentHandler) available(c *gin.Context) bool {
-	if !h.ready || !agentFlag("PAGEPILOT_AGENT_ENABLED") {
+	if !h.ready || !agentFlag(h.DB, "PAGEPILOT_AGENT_ENABLED") {
 		agentFail(c,ae(503,"agent_disabled")); return false
 	}
 	return true
@@ -142,7 +136,7 @@ func (h *AgentHandler) Profile(c *gin.Context) {
 		err:=h.DB.Where("workspace_id = ?",ws).First(&p).Error
 		if err!=nil && !errors.Is(err,gorm.ErrRecordNotFound) { agentFail(c,err); return }
 	}
-	c.JSON(200,gin.H{"profile":p,"available":h.ready && agentFlag("PAGEPILOT_AGENT_ENABLED"),"publish_available":agentFlag("PAGEPILOT_AGENT_PUBLISH_ENABLED"),"daily_limit":agents.DailyLimit})
+	c.JSON(200,gin.H{"profile":p,"available":h.ready && agentFlag(h.DB, "PAGEPILOT_AGENT_ENABLED"),"publish_available":agentFlag(h.DB, "PAGEPILOT_AGENT_PUBLISH_ENABLED"),"daily_limit":agents.DailyLimit})
 }
 func (h *AgentHandler) SaveProfile(c *gin.Context) {
 	if !h.available(c) { return }

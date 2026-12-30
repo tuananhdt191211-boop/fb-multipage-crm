@@ -17,7 +17,7 @@ import (
 func TestAgentCampaignLifecycle(t *testing.T) {
  e:=newProductEnv(t)
  db:=e.db
- if err:=db.AutoMigrate(&models.User{},&models.FacebookPage{},&models.ScheduledPost{},&models.AgentProfile{},&models.AgentCampaign{},&models.AgentAudit{});err!=nil {t.Fatal(err)}
+ if err:=db.AutoMigrate(&models.User{},&models.FacebookPage{},&models.ScheduledPost{},&models.AgentRuntimeSetting{},&models.AgentProfile{},&models.AgentCampaign{},&models.AgentAudit{});err!=nil {t.Fatal(err)}
  t.Setenv("PAGEPILOT_AGENT_ENABLED","true")
  t.Setenv("PAGEPILOT_AGENT_PUBLISH_ENABLED","false")
  u:=models.User{FullName:"Agent test",Email:fmt.Sprintf("agent-%d@example.test",time.Now().UnixNano()),SystemRole:models.RoleCustomer,IsActive:true}

@@ -116,10 +116,12 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 
 	// Phân quyền theo khách hàng: chuẩn hoá vai trò, giao dữ liệu dùng chung trước đây cho admin (idempotent)
 	handlers.MigrateTenancy(db)
+	agentRuntime := handlers.NewAgentRuntimeHandler(db)
 	agentHandler := handlers.NewAgentHandler(db, cfg, aiHandler)
  storefrontHandler.Agent = agentHandler
  salesAgentHandler := handlers.NewSalesAgentHandler(db,cfg,agentHandler,inboxHandler)
  webhookHandler.Sales = salesAgentHandler
+	agentRuntime.Product, agentRuntime.Sales = agentHandler, salesAgentHandler
 	jwt := middleware.JWTAuth(cfg.JWTSecret)
 	tenant := middleware.Tenancy(db, true)         // dùng được header X-Workspace (admin xem như khách, chỉ đọc)
 	tenantNoView := middleware.Tenancy(db, false) // route quản trị: không "xem như khách"
@@ -284,6 +286,8 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	// Quản trị: admin theo dõi toàn bộ khách hàng (số liệu, khoá/mở, bật tắt trang, giới hạn)
 	adminGroup := r.Group("/api/v1/admin", jwt, tenantNoView, middleware.AdminOnly())
 	{
+		adminGroup.GET("/agent-runtime", agentRuntime.Get)
+		adminGroup.PUT("/agent-runtime", agentRuntime.Save)
 		adminGroup.GET("/overview", customerHandler.AdminOverview)
 		adminGroup.GET("/customers", customerHandler.ListCustomers)
 		adminGroup.POST("/customers", customerHandler.CreateCustomer)

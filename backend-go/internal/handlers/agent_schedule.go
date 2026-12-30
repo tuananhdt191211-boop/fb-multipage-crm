@@ -22,7 +22,7 @@ type agentApproval struct {
 
 func (h *AgentHandler) Approve(c *gin.Context) {
 	if !h.available(c) {return}
-	if !agentFlag("PAGEPILOT_AGENT_PUBLISH_ENABLED") {agentFail(c,ae(503,"publishing_disabled"));return}
+	if !agentFlag(h.DB, "PAGEPILOT_AGENT_PUBLISH_ENABLED") {agentFail(c,ae(503,"publishing_disabled"));return}
 	id,err:=agentID(c);if err!=nil {agentFail(c,err);return}
 	var req agentApproval;if !agentBody(c,&req) {return}
 	start,err:=time.Parse(time.RFC3339,req.StartAt)
@@ -74,7 +74,7 @@ func (h *AgentHandler) Approve(c *gin.Context) {
 // Được gọi lại ngay trước mỗi request Meta; không tin approval cũ hoặc quyền đã bị thu hồi.
 func agentPostAllowed(db *gorm.DB,post models.ScheduledPost) bool {
 	if post.AgentCampaignID==0 {return true}
-	if !agentFlag("PAGEPILOT_AGENT_ENABLED") || !agentFlag("PAGEPILOT_AGENT_PUBLISH_ENABLED") || !agentOwnerAllowed(db,post.WorkspaceID,true) {return false}
+	if !agentFlag(db, "PAGEPILOT_AGENT_ENABLED") || !agentFlag(db, "PAGEPILOT_AGENT_PUBLISH_ENABLED") || !agentOwnerAllowed(db,post.WorkspaceID,true) {return false}
 	var profile models.AgentProfile
 	if db.Where("workspace_id = ? AND enabled = TRUE",post.WorkspaceID).First(&profile).Error!=nil{return false}
 	var campaign models.AgentCampaign
