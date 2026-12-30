@@ -62,6 +62,7 @@ Quản lý tài khoản của **người khác** (bán PagePilot cho khách) c�
 - Trước mỗi thay đổi, máy chủ đọc lại trạng thái hiện tại từ nền tảng và kiểm tra id thuộc đúng tài khoản đang chọn.
 - Ngân sách mới gấp hơn 3 lần hiện tại → `409 confirm_big`, phải xác nhận lại.
 - Mất mạng khi đang ghi → báo "chưa chắc đã áp dụng", không báo thất bại.
+- Lỗi `502` / `504` của ứng dụng được `middleware.KeepGatewayErrors` đổi thành `500`: Cloudflare trước Render thay nội dung 502 / 504 nên khách không đọc được lý do.
 - Lỗi token trả `400` (mã `reconnect`), **không** trả `401`: giao diện hiểu 401 là hết phiên đăng nhập.
 
 ## Chọn chỉ số

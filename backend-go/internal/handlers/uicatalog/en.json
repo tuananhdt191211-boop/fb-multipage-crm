@@ -1669,6 +1669,7 @@
  "Màu tươi và nét hơn": "Brighter, sharper picture",
  "Màu áp cho mọi {0}, kể cả tiêu đề trên ảnh banner. Muốn riêng từng chữ, bấm vào chữ đó trên trang.": "The color applies to every {0}, including headings on banner images. To style a single text, click it on the page.",
  "Màu: Đen / Size: M": "Color: Black / Size: M",
+ "Máy chủ PagePilot chưa trả lời, có thể đang khởi động lại. Hãy đợi 1–2 phút rồi thử lại.": "The PagePilot server has not responded and may be restarting. Wait 1–2 minutes, then try again.",
  "Máy chủ chưa cài ffmpeg nên chưa dựng được video.": "ffmpeg is not installed on the server, so videos cannot be rendered.",
  "Máy chủ chưa cài yt-dlp: video TikTok vẫn tải được, còn video YouTube / Facebook cần yt-dlp (bản chạy trên Render đã cài sẵn).": "The server doesn't have yt-dlp installed: TikTok videos can still be downloaded, but YouTube / Facebook videos need yt-dlp (the version running on Render has it installed).",
  "Máy chủ khởi động lại giữa chừng, hãy tạo lại.": "The server restarted midway. Please create it again.",
