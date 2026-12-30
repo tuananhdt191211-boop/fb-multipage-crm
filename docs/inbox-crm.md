@@ -81,3 +81,13 @@ POST /inbox/comments/sync · PUT /inbox/comments/:id · POST .../reply|hide|like
 
 Chia khách theo ca / theo giờ làm việc; thông báo đẩy cho nhân viên khi được giao khách; tự trả lời bình luận bằng mẫu; thống kê hiệu suất theo nhân viên (thời gian trả lời đầu tiên, số khách chốt);
 nhắn tin ngoài 24 giờ dùng đường dịch (gửi tin vẫn đi qua Send API hiện có).
+
+## Gộp Fanpage từ nhiều tài khoản Facebook cá nhân
+
+- "Đồng bộ từ FB" nhận tối đa 20 User Access Token một lần (`user_access_tokens`; trường cũ `user_access_token` vẫn dùng được). Không cần tài khoản doanh nghiệp.
+- App Meta chưa có Advanced Access chỉ cấp quyền cho người **có vai trò trong app**: phải thêm từng tài khoản vào mục vai trò của app trước.
+  Advanced Access (cho người ngoài app) thì Meta bắt xác minh doanh nghiệp.
+- `pagesOfTokens` (`page_token.go`): token hỏng báo theo số thứ tự, không chặn token tốt. Page trùng: ưu tiên token có quyền, rồi token dùng lâu dài, rồi token dán trước.
+- Token của app khác không đổi sang loại dài hạn được; hệ thống hỏi Facebook hạn của Page Token bằng chính token đó, không biết thì cảnh báo.
+- User Token **không được lưu**, chỉ lưu Page Token đã mã hoá. Gộp thêm tài khoản khác không đụng tới Page đã gộp.
+- Page thuộc Business Manager có thể không hiện nếu token thiếu quyền `business_management`.
