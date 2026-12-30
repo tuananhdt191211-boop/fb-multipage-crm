@@ -86,3 +86,12 @@ Môi trường soạn patch chưa có Go SDK, Vite và dependency Vue/TypeScript
 ## Phạm vi còn lại
 
 Các bước tiếp theo: outbox/replay sự kiện sản phẩm và website, media/video thật, hội thoại Inbox có kiểm soát, lead scoring/kho tri thức, đơn hàng + chăm sóc theo consent và chính sách Meta, quảng cáo có ngân sách cứng và duyệt, báo cáo attribution/ROI, giám sát job và đối soát idempotency ở Meta. Tính năng này là vertical slice sản phẩm → nháp → duyệt → lịch đăng hữu cơ, không phải tự động toàn bộ quy trình bán hàng.
+
+## Chiến dịch đa phương tiện (ảnh + video + lịch đăng)
+
+- Khi tạo chiến dịch, chọn **Tạo ảnh quảng cáo và video ngắn từ ảnh sản phẩm** (UI mặc định bật). Owner có thể bật riêng tùy chọn **Tự chuẩn bị ảnh và video cho chiến dịch tự động** trong profile; mặc định tắt để không tự tiêu tài nguyên.
+- Worker dùng tối đa ba ảnh có trong catalogue của đúng sản phẩm, kiểm tra giới hạn tệp/ảnh và tải URL qua client chống SSRF. Từ ảnh thật, tạo poster vuông 1080×1080 nền trung tính, video slideshow dọc 720×1280 (3 giây/cảnh), không âm nhạc. Không gọi model ảnh/video tính phí, không bịa hình dáng sản phẩm. JPG/PNG/GIF/WebP được hỗ trợ; định dạng không đọc được sẽ bỏ qua.
+- Thành phẩm lưu vào bucket R2/S3 đã cấu hình bằng biến môi trường backend (prefix `agent/`, khóa ngẫu nhiên). Không lưu video vào Neon. Khi chưa có kho, FFmpeg bị lỗi hoặc không có ảnh hợp lệ, vẫn giữ nội dung nháp và ảnh/video gốc HTTPS nếu có; UI báo rõ nguyên nhân. Không tự thêm tệp do model chỉ định.
+- Khi duyệt, chọn định dạng từng caption: văn bản, ảnh, video; mặc định gợi ý ảnh cho bài 1, video cho bài 2 nếu có. API `POST /agents/campaigns` thêm `creative: true`, `PUT /profile` thêm `auto_creative`, `POST /campaigns/:id/approve` thêm mảng `media` (none/image/video theo vị trí bài). Không nhận URL media từ client. Backend lưu lịch cùng giao dịch duyệt và kiểm tra lại media đã duyệt trước khi gửi Meta.
+- Job có media lease tối đa 5 phút, giai đoạn ảnh/video giới hạn 100 giây; giữ quota 3 chiến dịch/24h/workspace. Nếu job bị hủy, sản phẩm đổi hoặc ghi kết quả thất bại, cố gắng xóa tệp đã tạo. Các tệp đã lưu thành công dùng cho preview/lịch đăng; nên cấu hình lifecycle riêng cho prefix `agent/` từ 45 ngày trở lên (lịch tối đa 30 ngày). Không tự thay đổi bucket production.
+- Cần FFmpeg có libx264, R2/S3 public HTTPS và ảnh sản phẩm hợp lệ mới tạo được video thực. Đây là video dựng từ ảnh, không phải video sinh cảnh bằng Gemini/Muse. Mọi nội dung vẫn phải được duyệt; không tự bật đăng thật.

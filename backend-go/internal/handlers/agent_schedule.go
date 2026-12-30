@@ -18,6 +18,7 @@ type agentApproval struct {
 	StartAt string `json:"start_at"`
 	GapMinutes int `json:"gap_minutes"`
 	ApplySEO bool `json:"apply_seo"`
+	Media []string `json:"media"`
 }
 
 func (h *AgentHandler) Approve(c *gin.Context) {
@@ -39,6 +40,8 @@ func (h *AgentHandler) Approve(c *gin.Context) {
 		if err=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("id = ? AND workspace_id = ?",id,ws).First(&campaign).Error;err!=nil{return ae(404,"resource_not_found")}
 		if campaign.Status!="ready" || campaign.Revision!=req.Revision {return ae(409,"conflict")}
 		draft,err:=agents.DecodeDraft(campaign.DraftJSON);if err!=nil{return ae(400,"invalid_draft")}
+		if len(req.Media)>0 && len(req.Media)!=len(draft.Posts) {return ae(400,"invalid_media")}
+		creative:=readAgentCreative(campaign.CreativeJSON)
 		times,err:=agents.Schedule(time.Now(),start,req.GapMinutes,len(draft.Posts));if err!=nil{return ae(400,"invalid_schedule")}
 		s,p,err:=agentProduct(tx,ws,campaign.SiteID,campaign.ProductID,true);if err!=nil{return err}
 		if agentFingerprint(p)!=campaign.ProductHash {return ae(409,"stale_product")}
@@ -52,7 +55,9 @@ func (h *AgentHandler) Approve(c *gin.Context) {
 		// Lưu post + trạng thái duyệt cùng transaction: không tạo trùng nếu request lặp lại.
 		for i,caption:=range draft.Posts {
 			link,err:=agentProductURL(h.Cfg,s,p,campaign.ID,i);if err!=nil{return err}
-			post:=models.ScheduledPost{WorkspaceID:ws,AgentCampaignID:id,Content:caption+"\n\n"+link,MediaType:"none",
+			kind:="none";if len(req.Media)>0 {kind=req.Media[i]}
+			mediaURL,ok:=creative.media(kind);if !ok {return ae(400,"invalid_media")}
+			post:=models.ScheduledPost{WorkspaceID:ws,AgentCampaignID:id,Content:caption+"\n\n"+link,MediaType:kind,MediaURL:mediaURL,
 				PageIDsJSON:string(pageJSON),PageNamesJSON:string(nameJSON),ScheduledAt:times[i],Status:"pending"}
 			if err=tx.Create(&post).Error;err!=nil{return err};postIDs=append(postIDs,post.ID)
 		}
@@ -79,6 +84,7 @@ func agentPostAllowed(db *gorm.DB,post models.ScheduledPost) bool {
 	if db.Where("workspace_id = ? AND enabled = TRUE",post.WorkspaceID).First(&profile).Error!=nil{return false}
 	var campaign models.AgentCampaign
 	if db.Where("id = ? AND workspace_id = ? AND status = ? AND approved_at IS NOT NULL",post.AgentCampaignID,post.WorkspaceID,"scheduled").First(&campaign).Error!=nil{return false}
+	if post.MediaType!="" && post.MediaType!="none" {media,ok:=readAgentCreative(campaign.CreativeJSON).media(post.MediaType);if !ok || media!=post.MediaURL{return false}}
 	s,p,err:=agentProduct(db,post.WorkspaceID,campaign.SiteID,campaign.ProductID,false)
 	return err==nil && agentPublic(s,p) && agentFingerprint(p)==campaign.ProductHash
 }

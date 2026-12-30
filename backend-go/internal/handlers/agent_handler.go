@@ -140,7 +140,7 @@ func (h *AgentHandler) Profile(c *gin.Context) {
 }
 func (h *AgentHandler) SaveProfile(c *gin.Context) {
 	if !h.available(c) { return }
-	var req struct { Enabled *bool `json:"enabled"`; AutoDraft *bool `json:"auto_draft"`; BrandVoice string `json:"brand_voice"` }
+	var req struct { Enabled *bool `json:"enabled"`; AutoDraft *bool `json:"auto_draft"`; AutoCreative *bool `json:"auto_creative"`; BrandVoice string `json:"brand_voice"` }
 	if !agentBody(c,&req) { return }
 	if req.Enabled==nil || len([]rune(req.BrandVoice))>1000 { agentFail(c,ae(400,"invalid_input")); return }
 	ws:=agentWS(c); var p models.AgentProfile
@@ -148,7 +148,7 @@ func (h *AgentHandler) SaveProfile(c *gin.Context) {
 		var err error
 		p,err=agentLockedProfile(tx,ws); if err!=nil { return err }
 		if !agentOwnerAllowed(tx,ws,false) { return ae(403,"agent_forbidden") }
-		p.Enabled=*req.Enabled; if req.AutoDraft!=nil {p.AutoDraft=*req.AutoDraft}; p.BrandVoice=strings.TrimSpace(req.BrandVoice)
+		p.Enabled=*req.Enabled; if req.AutoDraft!=nil {p.AutoDraft=*req.AutoDraft}; p.BrandVoice=strings.TrimSpace(req.BrandVoice); if req.AutoCreative!=nil {p.AutoCreative=*req.AutoCreative}
 		if err=tx.Save(&p).Error; err!=nil { return err }
 		if !p.Enabled {
 			if err=tx.Model(&models.AgentCampaign{}).Where("workspace_id = ? AND status IN ?",ws,[]string{"queued","generating","ready","scheduled"}).Updates(map[string]any{"status":"cancelled","lease_until":nil}).Error; err!=nil { return err }
@@ -163,7 +163,7 @@ func (h *AgentHandler) SaveProfile(c *gin.Context) {
 
 func (h *AgentHandler) Create(c *gin.Context) {
 	if !h.available(c) { return }
-	var req struct { SiteID uint `json:"site_id"`; ProductID uint `json:"product_id"`; Goal string `json:"goal"`; RequestKey string `json:"request_key"` }
+	var req struct { SiteID uint `json:"site_id"`; ProductID uint `json:"product_id"`; Goal string `json:"goal"`; Creative bool `json:"creative"`; RequestKey string `json:"request_key"` }
 	if !agentBody(c,&req) { return }
 	req.RequestKey=strings.TrimSpace(req.RequestKey)
 	if req.SiteID==0 || req.ProductID==0 || !agents.AllowedGoal(req.Goal) || len(req.RequestKey)<8 || len(req.RequestKey)>100 || strings.HasPrefix(req.RequestKey,"auto-product-") {
@@ -176,7 +176,7 @@ func (h *AgentHandler) Create(c *gin.Context) {
 		// Lặp request không tạo thêm job/chi phí.
 		err=tx.Where("workspace_id = ? AND request_key = ?",ws,req.RequestKey).First(&campaign).Error
 		if err==nil {
-			if campaign.ProductID!=req.ProductID || campaign.SiteID!=req.SiteID || campaign.Goal!=req.Goal { return ae(409,"conflict") }
+			if campaign.ProductID!=req.ProductID || campaign.SiteID!=req.SiteID || campaign.Goal!=req.Goal || campaign.CreativeEnabled!=req.Creative { return ae(409,"conflict") }
 			return nil
 		}
 		if !errors.Is(err,gorm.ErrRecordNotFound) { return err }
@@ -185,7 +185,7 @@ func (h *AgentHandler) Create(c *gin.Context) {
 		if count>=int64(agents.DailyLimit) { return ae(429,"daily_limit") }
 		_,p,err:=agentProduct(tx,ws,req.SiteID,req.ProductID,true); if err!=nil { return err }
 		campaign=models.AgentCampaign{WorkspaceID:ws,SiteID:req.SiteID,ProductID:p.ID,ProductName:p.Name,ProductHash:agentFingerprint(p),
-			RequestKey:req.RequestKey,Goal:req.Goal,BrandVoice:profile.BrandVoice,Status:"queued",CreatedBy:agentActor(c)}
+			RequestKey:req.RequestKey,Goal:req.Goal,CreativeEnabled:req.Creative,BrandVoice:profile.BrandVoice,Status:"queued",CreatedBy:agentActor(c)}
 		if err=tx.Create(&campaign).Error; err!=nil { return err }
 		return agentAudit(tx,ws,campaign.ID,agentActor(c),"created")
 	})
@@ -214,7 +214,7 @@ func (h *AgentHandler) Detail(c *gin.Context) {
 	if err=h.DB.Where("campaign_id = ? AND workspace_id = ?",id,ws).Order("id DESC").Limit(30).Find(&logs).Error; err!=nil { agentFail(c,err);return }
 	// Không trả lỗi provider/raw log chứa thông tin nhạy cảm.
 	for i:=range posts { posts[i].PublishResults="" }
-	c.JSON(200,gin.H{"campaign":campaign,"draft":draft,"posts":posts,"audit":logs})
+	c.JSON(200,gin.H{"campaign":campaign,"draft":draft,"creative":readAgentCreative(campaign.CreativeJSON),"posts":posts,"audit":logs})
 }
 func (h *AgentHandler) SaveDraft(c *gin.Context) {
 	if !h.available(c) { return }
