@@ -2,22 +2,24 @@ package config
 
 import (
 	"os"
+	"strconv"
 
 	"github.com/joho/godotenv"
 )
 
 type Config struct {
-	Port                string
-	FrontendURL         string
-	DatabaseURL         string
-	JWTSecret           string
-	GoogleClientID      string
-	GoogleClientSecret  string
-	GoogleRedirectURL   string
-	FacebookAppID       string
-	FacebookAppSecret   string
-	FacebookRedirectURL string
-	GeminiAPIKey        string
+	Port                      string
+	FrontendURL               string
+	DatabaseURL               string
+	JWTSecret                 string
+	GoogleClientID            string
+	GoogleClientSecret        string
+	GoogleRedirectURL         string
+	FacebookAppID             string
+	FacebookAppSecret         string
+	FacebookRedirectURL       string
+	FacebookPublishingEnabled bool // Chỉ bật khi Meta đã duyệt pages_manage_posts.
+	GeminiAPIKey              string
 
 	// Marketing Messages on Messenger (gửi tin cho khách đã đăng ký nhận tin, kể cả ngoài 24h)
 	MetaAdAccountID     string // ID tài khoản quảng cáo (có hoặc không có tiền tố act_ đều được)
@@ -41,21 +43,23 @@ func Load() *Config {
 	_ = godotenv.Load(".env.local")
 	_ = godotenv.Load(".env")
 
+	fbPublishing, _ := strconv.ParseBool(os.Getenv("FACEBOOK_PUBLISHING_ENABLED"))
 	return &Config{
-		Port:                getEnv("PORT", "8080"),
-		FrontendURL:         getEnv("FRONTEND_URL", "http://localhost:5173"),
-		DatabaseURL:         getEnv("DATABASE_URL", "postgres://fbcrm:fbcrm_secret_password@localhost:5432/fb_multipage_crm?sslmode=disable"),
-		JWTSecret:           getEnv("JWT_SECRET", "dev_secret_change_me"),
-		GoogleClientID:      os.Getenv("GOOGLE_CLIENT_ID"),
-		GoogleClientSecret:  os.Getenv("GOOGLE_CLIENT_SECRET"),
-		GoogleRedirectURL:   getEnv("GOOGLE_REDIRECT_URL", "http://localhost:8080/api/v1/auth/google/callback"),
-		FacebookAppID:       os.Getenv("FACEBOOK_APP_ID"),
-		FacebookAppSecret:   os.Getenv("FACEBOOK_APP_SECRET"),
-		FacebookRedirectURL: getEnv("FACEBOOK_REDIRECT_URL", "http://localhost:8080/api/v1/auth/facebook/callback"),
-		GeminiAPIKey:        os.Getenv("GEMINI_API_KEY"),
-		MetaAdAccountID:     os.Getenv("META_AD_ACCOUNT_ID"),
-		MetaSystemUserToken: os.Getenv("META_SYSTEM_USER_TOKEN"),
-		MetaGraphVersion:    getEnv("META_GRAPH_VERSION", "v23.0"),
+		Port:                      getEnv("PORT", "8080"),
+		FrontendURL:               getEnv("FRONTEND_URL", "http://localhost:5173"),
+		DatabaseURL:               getEnv("DATABASE_URL", "postgres://fbcrm:fbcrm_secret_password@localhost:5432/fb_multipage_crm?sslmode=disable"),
+		JWTSecret:                 getEnv("JWT_SECRET", "dev_secret_change_me"),
+		GoogleClientID:            os.Getenv("GOOGLE_CLIENT_ID"),
+		GoogleClientSecret:        os.Getenv("GOOGLE_CLIENT_SECRET"),
+		GoogleRedirectURL:         getEnv("GOOGLE_REDIRECT_URL", "http://localhost:8080/api/v1/auth/google/callback"),
+		FacebookAppID:             os.Getenv("FACEBOOK_APP_ID"),
+		FacebookAppSecret:         os.Getenv("FACEBOOK_APP_SECRET"),
+		FacebookRedirectURL:       getEnv("FACEBOOK_REDIRECT_URL", "http://localhost:8080/api/v1/auth/facebook/callback"),
+		FacebookPublishingEnabled: fbPublishing,
+		GeminiAPIKey:              os.Getenv("GEMINI_API_KEY"),
+		MetaAdAccountID:           os.Getenv("META_AD_ACCOUNT_ID"),
+		MetaSystemUserToken:       os.Getenv("META_SYSTEM_USER_TOKEN"),
+		MetaGraphVersion:          getEnv("META_GRAPH_VERSION", "v23.0"),
 
 		S3Endpoint:   firstEnv([]string{"S3_ENDPOINT"}, r2Endpoint()),
 		S3Region:     getEnv("S3_REGION", "auto"),

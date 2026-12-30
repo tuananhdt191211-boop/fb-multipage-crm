@@ -85,7 +85,8 @@ function privacy(lang: LegalLang): LegalDoc {
             'pages_show_list — hiển thị danh sách Fanpage bạn quản lý để bạn chọn kết nối.',
             'pages_messaging — nhận và gửi tin nhắn Messenger của Fanpage trong hộp thư gộp.',
             'pages_read_engagement — đọc bài đăng, bình luận, lượt tương tác của Fanpage để thống kê.',
-            'pages_manage_metadata — đăng ký nhận sự kiện (webhook) khi Fanpage có tin nhắn mới.'
+            'pages_manage_metadata — đăng ký nhận sự kiện (webhook) khi Fanpage có tin nhắn mới.',
+            'pages_manage_posts (khi được bật) — đăng bài lên Fanpage đã kết nối theo yêu cầu hoặc lịch đã duyệt.'
           ],
           after: ['Bạn có thể thu hồi các quyền này bất cứ lúc nào (xem mục 8 và trang Hướng dẫn xoá dữ liệu). Chúng tôi không dùng dữ liệu từ Facebook cho quảng cáo, không bán, không cho thuê và không chuyển cho môi giới dữ liệu.']
         },
@@ -167,7 +168,8 @@ function privacy(lang: LegalLang): LegalDoc {
           'pages_show_list — to list the Pages you manage so you can choose which to connect.',
           'pages_messaging — to receive and send the Page’s Messenger messages in the unified inbox.',
           'pages_read_engagement — to read the Page’s posts, comments and engagement for statistics.',
-          'pages_manage_metadata — to subscribe to webhook events when the Page receives new messages.'
+          'pages_manage_metadata — to subscribe to webhook events when the Page receives new messages.',
+          'pages_manage_posts (when enabled) — to publish posts on connected Pages on request or according to an approved schedule.'
         ],
         after: ['You can revoke these permissions at any time (see section 8 and the Data Deletion Instructions page). We do not use Facebook data for advertising, and we do not sell, rent or transfer it to data brokers.']
       },

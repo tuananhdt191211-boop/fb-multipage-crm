@@ -126,14 +126,12 @@ func sanitizeAvatarURL(raw string) string {
 	return trimmed
 }
 
-// ListConversations trả về danh sách hội thoại đã gộp từ tất cả Page đang bật (kèm trạng thái chăm sóc khách)
-func (h *InboxHandler) ListConversations(c *gin.Context) {
-	ws := wsID(c)
-	markInboxUse(ws) // đang có người xem hộp thư -> bật đồng bộ nền
+// conversationQuery: hội thoại người đang đăng nhập được thấy, theo bộ lọc ?page_id= & q= (dùng chung cho danh sách và xuất Excel)
+func (h *InboxHandler) conversationQuery(c *gin.Context) *gorm.DB {
 	pageID := strings.TrimSpace(c.Query("page_id"))
 	search := strings.TrimSpace(c.Query("q"))
 
-	query := h.DB.Model(&conversationWithCRM{}).Where("workspace_id = ?", ws)
+	query := h.DB.Model(&conversationWithCRM{}).Where("workspace_id = ?", wsID(c))
 	if restricted, uid := staffScope(h.DB, c); restricted { // chủ bật "nhân viên chỉ thấy khách được giao"
 		query = query.Where("assigned_user_id = ?", uid)
 	}
@@ -144,6 +142,14 @@ func (h *InboxHandler) ListConversations(c *gin.Context) {
 		like := "%" + search + "%"
 		query = query.Where("customer_name ILIKE ? OR customer_phone ILIKE ? OR last_message ILIKE ?", like, like, like)
 	}
+	return query
+}
+
+// ListConversations trả về danh sách hội thoại đã gộp từ tất cả Page đang bật (kèm trạng thái chăm sóc khách)
+func (h *InboxHandler) ListConversations(c *gin.Context) {
+	ws := wsID(c)
+	markInboxUse(ws) // đang có người xem hộp thư -> bật đồng bộ nền
+	query := h.conversationQuery(c)
 
 	// Trần an toàn để một lần tải không kéo ra lượng dữ liệu khổng lồ (băng thông Neon gói miễn phí chỉ 5 GB/tháng)
 	limit := 2000

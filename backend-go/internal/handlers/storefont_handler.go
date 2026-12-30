@@ -22,7 +22,7 @@ type StorefrontHandler struct {
 	Cfg *config.Config
 	AI  *AIHandler // dùng để dịch website bằng AI (gán trong main.go)
 	// Store: kho lưu trữ ngoài (R2/S3) cho ảnh & video; nil = chưa cấu hình (ảnh lưu trong PostgreSQL, không nhận video)
-	Store *storage.S3
+	Store *storage.Live
 }
 
 func NewStorefrontHandler(db *gorm.DB, cfg *config.Config) *StorefrontHandler {

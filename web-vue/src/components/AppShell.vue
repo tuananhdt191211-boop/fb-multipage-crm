@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Khung chung cho các trang quản trị: thanh menu bên trái (máy tính), thu gọn được.
-// Trên điện thoại mỗi trang tự có thanh trên cùng riêng nên khung này không hiện.
+// Trên điện thoại thay bằng thanh menu dưới đáy (MobileNav); mỗi trang tự có thanh trên cùng riêng.
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { Feature } from '../types/auth'
@@ -10,22 +10,29 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Clapperboard,
+  CopyCheck,
   Globe,
   Layers,
   LayoutDashboard,
   LogOut,
   Megaphone,
   MessageSquare,
+  ScanSearch,
   Send,
   TrendingUp,
-  Users
+  Users,
+  KeyRound
 } from 'lucide-vue-next'
 import { useAuthStore } from '../stores/auth.stores'
+import { useOnline } from '@vueuse/core'
+import { chatOpen } from '../lib/pwa'
+import MobileNav from './MobileNav.vue'
 import UiLangSwitcher from './UiLangSwitcher.vue'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const online = useOnline()
 
 const collapsed = ref(false)
 try {
@@ -53,6 +60,8 @@ const items = computed(() => {
     { label: 'Hộp thư đa Page', path: '/inbox', icon: MessageSquare, feature: 'inbox' },
     { label: 'CSKH tự động', path: '/broadcasts', icon: Send, feature: 'broadcasts' },
     { label: 'Lên lịch đăng bài', path: '/posts', icon: CalendarClock, feature: 'posts' },
+    { label: 'Tạo bài tự động', path: '/auto-content', icon: CopyCheck, feature: 'posts' },
+    { label: 'Quét bài để đăng', path: '/quet-bai', icon: ScanSearch, feature: 'posts' },
     { label: 'Tạo video', path: '/video-studio', icon: Clapperboard, feature: 'posts' },
     { label: 'Tự động đăng', path: '/auto-post', icon: Bot, feature: 'posts' },
     { label: 'Phân tích đối thủ', path: '/competitors', icon: TrendingUp, feature: 'competitors' },
@@ -62,7 +71,7 @@ const items = computed(() => {
   const list = all.filter((i) => !i.feature || auth.can(i.feature))
   if (auth.isOwner && auth.can('agents') && auth.can('ai') && auth.can('sites')) list.push({ label: 'AI Agent', path: '/agents', icon: Bot })
   if (auth.isOwner || auth.viewing) list.push({ label: 'Quảng cáo', path: '/ads', icon: Megaphone })
-  if (auth.isAdmin && !auth.viewing) list.push({ label: 'Khách hàng', path: '/admin/customers', icon: Users })
+  if (auth.isAdmin && !auth.viewing) list.push({ label: 'Khách hàng', path: '/admin/customers', icon: Users }, { label: 'Khoá API', path: '/admin/keys', icon: KeyRound })
   else if (auth.isOwner) list.push({ label: 'Nhân viên', path: '/team', icon: Users })
   return list
 })
@@ -86,7 +95,7 @@ async function logout() {
 </script>
 
 <template>
-  <div class="flex min-h-dvh">
+  <div class="pp-shell flex min-h-dvh" :class="chatOpen ? 'pp-chat-open' : ''">
     <aside
       class="sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 lg:flex"
       :class="collapsed ? 'w-[68px]' : 'w-60'"
@@ -151,8 +160,11 @@ async function logout() {
       </div>
     </aside>
 
-    <div class="min-w-0 flex-1">
+    <div class="pp-shell-main min-w-0 flex-1">
       <slot />
     </div>
+
+    <p v-if="!online" data-testid="offline" class="fixed inset-x-0 bottom-[var(--pp-tabbar)] z-[70] bg-slate-900 px-4 py-1.5 text-center text-xs font-semibold text-white">Mất kết nối mạng. Dữ liệu sẽ cập nhật khi có mạng lại.</p>
+    <MobileNav :items="items" :is-active="isActive" :user-name="userName" :role="role" @logout="logout" />
   </div>
 </template>

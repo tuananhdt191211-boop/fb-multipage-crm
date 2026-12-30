@@ -996,7 +996,7 @@ function setStyle(key: 'bg' | 'pad' | 'css', val: string) {
       <p v-if="uploadMsg" class="text-[11px] text-rose-600">{{ uploadMsg }}</p>
       <p v-if="mediaCfgReady && !canUploadVideo" class="rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800" data-testid="vr-upload-hint">
         Tải video lên cần kho lưu trữ ngoài (Cloudflare R2 miễn phí 10GB hoặc S3) vì ổ đĩa của máy chủ bị xoá mỗi lần khởi động lại.
-        Chưa cấu hình thì bạn vẫn thêm được video bằng link YouTube / Vimeo / .mp4. Cách bật: xem hướng dẫn trong tài liệu cài đặt (biến môi trường R2_*).
+        Chưa cấu hình thì bạn vẫn thêm được video bằng link YouTube / Vimeo / .mp4. Cách bật: quản trị viên điền kho Cloudflare R2 ở trang Khoá API.
       </p>
       <button type="button" class="inline-flex items-center gap-1 text-xs font-bold text-indigo-700" data-testid="vr-add" @click="addTo('items', { name: '', caption: '', url: '' })">
         <Plus class="h-3.5 w-3.5" /> Thêm video

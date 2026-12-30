@@ -42,6 +42,35 @@
   }
 }
 
+/* App trên điện thoại: chừa chỗ cho thanh menu dưới đáy (components/MobileNav.vue).
+   --pp-tabbar = chiều cao thanh menu, 0 khi không có thanh (máy tính, hoặc đang mở hội thoại trên điện thoại). */
+.pp-shell {
+  --pp-tabbar: 0px;
+}
+@media (max-width: 1023.98px) {
+  .pp-shell {
+    --pp-tabbar: calc(56px + env(safe-area-inset-bottom, 0px));
+  }
+  .pp-shell-main {
+    padding-bottom: var(--pp-tabbar);
+  }
+  .pp-shell-main > .min-h-screen {
+    min-height: calc(100dvh - var(--pp-tabbar));
+  }
+}
+@media (max-width: 767.98px) {
+  .pp-shell.pp-chat-open {
+    --pp-tabbar: 0px;
+  }
+}
+
+/* iPhone tự phóng to trang khi bấm vào ô nhập có chữ nhỏ hơn 16px */
+@media (pointer: coarse) and (max-width: 1023.98px) {
+  html.pp-app :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea) {
+    font-size: 16px;
+  }
+}
+
 /* Thanh cuộn gọn hơn trên máy tính */
 @media (pointer: fine) {
   * {

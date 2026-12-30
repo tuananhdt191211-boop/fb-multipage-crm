@@ -107,7 +107,7 @@ export interface VideoOverview {
   projects: VideoProject[]
   pages: { page_id: string; name: string }[]
   ai_ready: boolean
-  ai_video_ready: boolean
+  ai_video_engines: ('gemini' | 'muse')[] // dịch vụ tạo cảnh AI đã có khoá; rỗng = chưa bật
   ai_video_left: number
   ai_video_limit: number
   ffmpeg_ready: boolean
@@ -171,7 +171,7 @@ export const videoApi = {
   async deleteClip(id: number) {
     return (await api.delete<Msg>(`/videos/clips/${id}`)).data
   },
-  async aiClip(body: { prompt: string; ratio: string; seconds: number; image: string }) {
+  async aiClip(body: { engine: string; prompt: string; ratio: string; seconds: number; image: string }) {
     return (await api.post<Msg>('/videos/ai-clip', body)).data
   },
   async aiText(brief: string, count: number) {

@@ -56,9 +56,17 @@ func New(c Config) *S3 {
 // Khoá chỉ gồm ký tự an toàn (không cần mã hoá đường dẫn khi ký)
 var keyRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9/_.-]{0,300}$`)
 
-func (s *S3) PublicURL(key string) string { return s.PublicBase + "/" + key }
+func (s *S3) PublicURL(key string) string {
+	if s == nil {
+		return ""
+	}
+	return s.PublicBase + "/" + key
+}
 
 func (s *S3) objectURL(key string) (string, error) {
+	if s == nil {
+		return "", fmt.Errorf("kho lưu trữ đã bị gỡ")
+	}
 	if !keyRe.MatchString(key) || strings.Contains(key, "..") || strings.Contains(key, "//") {
 		return "", fmt.Errorf("khoá file không hợp lệ")
 	}

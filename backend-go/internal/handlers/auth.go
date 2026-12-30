@@ -55,17 +55,19 @@ func NewAuthHandler(db *gorm.DB, cfg *config.Config) *AuthHandler {
 			ClientID:     fbAppID,
 			ClientSecret: fbAppSecret,
 			RedirectURL:  fbRedirect,
-			Scopes: []string{
-				"public_profile",
-				"email",
-				"pages_show_list",
-				"pages_messaging",
-				"pages_read_engagement",
-				"pages_manage_metadata",
-			},
-			Endpoint: facebook.Endpoint,
+			Scopes:       facebookLoginScopes(cfg.FacebookPublishingEnabled),
+			Endpoint:     facebook.Endpoint,
 		},
 	}
+}
+
+// Không xin thêm quyền trước khi Meta duyệt ứng dụng để tránh làm gián đoạn đăng nhập.
+func facebookLoginScopes(enablePublishing bool) []string {
+	scopes := []string{"public_profile", "email", "pages_show_list", "pages_messaging", "pages_read_engagement", "pages_manage_metadata"}
+	if enablePublishing {
+		scopes = append(scopes, "pages_manage_posts")
+	}
+	return scopes
 }
 
 func (h *AuthHandler) encKey() string {
