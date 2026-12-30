@@ -140,7 +140,9 @@ func (h *FacebookPageHandler) ConnectPage(c *gin.Context) {
 }
 
 type syncGraphPagesReq struct {
-	UserAccessToken string `json:"user_access_token" binding:"required"`
+	UserAccessToken string `json:"user_access_token"`
+	// UserAccessTokens: nhiều tài khoản Facebook cá nhân cùng lúc, mỗi tài khoản một token
+	UserAccessTokens []string `json:"user_access_tokens"`
 	// PageIDs: các Fanpage khách đã tick chọn. nil (không gửi) = gộp tất cả (tương thích cũ);
 	// mảng rỗng = chưa chọn Page nào → từ chối, không được ngầm gộp hết.
 	PageIDs []string `json:"page_ids"`
@@ -153,6 +155,7 @@ type fbUserPage struct {
 	Category    string
 	AccessToken string
 	AvatarURL   string
+	Account     int // thứ tự token khách dán vào, bắt đầu từ 1
 }
 
 type fbFetchError struct {
@@ -240,17 +243,17 @@ func (h *FacebookPageHandler) fetchUserPages(userToken string) ([]fbUserPage, *f
 func (h *FacebookPageHandler) PreviewFromFacebook(c *gin.Context) {
 	ws := wsID(c)
 	tn := tenantOf(c)
-	var req syncGraphPagesReq
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Vui lòng nhập User Access Token"})
+	req, ok := bindSyncReq(c)
+	if !ok {
 		return
 	}
-
-	userToken, lasting := h.longLivedUserToken(strings.TrimSpace(req.UserAccessToken))
-	fbPages, ferr := h.fetchUserPages(userToken)
-	if ferr != nil {
-		c.JSON(ferr.Status, gin.H{"error": ferr.Message})
+	fbPages, accounts, ok := h.pagesOfTokens(c, req)
+	if !ok {
 		return
+	}
+	shortLived := false
+	for _, a := range accounts {
+		shortLived = shortLived || a.ShortLived
 	}
 
 	ids := make([]string, 0, len(fbPages))
@@ -273,7 +276,8 @@ func (h *FacebookPageHandler) PreviewFromFacebook(c *gin.Context) {
 		AvatarURL string `json:"avatar_url"`
 		// new = chưa gộp · connected = đã gộp trong tài khoản này (chọn lại để làm mới token)
 		// taken = tài khoản khác đã gộp · no_token = Via không có quyền quản lý Page này
-		Status string `json:"status"`
+		Status  string `json:"status"`
+		Account int    `json:"account"` // token nào mở được Page này
 	}
 	items := make([]previewItem, 0, len(fbPages))
 	for _, p := range fbPages {
@@ -288,7 +292,7 @@ func (h *FacebookPageHandler) PreviewFromFacebook(c *gin.Context) {
 		if p.AccessToken == "" && status != "taken" {
 			status = "no_token"
 		}
-		items = append(items, previewItem{PageID: p.ID, Name: p.Name, Category: p.Category, AvatarURL: p.AvatarURL, Status: status})
+		items = append(items, previewItem{PageID: p.ID, Name: p.Name, Category: p.Category, AvatarURL: p.AvatarURL, Status: status, Account: p.Account})
 	}
 
 	var current int64
@@ -297,16 +301,16 @@ func (h *FacebookPageHandler) PreviewFromFacebook(c *gin.Context) {
 		"pages":         items,
 		"max_pages":     tn.MaxPages, // 0 = không giới hạn
 		"current_pages": current,
-		"short_lived":   !lasting, // token không đổi được sang loại dài hạn: Page gộp bằng nó sẽ mất kết nối sau vài giờ
+		"short_lived":   shortLived, // có token không đổi được sang loại dài hạn: Page gộp bằng nó sẽ mất kết nối sau vài giờ
+		"accounts":      accounts,
 	})
 }
 
 func (h *FacebookPageHandler) SyncFromFacebook(c *gin.Context) {
 	ws := wsID(c)
 	tn := tenantOf(c)
-	var req syncGraphPagesReq
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Vui lòng nhập User Access Token"})
+	req, ok := bindSyncReq(c)
+	if !ok {
 		return
 	}
 
@@ -325,10 +329,8 @@ func (h *FacebookPageHandler) SyncFromFacebook(c *gin.Context) {
 		}
 	}
 
-	userToken, _ := h.longLivedUserToken(strings.TrimSpace(req.UserAccessToken))
-	fbPages, ferr := h.fetchUserPages(userToken)
-	if ferr != nil {
-		c.JSON(ferr.Status, gin.H{"error": ferr.Message})
+	fbPages, _, ok := h.pagesOfTokens(c, req)
+	if !ok {
 		return
 	}
 
@@ -341,6 +343,7 @@ func (h *FacebookPageHandler) SyncFromFacebook(c *gin.Context) {
 		if selected != nil && !selected[item.ID] {
 			continue
 		}
+		delete(selected, item.ID)
 		if item.AccessToken == "" {
 			skippedNoToken++
 			continue
@@ -391,6 +394,10 @@ func (h *FacebookPageHandler) SyncFromFacebook(c *gin.Context) {
 	}
 	if skippedLimit > 0 {
 		msg += fmt.Sprintf(" (Bỏ qua %d Page vì đã đạt giới hạn %d Fanpage của tài khoản)", skippedLimit, tn.MaxPages)
+	}
+
+	if len(selected) > 0 { // còn lại: Page đã chọn nhưng lần này Facebook không trả về
+		msg += fmt.Sprintf(" (Không lấy được %d Page từ Facebook, hãy thử lại)", len(selected))
 	}
 
 	c.JSON(http.StatusOK, gin.H{

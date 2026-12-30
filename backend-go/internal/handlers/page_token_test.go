@@ -9,6 +9,7 @@ import (
 
 	"fb-multipage-crm/internal/middleware"
 	"fb-multipage-crm/internal/models"
+	"fb-multipage-crm/internal/security"
 	"fb-multipage-crm/internal/utils"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -105,5 +106,100 @@ func TestSessionRenews(t *testing.T) {
 	}
 	if code, _ = e.call(old(40*24*time.Hour, -time.Hour), "GET", "/api/v1/auth/me", nil); code != 401 {
 		t.Fatalf("token đã hết hạn phải bị từ chối, được %d", code)
+	}
+}
+
+// multiGraph: mỗi token là một tài khoản cá nhân. "app1" đổi được sang loại dài hạn; "own" của app riêng nhưng Page Token không hết hạn; "bad" hỏng.
+type multiGraph struct{}
+
+func (multiGraph) RoundTrip(req *http.Request) (*http.Response, error) {
+	q := req.URL.Query()
+	tok := q.Get("access_token")
+	body := `{"error":{"message":"bad token","code":190}}`
+	switch p := req.URL.Path; {
+	case strings.HasSuffix(p, "/oauth/access_token"):
+		if q.Get("fb_exchange_token") == "app1" {
+			body = `{"access_token":"app1long"}`
+		}
+	case strings.HasSuffix(p, "/debug_token"):
+		if q.Get("input_token") == "own-3" && tok == "own" {
+			body = `{"data":{"is_valid":true,"expires_at":0}}`
+		}
+	case strings.HasSuffix(p, "/me/accounts"):
+		body = map[string]string{
+			"short":    `{"data":[{"id":"1","name":"P1","access_token":"short-1"},{"id":"2","name":"P2","access_token":"short-2"}]}`,
+			"app1long": `{"data":[{"id":"1","name":"P1","access_token":"app1-1"},{"id":"3","name":"P3"}]}`,
+			"own":      `{"data":[{"id":"3","name":"P3","access_token":"own-3"},{"id":"1","name":"P1","access_token":"own-1"}]}`,
+		}[tok]
+		if body == "" {
+			body = `{"error":{"message":"bad token","code":190}}`
+		}
+	case strings.HasSuffix(p, "/me"):
+		body = `{"name":"Nick ` + tok + `"}`
+	}
+	return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+}
+
+// Dán nhiều token cá nhân một lần: gộp danh sách, token hỏng không chặn token tốt, Page trùng dùng token lâu dài.
+func TestSyncManyPersonalTokens(t *testing.T) {
+	e := newTenEnv(t)
+	cfg := *e.cfg
+	cfg.FacebookAppID, cfg.FacebookAppSecret = "1", "s"
+	h := &FacebookPageHandler{DB: e.db, Cfg: &cfg, HTTPClient: &http.Client{Transport: multiGraph{}}}
+	g := e.r.Group("/api/v1/pages", middleware.JWTAuth(e.cfg.JWTSecret), middleware.Tenancy(e.db, true))
+	g.POST("/sync/preview", h.PreviewFromFacebook)
+	g.POST("/sync", h.SyncFromFacebook)
+	_, tok := e.register("Khách", "k@example.com")
+
+	// Dòng 3 lặp lại dòng 1: bỏ qua nhưng không làm lệch số thứ tự
+	tokens := []string{"short", "bad", "short", "app1", "own"}
+	code, out := e.call(tok, "POST", "/api/v1/pages/sync/preview", map[string]any{"user_access_tokens": tokens})
+	if code != 200 {
+		t.Fatalf("preview: %d %v", code, out)
+	}
+	from := map[string]float64{}
+	for _, p := range out["pages"].([]any) {
+		m := p.(map[string]any)
+		if m["status"] != "new" {
+			t.Errorf("page %v: %v", m["page_id"], m["status"])
+		}
+		from[m["page_id"].(string)] = m["account"].(float64)
+	}
+	if len(from) != 3 || from["1"] != 4 || from["2"] != 1 || from["3"] != 5 {
+		t.Fatalf("Page lấy từ sai token: %v", from)
+	}
+	acc := map[float64]map[string]any{}
+	for _, a := range out["accounts"].([]any) {
+		m := a.(map[string]any)
+		acc[m["index"].(float64)] = m
+	}
+	if len(acc) != 4 || acc[1]["short_lived"] != true || acc[4]["short_lived"] != false || acc[5]["short_lived"] != false ||
+		acc[2]["error"] == "" || acc[1]["error"] != "" || acc[1]["name"] != "Nick short" || acc[4]["pages"].(float64) != 2 {
+		t.Fatalf("kết quả từng token: %v", acc)
+	}
+
+	code, out = e.call(tok, "POST", "/api/v1/pages/sync", map[string]any{"user_access_tokens": tokens, "page_ids": []string{"1", "3", "999"}})
+	if code != 200 || out["synced"].(float64) != 2 || !strings.Contains(out["message"].(string), "Không lấy được 1 Page") {
+		t.Fatalf("sync: %d %v", code, out)
+	}
+	for id, want := range map[string]string{"1": "app1-1", "3": "own-3"} {
+		var p models.FacebookPage
+		e.db.Where("page_id = ?", id).First(&p)
+		if got, _ := security.DecryptSecret(p.EncryptedPageToken, h.encKey()); got != want {
+			t.Errorf("page %s lưu token %q, muốn %q", id, got, want)
+		}
+	}
+
+	if code, _ = e.call(tok, "POST", "/api/v1/pages/sync/preview", map[string]any{"user_access_tokens": []string{"bad", "bad2"}}); code != 400 {
+		t.Fatalf("mọi token hỏng phải 400, được %d", code)
+	}
+	many := make([]string, 21)
+	for i := range many {
+		many[i] = strings.Repeat("x", i+1)
+	}
+	for _, bad := range [][]string{nil, {" "}, many} {
+		if code, _ = e.call(tok, "POST", "/api/v1/pages/sync/preview", map[string]any{"user_access_tokens": bad}); code != 400 {
+			t.Errorf("%d token phải 400, được %d", len(bad), code)
+		}
 	}
 }

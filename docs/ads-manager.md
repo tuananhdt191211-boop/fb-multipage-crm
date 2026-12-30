@@ -7,7 +7,10 @@ Chỉ **chủ tài khoản** dùng được (`OwnerOnly`), nhân viên không th
 
 ## Lấy khoá kết nối
 
-**Facebook** (cần app loại Business có Marketing API)
+**Facebook, tài khoản cá nhân** (không cần tài khoản doanh nghiệp): thêm từng tài khoản vào mục vai trò của app, lấy token bằng Graph API Explorer
+với các quyền ở bước 3 dưới đây, dán mỗi dòng một token. Token được đổi sang loại ~60 ngày; hết hạn thì dán lại.
+
+**Facebook, người dùng hệ thống** (cần app loại Business có Marketing API)
 1. Cài đặt doanh nghiệp Meta → Người dùng hệ thống → tạo người dùng.
 2. Gán tài khoản quảng cáo **và Trang** cho người dùng đó, quyền quản lý chiến dịch / quảng cáo.
 3. Tạo mã: chọn app, tick `ads_read`, `ads_management`, `pages_show_list`, `pages_read_engagement`, `pages_manage_ads`, thời hạn "Không bao giờ".

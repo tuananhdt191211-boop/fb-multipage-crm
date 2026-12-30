@@ -8,6 +8,7 @@ const props = defineProps<{ tiktokCode?: string }>() // mã TikTok vừa chuyể
 const emit = defineEmits<{ close: []; saved: [all: boolean] }>()
 
 const platform = ref<AdPlatform>(props.tiktokCode ? 'tiktok' : 'meta')
+const business = ref(false) // chỉ đổi phần hướng dẫn: token cá nhân và token doanh nghiệp dán chung một ô
 const credential = ref(props.tiktokCode || '')
 const appId = ref('')
 const secret = ref('')
@@ -97,12 +98,24 @@ const link = 'inline-flex items-center gap-1 font-bold text-emerald-700 hover:un
       </div>
 
       <template v-if="!found">
-        <ol v-if="platform === 'meta'" class="list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-slate-600">
-          <li>Mở phần Người dùng hệ thống trong Cài đặt doanh nghiệp Meta và tạo một người dùng hệ thống.</li>
-          <li>Gán tài khoản quảng cáo và Trang Facebook cho người dùng đó, chọn quyền quản lý chiến dịch và quyền quảng cáo.</li>
-          <li>Bấm tạo mã, chọn app của bạn, thời hạn “Không bao giờ”. Tick ads_read, ads_management, pages_show_list, pages_read_engagement và pages_manage_ads.</li>
-          <li>Dán mã vào ô dưới đây.</li>
-        </ol>
+        <template v-if="platform === 'meta'">
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" class="rounded-xl border px-2 py-2 text-xs font-bold" :class="tab(!business)" data-testid="meta-personal" @click="business = false">Tài khoản cá nhân</button>
+            <button type="button" class="rounded-xl border px-2 py-2 text-xs font-bold" :class="tab(business)" data-testid="meta-business" @click="business = true">Tài khoản doanh nghiệp</button>
+          </div>
+          <ol v-if="!business" class="list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-slate-600">
+            <li>Trong app Facebook của hệ thống, mở mục Vai trò trong ứng dụng, thêm từng tài khoản rồi dùng tài khoản đó chấp nhận lời mời.</li>
+            <li>Đăng nhập từng tài khoản, mở Graph API Explorer, chọn đúng app đó, tick ads_read, ads_management, pages_show_list, pages_read_engagement và pages_manage_ads rồi bấm tạo token.</li>
+            <li>Dán token của tất cả tài khoản vào ô dưới, mỗi dòng một token.</li>
+          </ol>
+          <ol v-else class="list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-slate-600">
+            <li>Mở phần Người dùng hệ thống trong Cài đặt doanh nghiệp Meta và tạo một người dùng hệ thống.</li>
+            <li>Gán tài khoản quảng cáo và Trang Facebook cho người dùng đó, chọn quyền quản lý chiến dịch và quyền quảng cáo.</li>
+            <li>Bấm tạo mã, chọn app của bạn, thời hạn “Không bao giờ”. Tick ads_read, ads_management, pages_show_list, pages_read_engagement và pages_manage_ads.</li>
+            <li>Dán mã vào ô dưới đây.</li>
+          </ol>
+          <p v-if="!business" class="text-xs text-slate-500">Token cá nhân thường dùng được khoảng 60 ngày, sau đó cần dán token mới.</p>
+        </template>
         <ol v-else-if="platform === 'tiktok'" class="list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-slate-600">
           <li>Đăng ký nhà phát triển ở TikTok API for Business và chờ TikTok duyệt.</li>
           <li>Tạo app, chọn các quyền Ad Account Management, Ads Management, Creative Management, Pixel Management và Reporting.</li>
@@ -121,7 +134,8 @@ const link = 'inline-flex items-center gap-1 font-bold text-emerald-700 hover:un
         </ol>
         <p v-if="platform === 'tiktok'" class="text-xs text-slate-500">Chiến dịch GMV Max của TikTok Shop chưa xem được ở đây.</p>
         <p class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-          <a v-if="platform === 'meta'" :class="link" href="https://business.facebook.com/settings/system-users" target="_blank" rel="noopener noreferrer"><ExternalLink class="h-3 w-3" /> Mở Cài đặt doanh nghiệp Meta</a>
+          <a v-if="platform === 'meta' && !business" :class="link" href="https://developers.facebook.com/tools/explorer/" target="_blank" rel="noopener noreferrer"><ExternalLink class="h-3 w-3" /> <span>Mở Graph API Explorer</span></a>
+          <a v-else-if="platform === 'meta'" :class="link" href="https://business.facebook.com/settings/system-users" target="_blank" rel="noopener noreferrer"><ExternalLink class="h-3 w-3" /> Mở Cài đặt doanh nghiệp Meta</a>
           <a v-else-if="platform === 'tiktok'" :class="link" href="https://business-api.tiktok.com/portal" target="_blank" rel="noopener noreferrer"><ExternalLink class="h-3 w-3" /> Mở TikTok API for Business</a>
           <template v-else>
             <a :class="link" href="https://console.cloud.google.com/apis/library/googleads.googleapis.com" target="_blank" rel="noopener noreferrer"><ExternalLink class="h-3 w-3" /> Mở Google Ads API</a>

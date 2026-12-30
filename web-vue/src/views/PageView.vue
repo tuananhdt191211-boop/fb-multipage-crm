@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  ExternalLink,
   Facebook,
   KeyRound,
   Layers,
@@ -46,15 +47,26 @@ interface SyncPreviewPage {
   category: string
   avatar_url: string
   status: SyncPageStatus
+  account: number // số thứ tự token mở được Page này
+}
+interface SyncAccount {
+  index: number
+  name: string
+  pages: number
+  short_lived: boolean
+  error: string
 }
 const syncStep = ref<'token' | 'pick'>('token')
 const previewing = ref(false)
 const syncError = ref('')
-const shortLived = ref(false) // token vừa dán không đổi được sang loại dài hạn
+const syncAccounts = ref<SyncAccount[]>([]) // kết quả của từng token
 const expiredIds = ref<number[]>([]) // Page mà Facebook báo token đã hết hạn
 const previewPages = ref<SyncPreviewPage[]>([])
 const selectedIds = ref<string[]>([])
 const pickQuery = ref('')
+const userTokens = computed(() => userTokenInput.value.split(/\s+/).filter(Boolean))
+const shortLived = computed(() => syncAccounts.value.some((a) => a.short_lived && a.pages > 0))
+const accountName = (index: number) => syncAccounts.value.find((a) => a.index === index)?.name || `#${index}`
 const maxPages = ref(0) // 0 = không giới hạn
 const currentPages = ref(0)
 
@@ -192,6 +204,7 @@ function resetSyncModal() {
   syncStep.value = 'token'
   syncError.value = ''
   previewPages.value = []
+  syncAccounts.value = []
   selectedIds.value = []
   pickQuery.value = ''
   userTokenInput.value = ''
@@ -205,29 +218,32 @@ function closeSyncModal() {
 function backToToken() {
   syncStep.value = 'token'
   syncError.value = ''
+  syncAccounts.value = []
   selectedIds.value = []
   pickQuery.value = ''
 }
 
 // Bước 1: lấy danh sách Page của User Token (chưa lưu gì)
 async function handlePreviewFromFb() {
-  if (!userTokenInput.value.trim()) return
+  if (!userTokens.value.length) return
   previewing.value = true
   syncError.value = ''
+  syncAccounts.value = []
   try {
-    const { data } = await api.post<{ pages: SyncPreviewPage[]; max_pages: number; current_pages: number; short_lived?: boolean }>(
+    const { data } = await api.post<{ pages: SyncPreviewPage[]; max_pages: number; current_pages: number; accounts: SyncAccount[] }>(
       '/pages/sync/preview',
-      { user_access_token: userTokenInput.value.trim() }
+      { user_access_tokens: userTokens.value }
     )
     previewPages.value = data.pages || []
     maxPages.value = data.max_pages || 0
     currentPages.value = data.current_pages || 0
-    shortLived.value = Boolean(data.short_lived)
+    syncAccounts.value = data.accounts || []
     selectedIds.value = []
     pickQuery.value = ''
     syncStep.value = 'pick'
   } catch (err: any) {
-    syncError.value = err.response?.data?.error || 'Không tải được danh sách Fanpage từ Facebook.'
+    syncAccounts.value = userTokens.value.length > 1 ? err.response?.data?.accounts || [] : []
+    if (!syncAccounts.value.length) syncError.value = err.response?.data?.error || 'Không tải được danh sách Fanpage từ Facebook.'
   } finally {
     previewing.value = false
   }
@@ -235,14 +251,14 @@ async function handlePreviewFromFb() {
 
 // Bước 2: chỉ gộp những Page khách đã tick
 async function handleSyncFromFb() {
-  if (!userTokenInput.value.trim() || selectedIds.value.length === 0) return
+  if (!userTokens.value.length || selectedIds.value.length === 0) return
   syncing.value = true
   message.value = ''
   errorMsg.value = ''
   syncError.value = ''
   try {
     const { data } = await api.post<{ message: string }>('/pages/sync', {
-      user_access_token: userTokenInput.value.trim(),
+      user_access_tokens: userTokens.value,
       page_ids: selectedIds.value
     })
     message.value = data.message
@@ -625,19 +641,45 @@ onMounted(fetchPages)
           {{ syncError }}
         </div>
 
-        <!-- Bước 1: dán User Access Token -->
-        <form v-if="syncStep === 'token'" @submit.prevent="handlePreviewFromFb" class="mt-4 space-y-4">
+        <!-- Kết quả từng token (chỉ cần khi dán nhiều token) -->
+        <ul v-if="syncAccounts.length > 1 || syncAccounts.some((a) => a.error)" class="mt-3 max-h-40 shrink-0 space-y-1 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs" data-testid="sync-accounts">
+          <li v-for="a in syncAccounts" :key="a.index" class="flex items-start justify-between gap-3">
+            <span class="min-w-0 truncate font-bold text-slate-700" data-i18n="skip">{{ a.index }}. {{ a.name }}</span>
+            <span v-if="a.error" class="text-right font-medium text-rose-700">{{ a.error }}</span>
+            <span v-else class="flex shrink-0 gap-2 font-medium text-slate-500">
+              <span v-if="a.short_lived && a.pages" class="text-amber-700">Sắp hết hạn</span>
+              <span>{{ a.pages }} Page</span>
+            </span>
+          </li>
+        </ul>
+
+        <!-- Bước 1: dán User Access Token, mỗi tài khoản một dòng -->
+        <form v-if="syncStep === 'token'" @submit.prevent="handlePreviewFromFb" class="mt-4 min-h-0 space-y-4 overflow-y-auto">
+          <div class="space-y-1.5 text-xs leading-relaxed text-slate-600">
+            <p class="font-bold !text-slate-700">Dùng tài khoản Facebook cá nhân, không cần tài khoản doanh nghiệp</p>
+            <ol class="list-decimal space-y-1 pl-5">
+              <li>Trong app Facebook của hệ thống, mở mục Vai trò trong ứng dụng, thêm từng tài khoản rồi dùng tài khoản đó chấp nhận lời mời.</li>
+              <li>Đăng nhập từng tài khoản, mở Graph API Explorer, chọn đúng app đó, tick các quyền dưới đây rồi bấm tạo token.</li>
+              <li>Dán token của tất cả tài khoản vào ô dưới, mỗi dòng một token.</li>
+            </ol>
+            <p class="break-words font-mono text-[11px] text-slate-500" data-i18n="skip">pages_show_list, pages_messaging, pages_read_engagement, pages_manage_metadata, pages_manage_posts, pages_manage_engagement</p>
+            <a href="https://developers.facebook.com/tools/explorer/" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 font-bold text-emerald-700 hover:underline"><ExternalLink class="h-3 w-3" /> <span>Mở Graph API Explorer</span></a>
+          </div>
           <div>
-            <label class="block text-xs font-bold !text-slate-700">Facebook User Access Token</label>
-            <input
+            <label for="user-tokens" class="block text-xs font-bold !text-slate-700">User Access Token, mỗi dòng một token</label>
+            <textarea
+              id="user-tokens"
               v-model="userTokenInput"
-              type="password"
+              rows="4"
               required
+              autocomplete="off"
+              spellcheck="false"
               placeholder="EAA..."
-              class="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm !text-slate-900 outline-none focus:border-emerald-600 focus:bg-white"
+              data-testid="user-tokens"
+              class="font-mono mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm !text-slate-900 outline-none focus:border-emerald-600 focus:bg-white"
             />
             <p class="mt-1.5 text-[11px] text-slate-500">
-              Sau khi dán token, bạn sẽ được chọn Fanpage nào cần gộp vào hệ thống.
+              Tối đa 20 token mỗi lần. Bước sau bạn chọn Fanpage nào cần gộp; Page đã gộp trước đó vẫn giữ nguyên.
             </p>
           </div>
           <div class="flex justify-end gap-2">
@@ -650,7 +692,7 @@ onMounted(fetchPages)
             </button>
             <button
               type="submit"
-              :disabled="previewing"
+              :disabled="previewing || !userTokens.length"
               class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
             >
               <Loader2 v-if="previewing" class="h-4 w-4 animate-spin" />
@@ -662,12 +704,12 @@ onMounted(fetchPages)
         <!-- Bước 2: tick chọn Fanpage cần gộp -->
         <div v-else class="mt-4 flex min-h-0 flex-1 flex-col gap-3">
           <p v-if="previewPages.length === 0" class="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
-            Token này không quản lý Fanpage nào.
+            Không có Fanpage nào trong các token này.
           </p>
 
           <template v-else>
             <p v-if="shortLived" class="shrink-0 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-800">
-              Token này có thể hết hạn sau vài giờ, vì không đổi được sang loại dùng lâu dài. Để Page không mất kết nối, hãy lấy token từ đúng app Facebook của hệ thống, hoặc dùng token người dùng hệ thống trong Meta Business.
+              Có token có thể hết hạn sau vài giờ, vì không đổi được sang loại dùng lâu dài. Để Page không mất kết nối, hãy lấy token từ đúng app Facebook của hệ thống trong Graph API Explorer.
             </p>
             <div class="relative shrink-0">
               <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -727,7 +769,7 @@ onMounted(fetchPages)
                 </div>
                 <div class="min-w-0 flex-1">
                   <p class="truncate text-sm font-bold !text-slate-900" :title="p.name">{{ p.name }}</p>
-                  <p class="truncate text-[11px] text-slate-400">ID: {{ p.page_id }}</p>
+                  <p class="truncate text-[11px] text-slate-400">ID: {{ p.page_id }}<template v-if="syncAccounts.length > 1"> · {{ accountName(p.account) }}</template></p>
                 </div>
                 <span
                   v-if="p.status === 'connected'"
