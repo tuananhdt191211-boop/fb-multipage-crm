@@ -2,6 +2,11 @@ package handlers
 
 import (
  "encoding/json"
+ "context"
+ "io"
+ "net/http/httptest"
+ "strings"
+ "os/exec"
  "fmt"
  "net/http"
  "testing"
@@ -32,7 +37,9 @@ func TestAgentCampaignLifecycle(t *testing.T) {
   db.Delete(&u)
  })
  if err:=db.Model(&e.sf).Update("user_id",ws).Error;err!=nil {t.Fatal(err)}
- p:=models.Product{StorefrontID:e.sf.ID,UserID:ws,Name:"Áo khoác thử",Description:"Áo khoác",IsActive:true,Stock:10}
+ media:=SiteMedia{UserID:ws,StorefrontID:e.sf.ID,Kind:"image",FileName:"product.png",ContentType:"image/png",Size:int64(len(tinyPNG)),Data:tinyPNG,Width:1,Height:1}
+ if err:=db.Create(&media).Error;err!=nil{t.Fatal(err)}
+ p:=models.Product{StorefrontID:e.sf.ID,UserID:ws,Name:"Áo khoác thử",Description:"Áo khoác",IsActive:true,Stock:10,ImageURL:fmt.Sprintf("https://example.test/api/v1/storefront/media/%d",media.ID)}
  if err:=db.Create(&p).Error;err!=nil {t.Fatal(err)}
  page:=models.FacebookPage{WorkspaceID:ws,PageID:fmt.Sprintf("agent-page-%d",u.ID),Name:"Page thử",EncryptedPageToken:"not-a-real-token",IsConnected:true}
  if err:=db.Create(&page).Error;err!=nil {t.Fatal(err)}
@@ -52,7 +59,7 @@ func TestAgentCampaignLifecycle(t *testing.T) {
   if w.Code!=want {t.Fatalf("%s %s: got %d want %d: %s",method,url,w.Code,want,w.Body.String())}
   return result
  }
- create:=gin.H{"site_id":e.sf.ID,"product_id":p.ID,"goal":"sales","request_key":"agent-test-request"}
+ create:=gin.H{"site_id":e.sf.ID,"product_id":p.ID,"goal":"sales","request_key":"agent-test-request","creative":true}
  call(http.MethodPost,path+"/campaigns",create,403)
  call(http.MethodPut,path+"/profile",gin.H{"enabled":true,"brand_voice":"Thân thiện"},200)
  out:=call(http.MethodPost,path+"/campaigns",create,202)
@@ -61,9 +68,29 @@ func TestAgentCampaignLifecycle(t *testing.T) {
  if uint(again["campaign"].(map[string]any)["id"].(float64))!=id {t.Fatal("duplicate campaign")}
  uri:=fmt.Sprintf("%s/campaigns/%d",path,id)
  call(http.MethodGet,fmt.Sprintf("/agent-foreign/campaigns/%d",id),nil,404)
- d:=agents.Draft{Description:"Áo khoác",SEOTitle:"Áo khoác",SEODescription:"Xem áo khoác",Posts:[]string{"Khám phá áo khoác"},FAQ:[]agents.FAQ{{Question:"Mua ở đâu?",Answer:"Xem trang sản phẩm"}},VideoScript:"Giới thiệu áo khoác"}
+ var creative agentCreative
+ if _,ffmpegErr:=exec.LookPath("ffmpeg");ffmpegErr==nil {
+  var uploaded []string
+  objectStore:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+   if r.Method!="PUT" || !strings.HasPrefix(r.URL.Path,"/bucket/agent/") {t.Errorf("unexpected storage request %s %s",r.Method,r.URL.Path);w.WriteHeader(400);return}
+   b,err:=io.ReadAll(r.Body);if err!=nil || len(b)==0 {t.Error("empty asset upload")}
+   uploaded=append(uploaded,r.Header.Get("Content-Type"));w.WriteHeader(200)
+  }))
+  defer objectStore.Close()
+  h.Cfg.S3Endpoint=objectStore.URL;h.Cfg.S3Bucket="bucket";h.Cfg.S3AccessKey="test";h.Cfg.S3SecretKey="test";h.Cfg.S3PublicBase="https://cdn.example.test"
+  lease:=time.Now().Add(2*time.Minute)
+  if err:=db.Model(&models.AgentCampaign{}).Where("id = ?",id).Updates(map[string]any{"status":"generating","attempts":1,"lease_until":lease}).Error;err!=nil {t.Fatal(err)}
+  var job models.AgentCampaign
+  if err:=db.First(&job,id).Error;err!=nil {t.Fatal(err)}
+  if err:=db.First(&p,p.ID).Error;err!=nil {t.Fatal(err)}
+  var keys []string
+  creative,keys=h.buildCreative(context.Background(),job,p)
+  if !creative.ImageGenerated || !creative.VideoGenerated || len(keys)!=2 || len(uploaded)!=2 {t.Fatalf("creative build failed: %+v, uploads %v",creative,uploaded)}
+ } else {creative=agentCreative{ImageURL:"https://cdn.example.test/agent/photo.jpg",VideoURL:"https://cdn.example.test/agent/video.mp4"}}
+ creativeRaw,_:=json.Marshal(creative)
+ d:=agents.Draft{Description:"Áo khoác",SEOTitle:"Áo khoác",SEODescription:"Xem áo khoác",Posts:[]string{"Khám phá áo khoác","Xem video sản phẩm"},FAQ:[]agents.FAQ{{Question:"Mua ở đâu?",Answer:"Xem trang sản phẩm"}},VideoScript:"Giới thiệu áo khoác"}
  raw,_:=json.Marshal(d)
- if err:=db.Model(&models.AgentCampaign{}).Where("id = ?",id).Updates(map[string]any{"status":"ready","revision":1,"draft_json":string(raw)}).Error;err!=nil {t.Fatal(err)}
+ if err:=db.Model(&models.AgentCampaign{}).Where("id = ?",id).Updates(map[string]any{"status":"ready","revision":1,"draft_json":string(raw),"creative_json":string(creativeRaw)}).Error;err!=nil {t.Fatal(err)}
  call(http.MethodPut,uri+"/draft",gin.H{"revision":0,"draft":d},409)
  call(http.MethodPut,uri+"/draft",gin.H{"revision":1,"draft":d},200)
  approve:=gin.H{"revision":2,"page_ids":[]string{page.PageID},"start_at":time.Now().Add(time.Hour).UTC().Format(time.RFC3339),"gap_minutes":60,"apply_seo":true}
@@ -72,11 +99,16 @@ func TestAgentCampaignLifecycle(t *testing.T) {
  approve["page_ids"]=[]string{"foreign-page"}
  call(http.MethodPost,uri+"/approve",approve,400)
  approve["page_ids"]=[]string{page.PageID}
+ approve["media"]=[]string{"image","audio"}
+ call(http.MethodPost,uri+"/approve",approve,400) // Không nhận loại media ngoài danh sách
+ approve["media"]=[]string{"image","video"}
  call(http.MethodPost,uri+"/approve",approve,200)
  call(http.MethodPost,uri+"/approve",approve,409)
  var posts []models.ScheduledPost
- if err:=db.Where("agent_campaign_id = ?",id).Find(&posts).Error;err!=nil || len(posts)!=1 {t.Fatalf("expected exactly one scheduled post, got %v %v",len(posts),err)}
+ if err:=db.Where("agent_campaign_id = ?",id).Order("id").Find(&posts).Error;err!=nil || len(posts)!=2 {t.Fatalf("expected exactly two scheduled posts, got %v %v",len(posts),err)}
+ if posts[0].MediaType!="image" || posts[0].MediaURL!=creative.ImageURL || posts[1].MediaType!="video" || posts[1].MediaURL!=creative.VideoURL {t.Fatal("wrong approved media")}
  if !agentPostAllowed(db,posts[0]) {t.Fatal("approved post should be allowed")}
+ tampered:=posts[0];tampered.MediaURL="https://other.example.test/image.jpg";if agentPostAllowed(db,tampered){t.Fatal("accepted unapproved media")}
  call(http.MethodPost,uri+"/cancel",nil,200)
  if agentPostAllowed(db,posts[0]) {t.Fatal("cancelled post allowed")}
  if err:=db.First(&posts[0],posts[0].ID).Error;err!=nil || posts[0].Status!="cancelled" {t.Fatal("scheduled post not cancelled",err)}

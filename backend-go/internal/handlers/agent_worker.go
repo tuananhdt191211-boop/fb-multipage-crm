@@ -31,6 +31,7 @@ func (h *AgentHandler) runWorker() {
 				Order("id ASC").Limit(1).Find(&job)
 			if q.Error!=nil { return q.Error }; if q.RowsAffected==0 { return nil }
 			lease:=time.Now().Add(2*time.Minute)
+			if job.CreativeEnabled {lease=time.Now().Add(5*time.Minute)}
 			job.Status,job.Attempts,job.LeaseUntil="generating",job.Attempts+1,&lease
 			if err:=tx.Save(&job).Error;err!=nil {return err}
 			return agentAudit(tx,job.WorkspaceID,job.ID,0,"generation_started")
@@ -53,16 +54,18 @@ func (h *AgentHandler) paused(job models.AgentCampaign) bool {
 	var count int64
 	return h.DB.Model(&models.AgentCampaign{}).Where("id = ? AND workspace_id = ? AND status = ? AND attempts = ?",job.ID,job.WorkspaceID,"generating",job.Attempts).Count(&count).Error!=nil || count!=1
 }
-func (h *AgentHandler) finishGeneration(job models.AgentCampaign,status,code,raw string) {
+func (h *AgentHandler) finishGeneration(job models.AgentCampaign,status,code,raw string, creative ...agentCreative) bool {
+	applied:=false
 	err:=h.DB.Transaction(func(tx *gorm.DB) error {
 		// Attempt là fencing token: process cũ không được ghi đè lần chạy mới.
 		updates:=map[string]any{"status":status,"error_code":code,"lease_until":nil}
-		if status=="ready" {updates["draft_json"]=raw;updates["revision"]=gorm.Expr("revision + 1")}
+		if status=="ready" {updates["draft_json"]=raw;updates["revision"]=gorm.Expr("revision + 1"); if len(creative)>0 {b,_:=json.Marshal(creative[0]);updates["creative_json"]=string(b)}}
 		res:=tx.Model(&models.AgentCampaign{}).Where("id = ? AND workspace_id = ? AND status = ? AND attempts = ? AND lease_until > ?",job.ID,job.WorkspaceID,"generating",job.Attempts,time.Now()).Updates(updates)
 		if res.Error!=nil {return res.Error};if res.RowsAffected==0 {return nil}
-		return agentAudit(tx,job.WorkspaceID,job.ID,0,"generation_"+status)
+		applied=true;return agentAudit(tx,job.WorkspaceID,job.ID,0,"generation_"+status)
 	})
 	if err!=nil {log.Printf("[agent] cannot finish campaign %d",job.ID)}
+	return err==nil && applied
 }
 func (h *AgentHandler) generate(job models.AgentCampaign) {
 	if h.paused(job) {h.finishGeneration(job,"cancelled","agent_forbidden","");return}
@@ -83,7 +86,15 @@ func (h *AgentHandler) generate(job models.AgentCampaign) {
 	// Kiểm tra sản phẩm lại sau model call.
 	_,p,err=agentProduct(h.DB,job.WorkspaceID,job.SiteID,job.ProductID,false)
 	if err!=nil || agentFingerprint(p)!=job.ProductHash {h.finishGeneration(job,"failed","stale_product","");return}
-	b,_:=json.Marshal(d);h.finishGeneration(job,"ready","",string(b))
+	b,_:=json.Marshal(d)
+	if !job.CreativeEnabled {h.finishGeneration(job,"ready","",string(b));return}
+	mediaCtx,mediaCancel:=context.WithTimeout(context.Background(),100*time.Second);defer mediaCancel()
+	creative,keys:=h.buildCreative(mediaCtx,job,p)
+	_,latest,err:=agentProduct(h.DB,job.WorkspaceID,job.SiteID,job.ProductID,false)
+	if h.paused(job) {h.removeCreative(keys);h.finishGeneration(job,"cancelled","agent_forbidden","");return}
+	if err!=nil || agentFingerprint(latest)!=job.ProductHash {h.removeCreative(keys);h.finishGeneration(job,"failed","stale_product","");return}
+	if !h.finishGeneration(job,"ready","",string(b),creative) {h.removeCreative(keys)}
+
 }
 
 // Dùng provider đã cấu hình trong AIHandler nhưng chỉ 1 request/attempt, deadline và output cap.

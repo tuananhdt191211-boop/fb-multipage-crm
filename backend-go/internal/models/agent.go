@@ -7,6 +7,7 @@ type AgentProfile struct {
 	WorkspaceID uint      `gorm:"primaryKey;autoIncrement:false" json:"workspace_id"`
 	Enabled     bool      `gorm:"not null" json:"enabled"`
  AutoDraft   bool      `gorm:"not null;default:false" json:"auto_draft"`
+	AutoCreative bool `gorm:"not null;default:false" json:"auto_creative"`
 	BrandVoice  string    `gorm:"type:text" json:"brand_voice"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
@@ -23,6 +24,8 @@ type AgentCampaign struct {
 	Goal          string     `gorm:"size:30" json:"goal"`
 	BrandVoice    string     `gorm:"type:text" json:"-"`
 	Status        string     `gorm:"size:20;not null;index" json:"status"`
+	CreativeEnabled bool `gorm:"not null;default:false" json:"creative_enabled"`
+	CreativeJSON string `gorm:"type:text" json:"-"`
 	DraftJSON     string     `gorm:"type:text" json:"-"`
 	Revision      int        `gorm:"not null" json:"revision"`
 	Attempts      int        `gorm:"not null" json:"attempts"`
