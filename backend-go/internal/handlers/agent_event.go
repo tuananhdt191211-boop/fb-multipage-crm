@@ -16,6 +16,7 @@ import (
 // request_key cố định cho mỗi sản phẩm, kể cả khi gọi lại PATCH.
 func (h *AgentHandler) AutoDraft(ws, siteID, productID uint, actor int64) {
  if h==nil || !h.ready || !agentFlag(h.DB, "PAGEPILOT_AGENT_ENABLED") {return}
+ if h.workflowAutoEnroll(ws,siteID,productID,actor) {return}
  var profile models.AgentProfile
  if h.DB.Where("workspace_id = ? AND enabled = TRUE AND auto_draft = TRUE",ws).First(&profile).Error!=nil {return}
  queued:=false

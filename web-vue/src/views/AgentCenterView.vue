@@ -103,7 +103,7 @@ const errors: Record<string, string> = {
   ai_failed: 'Nhà cung cấp AI chưa phản hồi thành công.', ai_unconfigured: 'Chưa cấu hình nhà cung cấp AI.',
   lease_expired: 'Tiến trình hết thời gian xử lý.'
 }
-const actions: Record<string, string> = { auto_created: 'Tự động tạo chiến dịch', created: 'Tạo chiến dịch', generation_started: 'Bắt đầu tạo nội dung', generation_ready: 'Tạo bản nháp thành công', generation_failed: 'Tạo bản nháp thất bại', generation_cancelled: 'Đã dừng tạo nội dung', draft_edited: 'Lưu bản nháp', approved_scheduled: 'Duyệt và lên lịch', retry_requested: 'Yêu cầu thử lại', cancelled: 'Đã hủy' }
+const actions: Record<string, string> = { auto_created: 'Tự động tạo chiến dịch', workflow_created: 'Tiếp nhận từ quy trình Agent', created: 'Tạo chiến dịch', generation_started: 'Bắt đầu tạo nội dung', generation_ready: 'Tạo bản nháp thành công', generation_failed: 'Tạo bản nháp thất bại', generation_cancelled: 'Đã dừng tạo nội dung', draft_edited: 'Lưu bản nháp', approved_scheduled: 'Duyệt và lên lịch', retry_requested: 'Yêu cầu thử lại', cancelled: 'Đã hủy' }
 const statusText = (s: string) => statuses[s] || s
 const dateText = (s: string) => new Date(s).toLocaleString()
 function showError(e: any) { error.value = errors[e?.response?.data?.code] || 'Không thể hoàn tất thao tác. Vui lòng thử lại.' }
@@ -268,6 +268,8 @@ onMounted(async () => {
   try {
     if (canManageRuntime.value) await loadRuntime()
     await loadAgentData()
+    const wanted = Number(route.query.campaign)
+    if (Number.isSafeInteger(wanted) && wanted > 0) await open(wanted)
   } catch (e) { showError(e) } finally { loading.value = false }
   if (!stopped) timer = setInterval(() => {
     const active = campaigns.value.some(c => c.status === 'queued' || c.status === 'generating')
@@ -282,7 +284,11 @@ onUnmounted(() => { stopped = true; if (timer) clearInterval(timer) })
   <main class="min-h-dvh bg-slate-50 p-4 text-slate-900 md:p-8">
     <header class="mb-6 flex flex-wrap items-center justify-between gap-3">
       <div><router-link to="/" class="text-sm text-slate-500 hover:underline">← Tổng quan</router-link><h1 class="mt-2 text-2xl font-extrabold">AI Agent</h1><p class="mt-1 text-sm text-slate-500">Tạo chiến dịch sản phẩm với nội dung, ảnh, video và lịch đăng sau khi duyệt.</p></div>
-      <span class="rounded-full px-3 py-1 text-xs font-bold" :class="profile.enabled && available ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'">{{ profile.enabled && available ? 'Đang bật' : 'Đang tắt' }}</span>
+      <div class="flex flex-wrap items-center gap-3">
+        <router-link to="/agents/workflow" class="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700">Quy trình AI Agent</router-link>
+        <router-link :to="{ name: 'guide', query: { topic: 'agents' } }" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-50">Hướng dẫn sử dụng</router-link>
+        <span class="rounded-full px-3 py-1 text-xs font-bold" :class="profile.enabled && available ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'">{{ profile.enabled && available ? 'Đang bật' : 'Đang tắt' }}</span>
+      </div>
     </header>
     <p v-if="error" role="alert" class="mb-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{{ error }}</p>
     <p v-if="loading" class="text-sm text-slate-500">Đang tải...</p>
@@ -362,6 +368,7 @@ onUnmounted(() => { stopped = true; if (timer) clearInterval(timer) })
         <p v-if="createCreative" class="mt-1 text-xs text-slate-500">Agent giữ nguyên hình ảnh sản phẩm, dựng video tự động không nhạc; cần kho R2/S3 để lưu thành phẩm.</p>
         <label v-if="createCreative" class="mt-3 flex items-start gap-2 text-sm font-semibold"><input v-model="generative" type="checkbox" class="mt-1" :disabled="busy || !generativeAvailable" /> Sinh ảnh và video bằng Gemini AI (có thể tính phí).</label>
         <p v-if="createCreative && !generativeAvailable" class="mt-1 text-xs text-slate-500">Quản trị viên cần bật dịch vụ sinh nội dung AI và cấu hình khóa API.</p>
+        <router-link :to="{ name: 'guide', query: { topic: 'agent-media' } }" class="mt-2 inline-flex text-xs font-semibold text-emerald-700 hover:underline">Hướng dẫn tạo video bằng AI Agent</router-link>
         <p v-if="generative" class="mt-1 text-xs text-amber-800">Cho phép gửi ảnh sản phẩm đến Gemini và phát sinh phí cho tối đa một ảnh và một cảnh video mỗi chiến dịch. Cần duyệt lại hình ảnh trước khi đăng.</p>
         <button :disabled="!write || !profile.enabled || !product || busy" class="mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" @click="create">Tạo chiến dịch bằng AI</button>
       </section>

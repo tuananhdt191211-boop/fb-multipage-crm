@@ -6,6 +6,7 @@ import { useRoute, useRouter } from 'vue-router'
 import type { Feature } from '../types/auth'
 import {
   Bot,
+  BookOpen,
   CalendarClock,
   ChevronsLeft,
   ChevronsRight,
@@ -64,6 +65,7 @@ const items = computed(() => {
   if (auth.isOwner || auth.viewing) list.push({ label: 'Quảng cáo', path: '/ads', icon: Megaphone })
   if (auth.isAdmin && !auth.viewing) list.push({ label: 'Khách hàng', path: '/admin/customers', icon: Users })
   else if (auth.isOwner) list.push({ label: 'Nhân viên', path: '/team', icon: Users })
+  list.push({ label: 'Hướng dẫn sử dụng', path: '/help', icon: BookOpen })
   return list
 })
 

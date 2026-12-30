@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowUpRight,
   Bell,
+  BookOpen,
   Rocket,
   CalendarClock,
   CheckCircle2,
@@ -97,6 +98,7 @@ const navItems = computed(() => {
   if (authStore.isOwner || authStore.viewing) list.push({ label: 'Quảng cáo', path: '/ads', icon: Megaphone, active: false, badge: 0, feature: '' })
   if (authStore.isAdmin && !authStore.viewing) list.push({ label: 'Khách hàng', path: '/admin/customers', icon: Users, active: false, badge: 0, feature: '' })
   else if (authStore.isOwner) list.push({ label: 'Nhân viên', path: '/team', icon: Users, active: false, badge: 0, feature: '' })
+  list.push({ label: 'Hướng dẫn sử dụng', path: '/help', icon: BookOpen, active: false, badge: 0, feature: '' })
   return list
 })
 
@@ -364,6 +366,9 @@ onMounted(fetchOverviewData)
         </div>
 
         <div class="flex items-center gap-2.5">
+          <router-link to="/help" aria-label="Hướng dẫn sử dụng" class="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-2 text-xs font-semibold text-slate-700 hover:border-emerald-300 hover:text-emerald-700 sm:px-3">
+            <BookOpen class="h-4 w-4 text-emerald-600" aria-hidden="true" /><span class="hidden sm:inline">Hướng dẫn sử dụng</span>
+          </router-link>
           <span class="hidden md:inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/70">
             <ShieldCheck class="h-3.5 w-3.5" />
             <span>Hệ thống ổn định</span>
