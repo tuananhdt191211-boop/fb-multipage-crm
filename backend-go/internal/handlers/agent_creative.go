@@ -37,6 +37,9 @@ type agentCreative struct {
  AIVideo bool `json:"ai_video"`
  AIWarning string `json:"ai_warning,omitempty"`
  Warning        string `json:"warning,omitempty"`
+ BusinessVideo bool `json:"business_video,omitempty"`
+ Narrated bool `json:"narrated,omitempty"`
+ VoiceWarning string `json:"voice_warning,omitempty"`
 }
 
 func readAgentCreative(raw string) agentCreative {
@@ -252,7 +255,17 @@ func (h *AgentHandler) buildCreative(ctx context.Context, job models.AgentCampai
 		return v, keys
 	}
 	defer os.RemoveAll(dir)
-	path, err := renderCreativeVideo(ctx, photos, dir)
+	var path string
+ if plan,task,ok:=h.businessMediaPlan(job);ok && !plan.Generative {
+  var script string
+  path,script,err=renderBusinessVideo(ctx,photos,dir,plan.Format,p.Name)
+  if err==nil{
+   v.BusinessVideo=true
+   if plan.Narration {
+    if voiced,e:=h.businessVoice(ctx,job,task,script,path,dir);e==nil{path=voiced;v.Narrated=true}else{v.VoiceWarning="business_voice_unavailable"}
+   }
+  }
+ }else{path,err=renderCreativeVideo(ctx,photos,dir)}
 	if err != nil {
 		v.Warning = "creative_video_failed"
 		return v, keys

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"fb-multipage-crm/internal/agents"
 	"fb-multipage-crm/internal/models"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -154,7 +153,7 @@ func (h *AgentHandler) WorkflowStatus(c *gin.Context) {
 		agentFail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"settings": s, "items": rows, "counts": counts, "stages": stages, "has_more": hasMore, "used": quota, "limit": agents.DailyLimit, "profile_enabled": p.Enabled, "available": h.ready && agentFlag(h.DB, "PAGEPILOT_AGENT_ENABLED"), "generative_available": h.generativeAvailable()})
+	c.JSON(200, gin.H{"settings": s, "items": rows, "counts": counts, "stages": stages, "has_more": hasMore, "used": quota, "limit": agentDailyLimit(h.DB,ws), "profile_enabled": p.Enabled, "available": h.ready && agentFlag(h.DB, "PAGEPILOT_AGENT_ENABLED"), "generative_available": h.generativeAvailable()})
 }
 
 func (h *AgentHandler) WorkflowSave(c *gin.Context) {
@@ -405,7 +404,8 @@ func (h *AgentHandler) promoteWorkflow(ws uint) (bool, error) {
 		if err = tx.Model(&models.AgentCampaign{}).Where("workspace_id = ? AND created_at >= ?", ws, time.Now().Add(-24*time.Hour)).Count(&count).Error; err != nil {
 			return err
 		}
-		if count >= int64(agents.DailyLimit) {
+		if cfg,e:=businessSetting(tx,ws);e!=nil{return e}else{if ok,e:=businessBudgetAllows(tx,ws,cfg);e!=nil{return e}else if !ok{return nil}}
+        if count >= int64(agentDailyLimit(tx,ws)) {
 			return nil
 		}
 		if item.Generative && !h.generativeAvailable() {

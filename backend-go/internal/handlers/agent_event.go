@@ -6,7 +6,6 @@ import (
  "log"
  "time"
 
- "fb-multipage-crm/internal/agents"
  "fb-multipage-crm/internal/models"
  "gorm.io/gorm"
 )
@@ -34,7 +33,8 @@ func (h *AgentHandler) AutoDraft(ws, siteID, productID uint, actor int64) {
   if !agentPublic(s,p){return nil}
   var count int64
   if err=tx.Model(&models.AgentCampaign{}).Where("workspace_id = ? AND created_at >= ?",ws,time.Now().Add(-24*time.Hour)).Count(&count).Error;err!=nil{return err}
-  if count>=int64(agents.DailyLimit){return nil}
+  if count>=int64(agentDailyLimit(tx,ws)){return nil}
+  if cfg,e:=businessSetting(tx,ws);e!=nil{return e}else{if ok,e:=businessBudgetAllows(tx,ws,cfg);e!=nil{return e}else if !ok{return nil}}
   campaign:=models.AgentCampaign{WorkspaceID:ws,SiteID:siteID,ProductID:productID,ProductName:p.Name,ProductHash:agentFingerprint(p),RequestKey:key,Goal:"sales",CreativeEnabled:profile.AutoCreative,BrandVoice:profile.BrandVoice,Status:"queued",CreatedBy:actor}
   if err=tx.Create(&campaign).Error;err!=nil{return err}
   if err=agentAudit(tx,ws,campaign.ID,actor,"auto_created");err!=nil{return err}

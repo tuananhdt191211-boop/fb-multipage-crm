@@ -1,0 +1,200 @@
+package handlers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/jpeg"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"fb-multipage-crm/internal/models"
+	xdraw "golang.org/x/image/draw"
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/gofont/goregular"
+	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/math/fixed"
+)
+
+func businessFormat(v string) bool { return v == "9:16" || v == "1:1" || v == "16:9" }
+func businessTTSAvailable(h *AgentHandler) bool {
+	if h == nil || h.AI == nil || h.AI.HTTPClient == nil || strings.TrimSpace(os.Getenv("PAGEPILOT_BUSINESS_TTS_MODEL")) == "" || strings.TrimSpace(os.Getenv("PAGEPILOT_BUSINESS_TTS_VOICE")) == "" {
+		return false
+	}
+	_, keys, _ := h.AI.resolveAIConfig()
+	return len(keys) > 0
+}
+func businessDimensions(format string) (int, int) {
+	switch format {
+	case "1:1":
+		return 720, 720
+	case "16:9":
+		return 1280, 720
+	default:
+		return 720, 1280
+	}
+}
+func businessLines(text string, face font.Face, limit int, maxLines int) []string {
+	words := strings.Fields(text)
+	out := []string{}
+	line := ""
+	for _, word := range words {
+		if len(out) >= maxLines {
+			break
+		}
+		if len([]rune(word)) > 60 {
+			word = string([]rune(word)[:60])
+		}
+		candidate := strings.TrimSpace(line + " " + word)
+		if font.MeasureString(face, candidate).Ceil() > limit && line != "" {
+			out = append(out, line)
+			line = word
+		} else {
+			line = candidate
+		}
+	}
+	if len(out) < maxLines && line != "" {
+		out = append(out, line)
+	}
+	return out
+}
+func businessText(dst *image.RGBA, face font.Face, text string, x, y, w, lines int, col color.Color) {
+	d := font.Drawer{Dst: dst, Src: image.NewUniform(col), Face: face}
+	for _, v := range businessLines(text, face, w, lines) {
+		// hard clip long single words to the available canvas.
+		r := []rune(v)
+		for len(r) > 0 && font.MeasureString(face, string(r)).Ceil() > w {
+			r = r[:len(r)-1]
+		}
+		d.Dot = fixed.P(x, y)
+		d.DrawString(string(r))
+		y += face.Metrics().Height.Ceil() + 3
+	}
+}
+func renderBusinessVideo(ctx context.Context, photos []image.Image, dir, format, name string) (string, string, error) {
+	if len(photos) == 0 || !businessFormat(format) {
+		return "", "", errors.New("business video unavailable")
+	}
+	w, h := businessDimensions(format)
+	f, err := opentype.Parse(goregular.TTF)
+	if err != nil {
+		return "", "", err
+	}
+	face, err := opentype.NewFace(f, &opentype.FaceOptions{Size: 34, DPI: 72, Hinting: font.HintingFull})
+	if err != nil {
+		return "", "", err
+	}
+	defer face.Close()
+	small, err := opentype.NewFace(f, &opentype.FaceOptions{Size: 24, DPI: 72, Hinting: font.HintingFull})
+	if err != nil {
+		return "", "", err
+	}
+	defer small.Close()
+	captions := []string{"Khám phá " + name, "Xem chi tiết sản phẩm", "Xem giá và phân loại trên website"}
+	var list strings.Builder
+	for i, caption := range captions {
+		frame := image.NewRGBA(image.Rect(0, 0, w, h))
+		draw.Draw(frame, frame.Bounds(), image.NewUniform(color.RGBA{248, 250, 248, 255}), image.Point{}, draw.Src)
+		pic := creativeFrame(photos[i%len(photos)], w, h-230)
+		xdraw.CatmullRom.Scale(frame, image.Rect(0, 45, w, h-185), pic, pic.Bounds(), draw.Src, nil)
+		draw.Draw(frame, image.Rect(0, h-180, w, h), image.NewUniform(color.RGBA{5, 79, 63, 255}), image.Point{}, draw.Src)
+		businessText(frame, face, caption, 28, h-126, w-56, 2, color.White)
+		businessText(frame, small, name, 28, h-34, w-56, 1, color.White)
+		path := filepath.Join(dir, fmt.Sprintf("scene-%d.jpg", i))
+		file, e := os.Create(path)
+		if e != nil {
+			return "", "", e
+		}
+		e = jpeg.Encode(file, frame, &jpeg.Options{Quality: 87})
+		file.Close()
+		if e != nil {
+			return "", "", e
+		}
+		fmt.Fprintf(&list, "file 'scene-%d.jpg'\nduration 4\n", i)
+	}
+	list.WriteString("file 'scene-2.jpg'\n")
+	if err = os.WriteFile(filepath.Join(dir, "business-frames.txt"), []byte(list.String()), 0600); err != nil {
+		return "", "", err
+	}
+	out := filepath.Join(dir, "business.mp4")
+	cmd := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-f", "concat", "-safe", "1", "-i", filepath.Join(dir, "business-frames.txt"), "-t", "12", "-vf", "fps=24,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "25", "-threads", "1", "-an", "-movflags", "+faststart", "-y", out)
+	if err = cmd.Run(); err != nil {
+		return "", "", err
+	}
+	info, err := os.Stat(out)
+	if err != nil || info.Size() <= 0 || info.Size() > 12<<20 {
+		return "", "", errors.New("invalid business video")
+	}
+	return out, strings.Join(captions, ". ") + ".", nil
+}
+
+// Optional compatible speech endpoint using the configured provider. Never retries or follows redirects.
+func (h *AgentHandler) businessVoice(ctx context.Context, job models.AgentCampaign, task models.BusinessTask, script, video, dir string) (string, error) {
+	if !businessTTSAvailable(h) || h.paused(job) {
+		return "", errors.New("voice unavailable")
+	}
+	// Fencing: even a worker retry cannot automatically make a second billable speech request.
+	q := h.DB.Model(&models.BusinessTask{}).Where("id=? AND workspace_id=? AND campaign_id=? AND narration_started=FALSE", task.ID, job.WorkspaceID, job.ID).Update("narration_started", true)
+	if q.Error != nil || q.RowsAffected != 1 {
+		return "", errors.New("voice already attempted")
+	}
+	base, keys, _ := h.AI.resolveAIConfig()
+	body, _ := json.Marshal(map[string]string{"model": strings.TrimSpace(os.Getenv("PAGEPILOT_BUSINESS_TTS_MODEL")), "voice": strings.TrimSpace(os.Getenv("PAGEPILOT_BUSINESS_TTS_VOICE")), "input": cutRunes(script, 600), "response_format": "mp3"})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(base, "/")+"/audio/speech", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+keys[0])
+	client := *h.AI.HTTPClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return "", errors.New("voice provider failed")
+	}
+	audio, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20+1))
+	if err != nil || len(audio) == 0 || len(audio) > 10<<20 {
+		return "", errors.New("invalid voice")
+	}
+	file := filepath.Join(dir, "voice.mp3")
+	if err = os.WriteFile(file, audio, 0600); err != nil {
+		return "", err
+	}
+	out := filepath.Join(dir, "voiced.mp4")
+	cmd := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-i", video, "-protocol_whitelist", "file", "-i", file, "-map", "0:v:0", "-map", "1:a:0", "-af", "apad", "-c:v", "copy", "-c:a", "aac", "-t", "12", "-movflags", "+faststart", "-y", out)
+	if err = cmd.Run(); err != nil {
+		return "", err
+	}
+	info, err := os.Stat(out)
+	if err != nil || info.Size() <= 0 || info.Size() > 12<<20 {
+		return "", errors.New("invalid voiced video")
+	}
+	return out, nil
+}
+func (h *AgentHandler) businessMediaPlan(job models.AgentCampaign) (models.BusinessPlan, models.BusinessTask, bool) {
+	var p models.BusinessPlan
+	var t models.BusinessTask
+	if !strings.HasPrefix(job.RequestKey, "business-task-") {
+		return p, t, false
+	}
+	if h.DB.Where("campaign_id=? AND workspace_id=?", job.ID, job.WorkspaceID).First(&t).Error != nil {
+		return p, t, false
+	}
+	if h.DB.Where("id=? AND workspace_id=?", t.PlanID, job.WorkspaceID).First(&p).Error != nil {
+		return p, t, false
+	}
+	return p, t, true
+}

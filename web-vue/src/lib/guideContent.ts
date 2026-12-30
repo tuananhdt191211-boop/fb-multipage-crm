@@ -100,6 +100,43 @@ export const guideTopics: GuideTopic[] = [
     ]
   },
   {
+    "id": "business-os",
+    "title": "PagePilot AI Business OS",
+    "summary": "Điều hành theo mục tiêu, ưu tiên sản phẩm, duyệt kế hoạch và quản lý chi phí ước tính.",
+    "blocks": [
+      {
+        "title": "Thiết lập và giao mục tiêu",
+        "steps": [
+          "Bật AI Agent cho workspace, mở AI Business OS và vào Thiết lập & ngân sách. Chỉ nhập chính sách và kiến thức được phép chia sẻ với dịch vụ AI.",
+          "Chọn website đã xuất bản, nhập mục tiêu, chọn số sản phẩm hoặc sản phẩm cụ thể. AI có thể đề xuất chiến lược từ dữ liệu kinh doanh."
+        ]
+      },
+      {
+        "title": "Duyệt và triển khai",
+        "steps": [
+          "Duyệt kế hoạch để tiếp nhận các chiến dịch theo hạn mức chung. Mở chiến dịch khi đã tạo bản nháp để duyệt nội dung và lịch đăng thật.",
+          "Video nhiều phân cảnh từ ảnh thật hỗ trợ tỷ lệ dọc, vuông và ngang, có chữ trên khung hình. Giọng đọc và Gemini cần dịch vụ tương ứng; không tự gọi dịch vụ trả phí nếu chưa xác nhận."
+        ]
+      },
+      {
+        "title": "Chăm sóc và tối ưu",
+        "steps": [
+          "Từ CRM, chuẩn bị đề xuất đơn hàng theo gợi ý mua hàng và kiểm tra giá, tồn kho. Xác nhận tạo liên kết sản phẩm; khách vẫn hoàn tất đặt hàng trên website.",
+          "Theo dõi lượt truy cập, đơn đã thanh toán, dữ liệu đối thủ đã đồng bộ và đề xuất cải thiện. Ngân sách quảng cáo chỉ là đề xuất; xác nhận riêng trong module Quảng cáo."
+        ],
+        "note": "Trần chi phí được tính từ đơn giá ước tính của bạn, không phải hóa đơn API thực tế."
+      }
+    ],
+    "links": [
+      {
+        "path": "/agents/business",
+        "label": "Mở AI Business OS",
+        "feature": "agents",
+        "owner": true
+      }
+    ]
+  },
+  {
     "id": "workflow",
     "title": "Quy trình AI Agent tổng thể",
     "summary": "Một màn hình điều phối từ kho sản phẩm đến chiến dịch, tư vấn và báo cáo; các thao tác thật giữ bước duyệt của người quản lý.",

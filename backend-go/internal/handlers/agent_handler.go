@@ -139,7 +139,7 @@ func (h *AgentHandler) Profile(c *gin.Context) {
 		err:=h.DB.Where("workspace_id = ?",ws).First(&p).Error
 		if err!=nil && !errors.Is(err,gorm.ErrRecordNotFound) { agentFail(c,err); return }
 	}
-	c.JSON(200,gin.H{"profile":p,"available":h.ready && agentFlag(h.DB, "PAGEPILOT_AGENT_ENABLED"),"publish_available":agentFlag(h.DB, "PAGEPILOT_AGENT_PUBLISH_ENABLED"),"daily_limit":agents.DailyLimit,"generative_available":h.generativeAvailable()})
+	c.JSON(200,gin.H{"profile":p,"available":h.ready && agentFlag(h.DB, "PAGEPILOT_AGENT_ENABLED"),"publish_available":agentFlag(h.DB, "PAGEPILOT_AGENT_PUBLISH_ENABLED"),"daily_limit":agentDailyLimit(h.DB,agentWS(c)),"generative_available":h.generativeAvailable()})
 }
 func (h *AgentHandler) SaveProfile(c *gin.Context) {
 	if !h.available(c) { return }
@@ -170,7 +170,7 @@ func (h *AgentHandler) Create(c *gin.Context) {
 	var req struct { SiteID uint `json:"site_id"`; ProductID uint `json:"product_id"`; Goal string `json:"goal"`; Creative bool `json:"creative"`; Generative bool `json:"generative"`; RequestKey string `json:"request_key"` }
 	if !agentBody(c,&req) { return }
 	req.RequestKey=strings.TrimSpace(req.RequestKey)
-	if req.SiteID==0 || req.ProductID==0 || !agents.AllowedGoal(req.Goal) || len(req.RequestKey)<8 || len(req.RequestKey)>100 || (strings.HasPrefix(req.RequestKey,"auto-product-") || strings.HasPrefix(req.RequestKey,"workflow-intake-")) {
+	if req.SiteID==0 || req.ProductID==0 || !agents.AllowedGoal(req.Goal) || len(req.RequestKey)<8 || len(req.RequestKey)>100 || (strings.HasPrefix(req.RequestKey,"auto-product-") || strings.HasPrefix(req.RequestKey,"workflow-intake-") || strings.HasPrefix(req.RequestKey,"business-task-")) {
 		agentFail(c,ae(400,"invalid_input"));return
 	}
 	ws:=agentWS(c); var campaign models.AgentCampaign
@@ -187,7 +187,8 @@ func (h *AgentHandler) Create(c *gin.Context) {
 		if req.Generative && (!req.Creative || !h.generativeAvailable()) { return ae(400,"generative_unavailable") }
 		var count int64
 		if err=tx.Model(&models.AgentCampaign{}).Where("workspace_id = ? AND created_at >= ?",ws,time.Now().Add(-24*time.Hour)).Count(&count).Error; err!=nil { return err }
-		if count>=int64(agents.DailyLimit) { return ae(429,"daily_limit") }
+		if count>=int64(agentDailyLimit(tx,ws)) { return ae(429,"daily_limit") }
+        if cfg,e:=businessSetting(tx,ws); e!=nil {return e}else {if ok,e:=businessBudgetAllows(tx,ws,cfg);e!=nil{return e}else if !ok{return ae(429,"daily_limit")}}
 		_,p,err:=agentProduct(tx,ws,req.SiteID,req.ProductID,true); if err!=nil { return err }
 		campaign=models.AgentCampaign{WorkspaceID:ws,SiteID:req.SiteID,ProductID:p.ID,ProductName:p.Name,ProductHash:agentFingerprint(p),
 			RequestKey:req.RequestKey,Goal:req.Goal,CreativeEnabled:req.Creative,GenerativeEnabled:req.Generative,BrandVoice:profile.BrandVoice,Status:"queued",CreatedBy:agentActor(c)}
