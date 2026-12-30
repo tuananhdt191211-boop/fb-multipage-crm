@@ -47,7 +47,7 @@ func TestSalesAgentLifecycle(t *testing.T) {
 	e:=newTenEnv(t)
 	db:=e.db
 	migrateInboxCRM(db)
-	if err:=db.AutoMigrate(&models.SalesAgentPage{},&models.SalesAgentDraft{},&models.SalesInbound{},&models.SalesAgentAudit{});err!=nil {t.Fatal(err)}
+	if err:=db.AutoMigrate(&models.AgentRuntimeSetting{},&models.SalesAgentPage{},&models.SalesAgentDraft{},&models.SalesInbound{},&models.SalesAgentAudit{});err!=nil {t.Fatal(err)}
 	if err:=db.Exec("TRUNCATE sales_agent_pages, sales_agent_drafts, sales_inbounds, sales_agent_audits RESTART IDENTITY").Error;err!=nil {t.Fatal(err)}
 	t.Setenv("PAGEPILOT_SALES_AGENT_ENABLED","true")
 	t.Setenv("PAGEPILOT_SALES_AGENT_SEND_ENABLED","false")

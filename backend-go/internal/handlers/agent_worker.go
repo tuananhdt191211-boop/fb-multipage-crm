@@ -18,7 +18,7 @@ import (
 
 func (h *AgentHandler) runWorker() {
 	for {
-		if !agentFlag("PAGEPILOT_AGENT_ENABLED") { h.wake.Sleep(idleSleep); continue }
+		if !agentFlag(h.DB, "PAGEPILOT_AGENT_ENABLED") { h.wake.Sleep(idleSleep); continue }
 		// Không tự thử lại yêu cầu AI không rõ kết quả sau crash, tránh lặp chi phí.
 		now := time.Now()
 		if err:=h.DB.Model(&models.AgentCampaign{}).Where("status = ? AND lease_until < ?", "generating",now).
@@ -47,7 +47,7 @@ func (h *AgentHandler) runWorker() {
 	}
 }
 func (h *AgentHandler) paused(job models.AgentCampaign) bool {
-	if !agentFlag("PAGEPILOT_AGENT_ENABLED") || !agentOwnerAllowed(h.DB,job.WorkspaceID,false) {return true}
+	if !agentFlag(h.DB, "PAGEPILOT_AGENT_ENABLED") || !agentOwnerAllowed(h.DB,job.WorkspaceID,false) {return true}
 	var profile models.AgentProfile
 	if h.DB.Where("workspace_id = ? AND enabled = TRUE",job.WorkspaceID).First(&profile).Error!=nil {return true}
 	var count int64

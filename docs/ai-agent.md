@@ -14,7 +14,14 @@ không tự chạy quảng cáo, nhắn tin, thay đổi đơn hàng/giá/tồn 
 6. Backend tạo ScheduledPost trong cùng transaction phê duyệt, thêm URL sản phẩm HTTPS có UTM. Scheduler hiện tại đăng các bài dạng text + link vào thời gian đã duyệt. FAQ, mô tả mới và video script vẫn chỉ là bản nháp.
 7. Theo dõi kết quả từng bài trong AI Agent. Hủy chiến dịch để hủy các bài pending; hủy không thể hoàn tác SEO đã áp dụng hoặc bài đã gửi Meta. Tắt Agent hủy mọi chiến dịch đang hoạt động và lịch pending của workspace. Request đang gửi có thể hoàn tất.
 
-## Bật ở staging
+## Bật/tắt trực tiếp trong PagePilot (Admin)
+
+Mở **AI Agent → Bật/tắt Agent toàn hệ thống**. Bật tạo bản nháp sản phẩm và/hoặc Sales Agent, bấm **Lưu cấu hình hệ thống**. Không cần vào Render hoặc restart backend sau từng lần thay đổi. Chủ workspace vẫn phải bật Agent và chọn cấu hình riêng như trước.
+Hai công tắc đăng Fanpage thật / gửi tin thật tách riêng, yêu cầu xác nhận rõ ràng khi bật. Không tự duyệt nội dung. Việc tắt công tắc dừng nhận việc mới và kiểm tra quyền ngay trước request AI/Meta; request đã bắt đầu có thể hoàn tất. Các lịch đã duyệt/tác vụ đang chờ có thể tiếp tục khi bật lại (hãy hủy trước nếu không muốn tiếp tục).
+Chỉ Admin đang hoạt động, không ở chế độ xem như khách, có quyền GET/PUT `/api/v1/admin/agent-runtime`. Một dòng cấu hình có revision, người cập nhật cuối và thời gian lưu trong bảng mới `agent_runtime_settings`. Nếu chưa lưu lần nào, các cờ môi trường cũ là giá trị mặc định; sau khi lưu, database ưu tiên. Không lưu API key trong bảng này. Khi đọc database lỗi, Agent khóa an toàn. Worker được đánh thức ngay khi lưu, vẫn giữ cơ chế ngủ dài để tiết kiệm Neon.
+Tùy chọn vận hành khẩn cấp `PAGEPILOT_AGENTS_EMERGENCY_STOP=true` vô hiệu cả bốn công tắc, ưu tiên hơn DB. Đây là cờ vận hành hiếm khi cần; sử dụng UI cho bật/tắt thường ngày.
+
+## Bật ở staging (giá trị mặc định nếu chưa lưu trong UI)
 
 Cấu hình backend bằng .env.local (không commit key) hoặc biến môi trường nơi deploy:
 ```dotenv
