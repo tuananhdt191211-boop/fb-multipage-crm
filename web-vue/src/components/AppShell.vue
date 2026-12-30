@@ -16,6 +16,7 @@ import {
   LogOut,
   Megaphone,
   MessageSquare,
+  ScanSearch,
   Send,
   TrendingUp,
   Users
@@ -53,6 +54,7 @@ const items = computed(() => {
     { label: 'Hộp thư đa Page', path: '/inbox', icon: MessageSquare, feature: 'inbox' },
     { label: 'CSKH tự động', path: '/broadcasts', icon: Send, feature: 'broadcasts' },
     { label: 'Lên lịch đăng bài', path: '/posts', icon: CalendarClock, feature: 'posts' },
+    { label: 'Quét bài để đăng', path: '/quet-bai', icon: ScanSearch, feature: 'posts' },
     { label: 'Tạo video', path: '/video-studio', icon: Clapperboard, feature: 'posts' },
     { label: 'Tự động đăng', path: '/auto-post', icon: Bot, feature: 'posts' },
     { label: 'Phân tích đối thủ', path: '/competitors', icon: TrendingUp, feature: 'competitors' },

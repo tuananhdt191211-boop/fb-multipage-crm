@@ -8,6 +8,8 @@ type ScheduledPost struct {
 	Content        string    `gorm:"type:text;not null" json:"content"`
 	MediaType      string    `gorm:"size:20;default:'none'" json:"media_type"` // none | image | video
 	MediaURL       string    `gorm:"type:text" json:"media_url"`
+	SourcePostID   string    `gorm:"size:120;index" json:"source_post_id"`    // bài gốc trên Facebook khi đăng lại từ "Quét bài" (docs/quet-bai.md)
+	MediaJSON      string    `gorm:"type:text" json:"-"`                      // JSON []repostMedia: bài nhiều ảnh, hoặc ảnh / video lấy từ bài gốc
 	PageIDsJSON    string    `gorm:"type:text;not null" json:"page_ids_json"` // JSON array: ["page_id_1", "page_id_2"]
 	PageNamesJSON  string    `gorm:"type:text" json:"page_names_json"`
 	ScheduledAt    time.Time `gorm:"index;not null" json:"scheduled_at"`
