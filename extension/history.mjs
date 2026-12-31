@@ -92,19 +92,28 @@ function destinationURL(raw){
 }
 
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
-export async function collect(tabs,cancel,progress){
+export async function collect(tabs,cancel,progress,audit=()=>{}){
   const found=new Map(),seen=new Set()
   let partial=false,skipped=0
   for(const tab of tabs){
     const box=mailbox(tab.url)
-    if(!box||seen.has(box)||tab.discarded||tab.status!=='complete') continue
+    if(!box||seen.has(box)) continue
+    const channel=box==='personal'?'personal':'page'
+    if(tab.discarded||tab.status!=='complete'){
+      audit({channel,state:'tab_unavailable',steps:0,rejectedObservations:0})
+      continue
+    }
+    const trace={channel,state:'step_limit',steps:0,rejectedObservations:0}
     if(cancel()) break
     let doc,original,stable=0,previous='',done=false
     async function step(action){
       const target={tabId:tab.id}
       if(doc) target.documentIds=[doc]
       const [r]=await chrome.scripting.executeScript({target,func:scanStep,args:[tab.url,action,original??0]})
-      if(!r?.documentId || !r.result) throw Error()
+      if(!r?.documentId || !r.result){
+        if(action!=='restore') trace.state='list_unrecognized'
+        throw Error()
+      }
       doc=r.documentId
       return r.result
     }
@@ -115,10 +124,11 @@ export async function collect(tabs,cancel,progress){
         await pause(stable?1100:550)
         if(cancel()) break
         const result=await step('next')
+        trace.steps++
         const now=Date.now()
         for(const item of result.entries){
           const r=candidate(item,tab.url,now)
-          if(!r){skipped++;continue}
+          if(!r){skipped++;trace.rejectedObservations++;continue}
           const prev=found.get(r.key)
           if(!prev) found.set(r.key,r)
           else if(prev.name!==r.name || prev.age!==r.age) prev.age='unknown'
@@ -127,15 +137,24 @@ export async function collect(tabs,cancel,progress){
         const state=[result.top,result.height,found.size].join('/')
         stable=state===previous?stable+1:0
         previous=state
-        if(stable>=4){done=result.end;break}
+        if(stable>=4){done=result.end;trace.state=done?'visible_end':'stalled';break}
       }
-    }catch{ /* A missing or ambiguous pane must never be reported as complete. */ }
+    }catch{
+      if(trace.state!=='list_unrecognized') trace.state='tab_read_error'
+    }
     finally{
       if(original!==undefined) await step('restore').catch(()=>{})
+      if(cancel()) trace.state='cancelled'
+      audit(trace)
       if(!done) partial=true
     }
   }
   return {items:[...found.values()],partial:partial||!!skipped}
+}
+
+export async function attemptKey(key){
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))
+  return 'inbox-attempt-'+Array.from(new Uint8Array(bytes)).join('-')
 }
 
 // Create only one background conversation at a time. Leave the tab open
@@ -152,10 +171,11 @@ export async function prepare(r,cancel,inspect){
     r.url=current.url
     const result=await inspect(r)
     if(result.reason){
+      r.prepareCode=result.code
       if(i>=9) break
       continue
     }
-    if(result.name!==r.name) break
+    if(result.name!==r.name){r.prepareCode='recipient_changed';break}
     r.documentId=result.documentId
     return true
   }

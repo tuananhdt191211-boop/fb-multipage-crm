@@ -21,7 +21,7 @@ export function address(raw){
 // Runs entirely in Chrome's isolated world. Pin the exact document, URL,
 // visible conversation title and editor throughout the operation.
 export async function thread(url,expected='',message='',history=false){
-  const fail=reason=>({reason})
+  const fail=(code,reason)=>({code,reason})
   const visible=node=>node.getClientRects().length && node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
     !node.closest('[hidden],[inert],[aria-hidden=true]')
   const find=(root,sel)=>Array.from(root.querySelectorAll(sel)).filter(visible)
@@ -32,7 +32,7 @@ export async function thread(url,expected='',message='',history=false){
       /cannot send|can't (reply|send)|messaging unavailable|not available|outside the messaging window|không thể (gửi|trả lời)|hết thời hạn|bị hạn chế|temporarily blocked|24.hours?|24 giờ/i.test(n.innerText))
   const editors=()=>find(document,'[contenteditable=true][role=textbox],textarea[aria-label],[contenteditable=true][data-lexical-editor=true]')
     .filter(n=>!n.closest('[role=search]') && !/search|tìm kiếm|comment|bình luận/i.test(n.getAttribute('aria-label')||''))
-  if(blocked() || editors().length!==1) return fail('Không có ô soạn duy nhất hoặc Facebook đang cảnh báo.')
+  if(blocked() || editors().length!==1) return fail('editor_or_warning', 'Không có ô soạn duy nhất hoặc Facebook đang cảnh báo.')
   const box=editors()[0]
   const root=box.closest('main,[role=main]')||document.body
   const titles=()=>{
@@ -42,16 +42,16 @@ export async function thread(url,expected='',message='',history=false){
       .map(n=>clean(n.innerText)).filter(t=>t && !/^(chats|messenger|inbox|hộp thư|đoạn chat|tin nhắn|facebook)$/i.test(t)))]
   }
   const names=titles()
-  if(names.length!==1 || names[0].length>100 || /[\r\n\u202a-\u202e]/.test(names[0])) return fail('Chưa xác định được duy nhất một tên khách.')
+  if(names.length!==1 || names[0].length>100 || /[\r\n\u202a-\u202e]/.test(names[0])) return fail('ambiguous_name', 'Chưa xác định được duy nhất một tên khách.')
   const name=names[0]
   const value=()=>clean(box.value??box.innerText)
   const hasAttachment=()=>find(root,'[aria-label]').some(n=>
     /^(remove (photo|attachment|video|file|image)|gỡ (tệp|ảnh|video)|xóa (ảnh|video|tệp))/i.test(n.getAttribute('aria-label')))
   const valid=()=>!hasAttachment() && !blocked() && box.isConnected && enabled(box) && editors().length===1 &&
     editors()[0]===box && titles().length===1 && titles()[0]===name
-  if(!valid() || value()) return fail('Ô soạn bị khóa hoặc có bản nháp.')
+  if(!valid() || value()) return fail('locked_or_draft', 'Ô soạn bị khóa hoặc có bản nháp.')
   if(!message) return {name}
-  if(expected!==name) return fail('Người nhận đã đổi.')
+  if(expected!==name) return fail('recipient_changed', 'Người nhận đã đổi.')
   // A list can become stale while a batch is waiting. Require a dated
   // last message in the conversation or the exact active sidebar link.
   function stillOld(){
@@ -84,12 +84,12 @@ export async function thread(url,expected='',message='',history=false){
       return ms>946684800000 && Date.now()-ms>86400000
     })
   }
-  if(!stillOld()) return fail('Không xác nhận được mốc quá 24 giờ khi mở hội thoại.')
+  if(!stillOld()) return fail('age_unverified', 'Không xác nhận được mốc quá 24 giờ khi mở hội thoại.')
   box.focus()
-  if(!valid() || value() || document.activeElement!==box) return fail('Không thể chọn ô soạn.')
-  if(!document.execCommand('insertText',false,message)) return fail('Không thể nhập tin. Kiểm tra bản nháp.')
+  if(!valid() || value() || document.activeElement!==box) return fail('focus_failed', 'Không thể chọn ô soạn.')
+  if(!document.execCommand('insertText',false,message)) return fail('input_failed', 'Không thể nhập tin. Kiểm tra bản nháp.')
   await new Promise(r=>setTimeout(r,450))
-  if(!valid() || value()!==clean(message)) return fail('Nội dung hoặc hội thoại thay đổi. Kiểm tra bản nháp.')
+  if(!valid() || value()!==clean(message)) return fail('draft_changed', 'Nội dung hoặc hội thoại thay đổi. Kiểm tra bản nháp.')
   // Limit controls to the nearest composer, never click a global send button.
   for(let p=box.parentElement;p && p!==root && root.contains(p);p=p.parentElement){
     if(p.querySelector('[role=log],[role=grid],header,h2,[role=heading]')) break
@@ -102,5 +102,5 @@ export async function thread(url,expected='',message='',history=false){
     if(blocked() || (box.isConnected && value())) return {clicked:true,reason:'Đã bấm gửi nhưng chưa rõ kết quả. Kiểm tra Facebook.'}
     return {clicked:true}
   }
-  return fail('Không có nút Gửi phù hợp. Kiểm tra bản nháp.')
+  return fail('send_control_unavailable', 'Không có nút Gửi phù hợp. Kiểm tra bản nháp.')
 }
