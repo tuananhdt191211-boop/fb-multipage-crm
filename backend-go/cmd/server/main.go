@@ -515,6 +515,8 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		broadcastsGroup.GET("/diagnose", broadcastHandler.DiagnosePage)
 		broadcastsGroup.POST("", broadcastHandler.CreateCampaign)
 		broadcastsGroup.POST("/followup", broadcastHandler.CreateFollowup)
+		broadcastsGroup.GET("/pro", middleware.OwnerOnly(), middleware.RequireFeature(models.FeatureInbox), broadcastHandler.ProAudience)
+		broadcastsGroup.POST("/pro", middleware.OwnerOnly(), middleware.RequireFeature(models.FeatureInbox), broadcastHandler.ProCreate)
 		broadcastsGroup.POST("/upload-media", broadcastHandler.UploadMedia)
 		broadcastsGroup.PATCH("/:id/status", broadcastHandler.ToggleStatus)
 

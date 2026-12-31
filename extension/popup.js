@@ -143,3 +143,15 @@ el('planner').onclick = async () => {
   if (seed) await chrome.storage.session.set({[key]:seed})
   await chrome.tabs.create({url:chrome.runtime.getURL('planner.html')+'#'+key})
 }
+
+let panelWindowId
+chrome.windows?.getCurrent()?.then(win=>{panelWindowId=win.id}).catch(()=>{})
+el('pro').onclick=async()=>{
+  try {
+    const windowId=panelWindowId ?? (await chrome.windows.getCurrent()).id
+    await chrome.sidePanel.open({windowId})
+    window.close()
+  }catch{
+    await chrome.tabs.create({url:'https://fb-multipage-crm.pages.dev/inbox-pro'})
+  }
+}

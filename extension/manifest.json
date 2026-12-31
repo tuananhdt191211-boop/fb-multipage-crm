@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "PagePilot • Facebook",
+  "name": "PagePilot Inbox Pro",
   "description": "Hỗ trợ nhắn tin từ PagePilot. Duyệt một lần để đăng ảnh và video theo lịch vào các nhóm đã chọn.",
-  "version": "1.2.0",
-  "permissions": ["storage", "scripting", "alarms", "unlimitedStorage"],
+  "version": "2.0.0",
+  "permissions": ["sidePanel", "storage", "scripting", "alarms", "unlimitedStorage"],
   "optional_host_permissions": ["https://www.facebook.com/*"],
   "background": {"service_worker":"worker.js","type":"module"},
-  "action": { "default_popup": "popup.html", "default_title": "PagePilot • Facebook" },
+  "side_panel": {"default_path":"panel.html"},
+  "action": { "default_popup": "popup.html", "default_title": "PagePilot Inbox Pro" },
   "content_scripts": [{
     "matches": ["https://fb-multipage-crm.pages.dev/*"],
     "js": ["bridge.js"]

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PagePilot Inbox Pro</title>
+<link href="panel.css" rel="stylesheet">
+<body>
+<header><div class="mark">P</div><div><small>PAGEPILOT</small><h1>Inbox Pro</h1></div><a href="https://fb-multipage-crm.pages.dev/inbox-pro" target="_blank" rel="noopener">Mở CRM ↗</a></header>
+<main>
+<div class="top"><b id="page">Hộp thư Fanpage</b><button id="read">Quét khách</button></div>
+<p id="notice" role="status">Mở CRM, chọn Fanpage và bộ lọc, sau đó bấm Quét khách.</p>
+<div class="stats"><div><strong id="total">0</strong>Hiển thị</div><div><strong id="ok">0</strong>Phù hợp</div><div><strong id="count">0</strong>Đã chọn</div></div>
+<nav><button id="listTab" aria-pressed="true">01 · Khách hàng</button><button id="draftTab" aria-pressed="false">02 · Soạn tin</button></nav>
+<section id="list">
+<input id="q" placeholder="Tìm theo tên hoặc giai đoạn">
+<label><input id="allowed" type="checkbox"> Chỉ hiện khách phù hợp</label>
+<div class="top"><button id="all">Chọn theo bộ lọc</button><button id="none">Bỏ chọn</button></div>
+<div id="rows"></div>
+</section>
+<section id="draft" hidden>
+<label>Mẫu trả lời<select id="templates"><option value="">Chọn mẫu…</option><option>Tư vấn sản phẩm</option><option>Hỏi nhu cầu</option><option>Chăm lại</option></select></label>
+<textarea rows="6" id="text" placeholder="Nội dung cá nhân hóa"></textarea>
+<div class="top"><button id="client">+ Tên khách</button><button id="brand">+ Fanpage</button></div>
+<div class="preview"><small>XEM TRƯỚC</small><p id="preview"></p></div>
+<button class="full" id="apply">Chuyển sang CRM để duyệt</button>
+<p>Thao tác này thay danh sách đã chọn trên trang Inbox Pro. Bạn kiểm tra, thêm tệp và duyệt gửi tại CRM.</p>
+</section>
+<footer><a href="https://fb-multipage-crm.pages.dev/broadcasts" target="_blank" rel="noopener">Tiến độ và lỗi gửi ↗</a><button id="reset">Xóa phiên</button></footer>
+</main>
+<script src="panel.js"></script>
+</body></html>

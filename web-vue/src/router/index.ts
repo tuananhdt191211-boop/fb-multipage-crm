@@ -121,6 +121,12 @@ const appRoutes: RouteRecordRaw[] = [
   meta: { requiresAuth: true, feature: 'competitors' }
 },
 {
+  path: '/inbox-pro',
+  name: 'inbox-pro',
+  component: () => import('../views/InboxProView.vue'),
+  meta: { requiresAuth: true, ownerOnly: true, feature: 'broadcasts' }
+},
+{
   path: '/broadcasts',
   name: 'broadcasts',
   component: () => import('../views/BroadcastView.vue'),
