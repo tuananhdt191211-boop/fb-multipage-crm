@@ -78,6 +78,12 @@ const appRoutes: RouteRecordRaw[] = [
       meta: { requiresAuth: true, feature: 'pages' }
     },
     {
+      path: '/extension',
+      name: 'facebook-extension',
+      component: () => import('@/views/ExtensionView.vue'),
+      meta: { requiresAuth: true }
+    },
+    {
       path: '/inbox',
       name: 'inbox',
       component: () => import('@/views/InboxView.vue'),

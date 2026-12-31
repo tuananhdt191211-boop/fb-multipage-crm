@@ -132,6 +132,14 @@ const leadStatusFilter = ref<'all' | 'hesitant' | 'closed' | 'follow_up'>('all')
 const dateFilter = ref('')
 const searchQuery = ref('')
 const draftMessage = ref('')
+const draftOwner = ref<number>()
+watch(draftMessage, () => { draftOwner.value = selectedConv.value?.id }, { flush: 'sync' })
+const lastCustomerTime = computed(() => {
+  const latest = messages.value.reduce((max, m) =>
+    m.conversation_id === selectedConv.value?.id && m.sender_type === 'customer'
+      ? Math.max(max, Date.parse(m.sent_at) || 0) : max, 0)
+  return latest ? new Date(latest).toISOString() : ''
+})
 
 // Trạng thái CRM chăm sóc khách hàng
 const savingCRM = ref(false)
@@ -2353,6 +2361,13 @@ onUnmounted(() => {
 
           <!-- Khung soạn tin nhắn -->
           <form @submit.prevent="handleSendMessage" class="shrink-0 border-t border-slate-200 bg-white p-2.5 sm:p-3.5 space-y-2">
+            <div v-if="!authStore.viewing && !loadingMessages" data-pp-source="page"
+              :data-pp-text="draftOwner === selectedConv.id ? draftMessage : ''"
+              :data-pp-label="selectedConv.page_name + ' · ' + selectedConv.customer_name"
+              :data-pp-url="getMetaBusinessInboxUrl(selectedConv)" :data-pp-time="lastCustomerTime">
+              <RouterLink v-if="isOver24Hours(lastCustomerTime || selectedConv.last_message_time)"
+                class="text-xs font-bold text-emerald-700" to="/extension" target="_blank">Hỗ trợ sau 24 giờ · Tiện ích Facebook ↗</RouterLink>
+            </div>
             <!-- Cảnh báo tự động nếu hội thoại đã quá 24h của Meta -->
             <div
               v-if="isOver24Hours(selectedConv.last_message_time) || fbInboxFallbackUrl"
