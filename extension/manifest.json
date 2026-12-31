@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "PagePilot Inbox Pro",
-  "description": "Hỗ trợ nhắn tin từ PagePilot. Duyệt một lần để đăng ảnh và video theo lịch vào các nhóm đã chọn.",
-  "version": "2.0.0",
+  "description": "Chăm sóc khách trên Chrome hoặc qua PagePilot. Duyệt một lần để đăng ảnh và video theo lịch vào các nhóm đã chọn.",
+  "version": "3.0.0",
   "permissions": ["sidePanel", "storage", "scripting", "alarms", "unlimitedStorage"],
-  "optional_host_permissions": ["https://www.facebook.com/*"],
+  "optional_host_permissions": ["https://www.facebook.com/*", "https://business.facebook.com/*", "https://www.messenger.com/*"],
   "background": {"service_worker":"worker.js","type":"module"},
   "side_panel": {"default_path":"panel.html"},
   "action": { "default_popup": "popup.html", "default_title": "PagePilot Inbox Pro" },

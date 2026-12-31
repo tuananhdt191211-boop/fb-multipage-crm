@@ -20,6 +20,11 @@ const auth = useAuthStore()
         <li>Chọn Load unpacked và mở thư mục chứa manifest.json. Ghim tiện ích rồi tải lại PagePilot.</li>
       </ol>
     </section>
+    <section>
+      <h2>Inbox Pro 3.0 · Chạy độc lập trên Chrome</h2>
+      <p>Mở từng hội thoại Messenger hoặc Meta Business Suite trong các tab cùng cửa sổ. Chọn Chạy độc lập trong tiện ích, đọc các tab, chọn khách và duyệt nội dung một lần. Không cần khóa API.</p>
+      <p>Chỉ gửi khi khách đã đồng ý và Facebook cho phép, kể cả sau 24 giờ. Tiện ích chỉ ghi nhận thao tác bấm gửi. Kiểm tra kết quả trong hội thoại.</p>
+    </section>
     <div class="grid gap-4 md:grid-cols-2">
       <section>
         <h2>Fanpage · Sau 24 giờ</h2>
