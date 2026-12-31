@@ -19,6 +19,7 @@ function hint() {
 function reset() {
   notice('')
   el('group').hidden = kind.value !== 'group'
+  el('publish').hidden = kind.value !== 'group'
   el('label').textContent = draft.value = url.value = el('name').value = ''
   saved.value = ''
   url.placeholder = examples[kind.value]
@@ -103,4 +104,30 @@ el('open').onclick = async () => {
     draft.select()
     notice('Hãy sao chép thủ công và mở liên kết đích.')
   } finally { el('open').disabled = false }
+}
+
+async function showResult() {
+  const {lastPost} = await chrome.storage.session.get('lastPost')
+  if (lastPost) el('result').textContent = lastPost
+}
+if (chrome.storage.session) {
+  showResult()
+  chrome.storage.onChanged.addListener((changes,area) => {
+    if (area === 'session' && changes.lastPost) showResult()
+  })
+}
+el('publish').onclick = async () => {
+  const link = destination('group',url.value)
+  const identity = el('identity').value.trim()
+  const text = draft.value.trim()
+  if (!link || !identity || !text) return notice('Nhập tên hiển thị, liên kết nhóm và nội dung.')
+  if (!confirm('Đăng ngay văn bản này với tư cách ' + el('actor').value + ' · ' + identity + ' vào ' + link + '? Chỉ tiếp tục nếu nội quy nhóm cho phép. Không kèm ảnh hoặc video.')) return
+  el('publish').disabled = true
+  try {
+    const granted = await chrome.permissions.request({origins:['https://www.facebook.com/*']})
+    if (!granted) return notice('Chưa cấp quyền Facebook. Bạn vẫn có thể dùng nút sao chép.')
+    const response = await chrome.runtime.sendMessage({type:'publish-group',link,identity,text})
+    notice(response.message)
+  } catch { notice('Kiểm tra tab nhóm và trạng thái trước khi thử lại.') }
+  finally { el('publish').disabled = false }
 }

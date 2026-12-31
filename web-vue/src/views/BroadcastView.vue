@@ -107,7 +107,8 @@ const form = ref({
   marketing_daily_budget: 0
 })
 
-const isMarketing = computed(() => form.value.target_mode === 'subscribers')
+const followup = computed(() => form.value.target_mode === 'subscribers_followup')
+const isMarketing = computed(() => followup.value || form.value.target_mode === 'subscribers')
 
 // ---- Lời mời nhận tin & người đăng ký ----
 const subStats = ref<SubscriberStats | null>(null)
@@ -199,6 +200,7 @@ function getPageNameById(pageId: string): string {
 function formatTargetMode(mode?: string): string {
   if (mode === 'within_24h') return 'Khách trong 24h'
   if (mode === 'over_24h') return 'Khách quá 24h'
+  if (mode === 'subscribers_followup') return 'Chăm lại sau 24 giờ · Đã đăng ký'
   if (mode === 'subscribers') return 'Khách đã đăng ký nhận tin (Marketing)'
   return 'Tất cả khách (trong & quá 24h)'
 }
@@ -343,7 +345,8 @@ async function createCampaign() {
   }
   submitting.value = true
   try {
-    const res = await api.post('/broadcasts', {
+    if (followup.value && !window.confirm(`Gửi Marketing Messages có tính phí cho tối đa ${form.value.max_recipients} khách với ngân sách ngày ${form.value.marketing_daily_budget} theo tài khoản quảng cáo?`)) return
+    const res = await api.post(followup.value ? '/broadcasts/followup' : '/broadcasts', {
       ...form.value,
       templates: form.value.templates.filter((t) => t.trim() !== ''),
       attachments: attachments.value.map(({ type, url, name }) => ({ type, url, name }))
@@ -373,6 +376,7 @@ async function toggleStatus(camp: Campaign) {
 }
 
 onMounted(() => {
+  if (new URLSearchParams(location.search).get('mode') === 'followup') form.value.target_mode = 'subscribers_followup'
   fetchData()
   pollTimer = setInterval(() => {
     if (campaigns.value.some((c) => c.status === 'running')) {
@@ -580,6 +584,7 @@ onUnmounted(() => {
                 <option value="all">Tất cả khách (trong & quá 24h)</option>
                 <option value="over_24h">Chỉ khách cũ quá 24h</option>
                 <option value="within_24h">Chỉ khách tương tác trong 24h</option>
+                <option value="subscribers_followup">Chăm lại sau 24 giờ · Đã đăng ký</option>
                 <option value="subscribers">Khách đã đăng ký nhận tin (Marketing – kể cả ngoài 24h)</option>
               </select>
             </div>
@@ -615,7 +620,8 @@ onUnmounted(() => {
               <p class="text-xs font-bold text-emerald-900">Tin Marketing Messages (tính phí theo tin giao tới khách)</p>
               <p class="mt-0.5 text-[11px] text-emerald-800/80">
                 Gửi dạng thẻ: tiêu đề & mô tả tối đa 80 ký tự mỗi phần (phần dài hơn sẽ bị cắt). Mỗi khách nhận tối đa 1 tin/ngày.
-                Hiện có <b>{{ subStats?.eligible_now ?? 0 }}</b> khách đủ điều kiện nhận.
+                <span v-if="followup" class="block font-semibold">Chỉ gửi cho khách Phân vân hoặc Chăm lại đã đăng ký, đến hạn và không nhắn lại trong 24 giờ. Kiểm tra lại trước mỗi lần gửi. Nhập ngân sách ngày lớn hơn 0.</span>
+                <span v-else>Hiện có <b>{{ subStats?.eligible_now ?? 0 }}</b> khách đủ điều kiện nhận.</span>
               </p>
               <p v-if="subStats && !subStats.marketing_ready" class="mt-1.5 rounded-lg bg-amber-100 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
                 {{ subStats.marketing_error }}
@@ -644,8 +650,8 @@ onUnmounted(() => {
                     class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm !text-slate-900" />
                 </div>
                 <div>
-                  <label class="block text-[11px] font-semibold text-slate-600">Ngân sách/ngày (0 = Meta tự đặt)</label>
-                  <input v-model.number="form.marketing_daily_budget" type="number" min="0"
+                  <label class="block text-[11px] font-semibold text-slate-600"><span v-if="followup">Ngân sách/ngày</span><span v-else>Ngân sách/ngày (0 = Meta tự đặt)</span></label>
+                  <input v-model.number="form.marketing_daily_budget" type="number" :min="followup ? 1 : 0" :required="followup"
                     class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm !text-slate-900" />
                 </div>
               </div>
