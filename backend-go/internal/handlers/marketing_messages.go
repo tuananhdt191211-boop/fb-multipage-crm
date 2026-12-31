@@ -454,6 +454,10 @@ func (h *BroadcastHandler) processMarketingMessage(camp *BroadcastCampaign, msg 
 		_ = h.DB.Model(camp).Update("meta_campaign_id", camp.MetaCampaignID).Error
 	}
 
+	if camp.TargetMode == followupMode && !h.eligibleFollowup(camp,msg,time.Now()) {
+		failMsg(0, "Bỏ qua vì khách không còn đủ điều kiện chăm lại hoặc đã có tin trong hàng đợi")
+		return
+	}
 	trackingID, code, errMsg := h.sendMarketingMessage(*camp, msg.SubscriptionToken, msg.RenderedText)
 	if errMsg != "" {
 		log.Printf("[Marketing] Gửi thất bại tới %s (Code %d): %s", msg.RecipientPSID, code, errMsg)
@@ -505,6 +509,7 @@ func (h *BroadcastHandler) processMarketingMessage(camp *BroadcastCampaign, msg 
 // ---------------------------------------------------------------------------
 
 type marketingCampaignInput struct {
+	Followup bool
 	PageID        string
 	Name          string
 	Templates     []string
@@ -528,13 +533,19 @@ func (h *BroadcastHandler) createMarketingCampaign(c *gin.Context, in marketingC
 	}
 
 	var subs []MarketingSubscription
-	if err := h.DB.Where("page_id = ? AND status = ?", in.PageID, "active").
+	query := h.DB.Model(&MarketingSubscription{}).Where("page_id = ? AND status = ?", in.PageID, "active").
 		Where("token_expires_at IS NULL OR token_expires_at > ?", time.Now()).
-		Where("last_sent_at IS NULL OR last_sent_at < ?", time.Now().Add(-marketingCooldown)).
-		Order("updated_at DESC").
-		Limit(in.MaxRecipients).
-		Find(&subs).Error; err != nil {
+		Where("last_sent_at IS NULL OR last_sent_at < ?", time.Now().Add(-marketingCooldown))
+	if in.Followup {
+		unique := followupAudience(query,wsID(c),time.Now()).Select("DISTINCT ON (recipient_ps_id) id").Order("recipient_ps_id, updated_at DESC, id DESC")
+		query = h.DB.Model(&MarketingSubscription{}).Where("id IN (?)",unique)
+	}
+	if err := query.Order("updated_at DESC").Limit(in.MaxRecipients).Find(&subs).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Lỗi đọc danh sách khách đăng ký: " + err.Error()})
+		return
+	}
+	if in.Followup && len(subs)==0 {
+		c.JSON(http.StatusBadRequest,gin.H{"error":"Không có khách Phân vân hoặc Chăm lại đủ điều kiện sau 24 giờ và đã đăng ký nhận tin."})
 		return
 	}
 	if len(subs) == 0 {
@@ -563,6 +574,10 @@ func (h *BroadcastHandler) createMarketingCampaign(c *gin.Context, in marketingC
 		MarketingDailyBudget: in.DailyBudget,
 	}
 
+	if in.Followup {
+		camp.TargetMode = followupMode
+		camp.FollowupWorkspace = wsID(c)
+	}
 	if err := h.ensureMetaCampaign(&camp); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return

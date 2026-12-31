@@ -11,7 +11,9 @@
 <option value="page">Tin nhắn · Fanpage</option>
 <option value="group">Đăng hội nhóm</option>
 </select></label>
+<a href="https://fb-multipage-crm.pages.dev/broadcasts?mode=followup" target="_blank" rel="noopener">Fanpage · Tự gửi sau 24 giờ ↗</a>
 <section id="group" hidden>
+<label>Tên hiển thị chính xác trên Facebook<input id="identity" maxlength="120"></label>
 <label>Đăng với tư cách<select id="actor"><option>Cá nhân</option><option>Fanpage</option></select></label>
 <label>Nhóm trên trình duyệt này<select id="saved"></select></label>
 <div class="row"><input id="name" placeholder="Tên nhóm" maxlength="80" aria-label="Tên nhóm"><button id="save">Lưu</button><button id="remove">Xóa</button></div>
@@ -21,6 +23,8 @@
 <p id="hint"></p>
 <label>Nội dung<textarea id="text" rows="6" maxlength="60000"></textarea></label>
 <p id="notice" role="status"></p>
+<button id="publish" hidden>Tự đăng vào nhóm này</button>
+<p id="result" role="status"></p>
 <button id="open">Sao chép và mở Facebook ↗</button>
 <footer>Dán nội dung và kiểm tra trước khi gửi hoặc đăng. Bản nháp mất khi đóng cửa sổ này. Nội dung đã sao chép vẫn ở bộ nhớ tạm.</footer>
 <script type="module" src="popup.js"></script>

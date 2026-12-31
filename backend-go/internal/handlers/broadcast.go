@@ -21,6 +21,7 @@ import (
 )
 
 type BroadcastCampaign struct {
+	FollowupWorkspace int64 `json:"-"`
 	ID              uint      `gorm:"primaryKey" json:"id"`
 	PageID          string    `gorm:"index;not null" json:"page_id"`
 	Name            string    `gorm:"not null" json:"name"`
@@ -584,6 +585,10 @@ func (h *BroadcastHandler) sendDirectMessage(pageID, pageToken, psid, text, pref
 
 // CreateCampaign POST /api/v1/broadcasts
 func (h *BroadcastHandler) CreateCampaign(c *gin.Context) {
+ h.createCampaign(c,false)
+}
+
+func (h *BroadcastHandler) createCampaign(c *gin.Context, followup bool) {
 	var req struct {
 		PageID         string   `json:"page_id" binding:"required"`
 		Name           string   `json:"name" binding:"required"`
@@ -609,6 +614,10 @@ func (h *BroadcastHandler) CreateCampaign(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	if followup != (req.TargetMode == followupMode) || (followup && (wsID(c)<=0 || req.MarketingDailyBudget<=0 || req.MaxRecipients<1 || req.MaxRecipients>2000)) {
+		c.JSON(http.StatusBadRequest, gin.H{"error":"Kiểm tra chế độ chăm lại, ngân sách dương và giới hạn từ 1 đến 2000 khách."})
+		return
+	}
 	// Chỉ được chạy chiến dịch trên Fanpage của chính mình
 	if _, ok := ownedPage(h.DB, wsID(c), req.PageID); !ok {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy Fanpage"})
@@ -626,7 +635,7 @@ func (h *BroadcastHandler) CreateCampaign(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": attErr.Error()})
 		return
 	}
-	if len(validTemplates) == 0 && (len(attachments) == 0 || req.TargetMode == "subscribers") {
+	if len(validTemplates) == 0 && (len(attachments) == 0 || followup || req.TargetMode == "subscribers") {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Cần ít nhất 1 mẫu nội dung hoặc 1 ảnh/video đính kèm (tin Marketing bắt buộc có nội dung chữ)"})
 		return
 	}
@@ -651,8 +660,9 @@ func (h *BroadcastHandler) CreateCampaign(c *gin.Context) {
 	}
 
 	// Khách đã đăng ký nhận tin -> gửi qua Marketing Messages API (không phụ thuộc cửa sổ 24h)
-	if req.TargetMode == "subscribers" {
+	if followup || req.TargetMode == "subscribers" {
 		h.createMarketingCampaign(c, marketingCampaignInput{
+			Followup: followup,
 			PageID:        req.PageID,
 			Name:          req.Name,
 			Templates:     validTemplates,

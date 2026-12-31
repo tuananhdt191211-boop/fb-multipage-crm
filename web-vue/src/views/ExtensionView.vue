@@ -23,6 +23,8 @@ const auth = useAuthStore()
     <div class="grid gap-4 md:grid-cols-2">
       <section>
         <h2>Fanpage · Sau 24 giờ</h2>
+        <p>Để tự gửi, chọn khách Phân vân hoặc Chăm lại trong hộp thư. Tạo chiến dịch trả phí cho khách đã đăng ký nhận tin, đặt giới hạn khách và ngân sách. Máy chủ xử lý hàng đợi kể cả khi đóng trình duyệt.</p>
+        <RouterLink v-if="auth.can('broadcasts')" class="mb-3 block" to="/broadcasts?mode=followup">Tạo chiến dịch chăm lại →</RouterLink>
         <p>Mở hội thoại và soạn bản nháp. Ngay tại tab đó, bấm biểu tượng tiện ích và chọn Lấy bản nháp từ tab PagePilot.</p>
         <p>Kiểm tra lần cuối khách nhắn và quyền trả lời trong Meta Business Suite. Tiện ích không mở lại thời hạn gửi tin. Chỉ tiếp thị khi có sự đồng ý và quyền phù hợp.</p>
         <RouterLink v-if="auth.can('inbox')" to="/inbox">Mở hộp thư →</RouterLink>
@@ -34,6 +36,7 @@ const auth = useAuthStore()
       </section>
       <section>
         <h2>Đăng hội nhóm</h2>
+        <p>Để tự đăng văn bản, nhập đúng tên hiển thị và chọn Tự đăng vào nhóm này. Cho phép truy cập Facebook khi được hỏi. Giữ tab mở và kiểm tra kết quả, kể cả khi bài cần quản trị viên duyệt.</p>
         <p>Chọn Đăng hội nhóm, nhập tên và đường dẫn nhóm rồi lưu. Chuyển sang đúng danh tính cá nhân hoặc Fanpage trên Facebook.</p>
         <p>Để dùng video, tải MP4 trong Video Autopilot và mở xem trước. Lấy bản nháp từ tab đó, chọn nhóm rồi đính kèm MP4 trên Facebook.</p>
         <RouterLink v-if="auth.isOwner && auth.can('agents') && auth.can('ai') && auth.can('sites')" to="/agents/social-video">Video Autopilot →</RouterLink>
