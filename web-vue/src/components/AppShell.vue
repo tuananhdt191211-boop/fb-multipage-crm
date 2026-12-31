@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Khung chung cho các trang quản trị: thanh menu bên trái (máy tính), thu gọn được.
 // Trên điện thoại mỗi trang tự có thanh trên cùng riêng nên khung này không hiện.
+import { Puzzle } from "lucide-vue-next"
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { Feature } from '../types/auth'
@@ -52,6 +53,7 @@ const items = computed(() => {
   const all: { label: string; path: string; icon: any; feature?: Feature }[] = [
     { label: 'Tổng quan', path: '/', icon: LayoutDashboard },
     { label: 'Hộp thư đa Page', path: '/inbox', icon: MessageSquare, feature: 'inbox' },
+    { label: 'Tiện ích Facebook', path: '/extension', icon: Puzzle },
     { label: 'CSKH tự động', path: '/broadcasts', icon: Send, feature: 'broadcasts' },
     { label: 'Lên lịch đăng bài', path: '/posts', icon: CalendarClock, feature: 'posts' },
     { label: 'Tạo video', path: '/video-studio', icon: Clapperboard, feature: 'posts' },

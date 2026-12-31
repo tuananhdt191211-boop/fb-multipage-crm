@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "PagePilot • Facebook",
+  "description": "Chuẩn bị tin chăm sóc khách và bài đăng nhóm từ PagePilot. Bạn kiểm tra và gửi trên Facebook.",
+  "version": "1.0.0",
+  "permissions": ["storage"],
+  "action": { "default_popup": "popup.html", "default_title": "PagePilot • Facebook" },
+  "content_scripts": [{
+    "matches": ["https://fb-multipage-crm.pages.dev/*"],
+    "js": ["bridge.js"]
+  }]
+}

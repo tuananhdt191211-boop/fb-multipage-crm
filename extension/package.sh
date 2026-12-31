@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+target=../web-vue/public/PagePilot-Facebook.zip
+rm -f "$target"
+zip -X "$target" manifest.json bridge.js links.mjs popup.html popup.css popup.js

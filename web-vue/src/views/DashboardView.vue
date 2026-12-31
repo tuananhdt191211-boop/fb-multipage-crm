@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Puzzle } from "lucide-vue-next"
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -85,6 +86,7 @@ const navItems = computed(() => {
   const all = [
     { label: 'Tổng quan', path: '/', icon: LayoutDashboard, active: true, badge: 0, feature: '' },
     { label: 'Hộp thư đa Page', path: '/inbox', icon: MessageSquare, active: false, badge: totalUnreadCount.value, feature: 'inbox' },
+    { label: 'Tiện ích Facebook', path: '/extension', icon: Puzzle, active: false, badge: 0, feature: '' },
     { label: 'CSKH tự động', path: '/broadcasts', icon: Send, active: false, badge: 0, feature: 'broadcasts' },
     { label: 'Phân tích đối thủ', path: '/competitors', icon: TrendingUp, active: false, badge: 0, feature: 'competitors' },
     { label: 'Lên lịch đăng bài', path: '/posts', icon: CalendarClock, active: false, badge: 0, feature: 'posts' },
