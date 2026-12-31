@@ -18,3 +18,12 @@ Tải PagePilot-Facebook.zip từ website và giải nén. Mở `chrome://extens
 ## Kiểm thử
 
 Chạy `node --test extension/*.test.mjs` và build web bằng `npm run build` trong web-vue. Dùng Python có Playwright và đặt CHROME_BIN trỏ đến Chromium để chạy các tệp test_*.py trong extension. Chạy `go test ./...` trong backend-go. Chỉ đặt TEST_DATABASE_URL tới PostgreSQL thử nghiệm riêng vì bài kiểm thử xóa dữ liệu bảng thử.
+
+## Chế độ độc lập từ phiên bản 3.0
+
+1. Mở từng hội thoại một đối một trong các tab cùng cửa sổ Chrome. Dùng đường dẫn /messages/t/ hoặc /messages/e2ee/t/ trên www.facebook.com, /t/ hoặc /e2ee/t/ trên www.messenger.com với mã số hội thoại. Với Fanpage, mở business.facebook.com/latest/inbox/all có cả asset_id và selected_item_id. Chọn đúng hộp thư Messenger, không chọn bình luận hoặc Instagram.
+2. Bấm biểu tượng tiện ích, chọn **Inbox Pro 3.0 · Chạy độc lập**. Chọn kênh, bấm **Đọc các tab đang mở** và cấp quyền cho trang cần dùng. Không cần tài khoản PagePilot, khóa Meta hay máy chủ. Vẫn cần Internet và đăng nhập Facebook.
+3. Kiểm tra đúng người gửi và người nhận bằng **Xem tab**. Chỉ chọn khách đã đồng ý và còn được phép liên hệ. Không thay đổi tài khoản hoặc hội thoại trong lúc chạy. Soạn văn bản, xem từng bản cá nhân hóa, đánh dấu xác nhận rồi duyệt một lần. Giữ tab tiện ích và các tab khách mở. Có thể dừng sau lượt hiện tại.
+4. Tiện ích thử nhập văn bản và bấm Gửi lần lượt. Nếu không xác minh được giao diện hoặc người nhận, hãy kiểm tra tab và bản nháp trước khi tiếp tục. Chỉ số đã bấm gửi không xác nhận tin được giao. Tiện ích lưu dấu nhận dạng hội thoại đã băm và thời điểm thử trên máy để ngăn lặp trong 24 giờ. Dấu này có thể tồn tại sau 24 giờ cho đến khi xóa dữ liệu tiện ích.
+
+Chế độ này chỉ làm việc với các tab đã mở. Không quét toàn bộ lịch sử, không tự tính thời hạn 24 giờ, không kiểm tra được mọi giới hạn của tài khoản và không mở lại quyền nhắn tin. Khi có quyền trả lời sau 24 giờ, thao tác vẫn phụ thuộc vào giao diện Facebook. Không dùng để lách giới hạn. Tránh gửi hàng loạt trước khi đã kiểm tra một hội thoại thử của mình. Các chế độ CRM, bản nháp thủ công và lịch nhóm vẫn sử dụng riêng.

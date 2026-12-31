@@ -155,3 +155,4 @@ el('pro').onclick=async()=>{
     await chrome.tabs.create({url:'https://fb-multipage-crm.pages.dev/inbox-pro'})
   }
 }
+el('local').onclick=()=>chrome.tabs.create({url:chrome.runtime.getURL('local.html')})
