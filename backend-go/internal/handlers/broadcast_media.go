@@ -212,7 +212,7 @@ func (h *BroadcastHandler) resolveAttachmentID(pageID, pageToken string, att Bro
 	_, _ = part.Write(data)
 	_ = w.Close()
 
-	uploadURL := fmt.Sprintf("https://graph.facebook.com/v21.0/%s/message_attachments?access_token=%s", pageID, url.QueryEscape(pageToken))
+	uploadURL := fmt.Sprintf("https://graph.facebook.com/%s/%s/message_attachments?access_token=%s", h.graphVersion(), pageID, url.QueryEscape(pageToken))
 	req, _ := http.NewRequest(http.MethodPost, uploadURL, &body)
 	req.Header.Set("Content-Type", w.FormDataContentType())
 

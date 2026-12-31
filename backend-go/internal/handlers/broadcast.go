@@ -21,6 +21,7 @@ import (
 )
 
 type BroadcastCampaign struct {
+	Failures []BroadcastFailure `gorm:"-" json:"failures,omitempty"`
 	FollowupWorkspace int64 `json:"-"`
 	ID              uint      `gorm:"primaryKey" json:"id"`
 	PageID          string    `gorm:"index;not null" json:"page_id"`
@@ -173,8 +174,8 @@ func (h *BroadcastHandler) pullAllConversationsFromMeta(page models.FacebookPage
 		maxCount = 2000
 	}
 	nextURL := fmt.Sprintf(
-		"https://graph.facebook.com/v21.0/%s/conversations?fields=id,updated_time,participants,senders,messages.limit(5){from}&limit=100&access_token=%s",
-		page.PageID, pageToken,
+		"https://graph.facebook.com/%s/%s/conversations?fields=id,updated_time,participants,senders,messages.limit(5){from}&limit=100&access_token=%s",
+		h.graphVersion(), page.PageID, pageToken,
 	)
 
 	fetched := 0
@@ -467,10 +468,14 @@ func (h *BroadcastHandler) startWorker() {
 			}).Error
 			_ = h.DB.Model(&camp).UpdateColumn("failed_count", gorm.Expr("failed_count + 1")).Error
 
-			if errCode == 4 || errCode == 17 || errCode == 32 || errCode == 613 {
+			if errCode == 190 || errCode == 102 {
+				_ = h.DB.Model(&camp).Updates(map[string]any{
+					"status": "paused", "pause_reason": "Kiểm tra kết nối Fanpage trước khi tiếp tục.",
+				}).Error
+			} else if errCode == 4 || errCode == 17 || errCode == 32 || errCode == 613 {
 				_ = h.DB.Model(&camp).Updates(map[string]any{
 					"status":       "paused",
-					"pause_reason": fmt.Sprintf("Tự dừng do giới hạn tốc độ Meta (Code %d: %s)", errCode, errMsg),
+					"pause_reason": fmt.Sprintf("Tự dừng do giới hạn tốc độ Meta (Code %d)", errCode),
 				}).Error
 			}
 		}
@@ -521,10 +526,16 @@ func (h *BroadcastHandler) postFBMessage(pageID, pageToken, psid string, message
 	}
 	bodyBytes, _ := json.Marshal(payload)
 
-	sendURL := fmt.Sprintf("https://graph.facebook.com/v21.0/%s/messages?access_token=%s", pageID, pageToken)
-	resp, err := h.HTTPClient.Post(sendURL, "application/json", bytes.NewBuffer(bodyBytes))
+	sendURL := fmt.Sprintf("https://graph.facebook.com/%s/%s/messages", h.graphVersion(), pageID)
+	req, err := http.NewRequest(http.MethodPost, sendURL, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return "", -1, "Không kết nối được Facebook: " + err.Error()
+		return "", -1, "Không tạo được yêu cầu gửi tin"
+	}
+	req.Header.Set("Authorization", "Bearer "+pageToken)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := h.HTTPClient.Do(req)
+	if err != nil {
+		return "", -1, "Không kết nối được Facebook"
 	}
 	defer resp.Body.Close()
 
@@ -542,40 +553,34 @@ func (h *BroadcastHandler) postFBMessage(pageID, pageToken, psid string, message
 		if code == 0 {
 			code = resp.StatusCode
 		}
+		if strings.TrimSpace(fbRes.Error.Message) == "" {
+			return "", code, "Facebook từ chối yêu cầu"
+		}
 		return "", code, fbRes.Error.Message
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", resp.StatusCode, "Facebook trả về lỗi HTTP"
+	}
+	if strings.TrimSpace(fbRes.MessageID) == "" {
+		return "", -1, "Facebook chưa xác nhận mã tin nhắn"
 	}
 	return fbRes.MessageID, 0, ""
 }
 
-// sendDirectPayload: thử RESPONSE trước, nếu quá 24h (#10) thì thử lần lượt các Message Tag.
-// Trả thêm messaging_type / tag đã thành công để các tin tiếp theo (ảnh/video) dùng lại.
+// Never rotate unrelated tags on a permission failure. HUMAN_AGENT is manual only.
 func (h *BroadcastHandler) sendDirectPayload(pageID, pageToken, psid string, message map[string]any, preferredTag string) (string, int, string, string, string) {
-	// 1. Gửi thẳng cho khách trong 24h (RESPONSE)
-	mid, code, errMsg := h.postFBMessage(pageID, pageToken, psid, message, "RESPONSE", "")
-	if errMsg == "" {
+	mid, code, reason := h.postFBMessage(pageID, pageToken, psid, message, "RESPONSE", "")
+	if code == 0 && reason == "" {
 		return mid, 0, "", "RESPONSE", ""
 	}
-
-	// 2. Nếu quá 24h (#10), tự động thử lần lượt các Message Tag hợp lệ
-	if code == 10 || strings.Contains(errMsg, "(#10)") {
-		tags := []string{}
-		if strings.TrimSpace(preferredTag) != "" {
-			tags = append(tags, strings.TrimSpace(preferredTag))
-		}
-		for _, t := range []string{"HUMAN_AGENT", "POST_PURCHASE_UPDATE", "CONFIRMED_EVENT_UPDATE"} {
-			if t != strings.TrimSpace(preferredTag) {
-				tags = append(tags, t)
-			}
-		}
-		for _, tag := range tags {
-			mid, code, errMsg = h.postFBMessage(pageID, pageToken, psid, message, "MESSAGE_TAG", tag)
-			if errMsg == "" {
-				return mid, 0, "", "MESSAGE_TAG", tag
-			}
+	if code == 10 && broadcastReason(code, reason) == "window" &&
+		(preferredTag == "POST_PURCHASE_UPDATE" || preferredTag == "CONFIRMED_EVENT_UPDATE") {
+		mid, code, reason = h.postFBMessage(pageID, pageToken, psid, message, "MESSAGE_TAG", preferredTag)
+		if code == 0 && reason == "" {
+			return mid, 0, "", "MESSAGE_TAG", preferredTag
 		}
 	}
-
-	return "", code, errMsg, "", ""
+	return "", code, reason, "", ""
 }
 
 func (h *BroadcastHandler) sendDirectMessage(pageID, pageToken, psid, text, preferredTag string) (string, int, string) {
@@ -816,7 +821,13 @@ func (h *BroadcastHandler) createCampaign(c *gin.Context, followup bool) {
 // ListCampaigns GET /api/v1/broadcasts
 func (h *BroadcastHandler) ListCampaigns(c *gin.Context) {
 	var list []BroadcastCampaign
-	_ = h.DB.Where("page_id IN (?)", wsPageIDs(h.DB, wsID(c))).Order("created_at DESC").Limit(30).Find(&list).Error
+	if err := h.DB.Where("page_id IN (?)", wsPageIDs(h.DB, wsID(c))).Order("created_at DESC").Limit(30).Find(&list).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không tải được danh sách chiến dịch"})
+		return
+	}
+	if err := h.loadFailures(list); err != nil {
+		log.Printf("[Broadcast] Cannot load error counts")
+	}
 	c.JSON(http.StatusOK, gin.H{"data": list})
 }
 
