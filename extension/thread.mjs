@@ -20,7 +20,7 @@ export function address(raw){
 
 // Runs entirely in Chrome's isolated world. Pin the exact document, URL,
 // visible conversation title and editor throughout the operation.
-export async function thread(url,expected='',message=''){
+export async function thread(url,expected='',message='',history=false){
   const fail=reason=>({reason})
   const visible=node=>node.getClientRects().length && node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
     !node.closest('[hidden],[inert],[aria-hidden=true]')
@@ -52,6 +52,39 @@ export async function thread(url,expected='',message=''){
   if(!valid() || value()) return fail('Ô soạn bị khóa hoặc có bản nháp.')
   if(!message) return {name}
   if(expected!==name) return fail('Người nhận đã đổi.')
+  // A list can become stale while a batch is waiting. Require a dated
+  // last message in the conversation or the exact active sidebar link.
+  function stillOld(){
+    if(!history) return true
+    const times=[]
+    const markers='time,abbr,[data-utime]'
+    const add=node=>{
+      if(node.matches(markers) && visible(node)) times.push(node)
+      times.push(...find(node,markers))
+    }
+    const logs=find(root,'[role=log],[role=grid]').filter(n=>!n.closest('nav,aside,[role=navigation]'))
+    for(const log of logs){
+      const last=find(log,'[role=row],[role=listitem],[role=article]').at(-1)||log.lastElementChild
+      if(last) add(last)
+    }
+    for(const a of find(document,'a[href]')){
+      if(a.closest('[role=log],article,[role=article]')) continue
+      const u=new URL(a.href,location.href)
+      if(u.origin!==location.origin || u.pathname.replace(/\/$/,'')!==location.pathname.replace(/\/$/,'')) continue
+      if(location.hostname==='business.facebook.com' &&
+        !['asset_id','selected_item_id'].every(k=>u.searchParams.get(k)===new URL(url).searchParams.get(k))) continue
+      add(a.closest('[role=row],[role=listitem],li')||a)
+    }
+    return times.length>0 && times.every(n=>{
+      const value=n.getAttribute('datetime')||n.getAttribute('data-utime')||n.getAttribute('aria-label')||n.innerText.trim()
+      const age=value.match(/^(\d{1,3})\s*(giờ|hours?|h|days?|ngày|d|weeks?|tuần|w)( ago| trước)?$/i)
+      if(age) return Number(age[1])*(/^(w|tuần)/i.test(age[2])?168:/^(d|ngày)/i.test(age[2])?24:1)>24
+      const ms=/^\d{10}(\d{3})?$/.test(value)?Number(value)*(value.length===10?1000:1):
+        /^\d{4}-\d\d-\d\dT.*(Z|[+-]\d\d:\d\d)$/i.test(value)?Date.parse(value):NaN
+      return ms>946684800000 && Date.now()-ms>86400000
+    })
+  }
+  if(!stillOld()) return fail('Không xác nhận được mốc quá 24 giờ khi mở hội thoại.')
   box.focus()
   if(!valid() || value() || document.activeElement!==box) return fail('Không thể chọn ô soạn.')
   if(!document.execCommand('insertText',false,message)) return fail('Không thể nhập tin. Kiểm tra bản nháp.')
@@ -63,7 +96,7 @@ export async function thread(url,expected='',message=''){
     const buttons=find(p,'button,[role=button]').filter(n=>
       /^(send|send message|gửi|gửi tin nhắn)( \(enter\))?$/i.test(clean(n.getAttribute('aria-label')||n.innerText)))
     if(!buttons.length) continue
-    if(buttons.length!==1 || !enabled(buttons[0]) || !valid()) break
+    if(buttons.length!==1 || !enabled(buttons[0]) || !valid() || !stillOld()) break
     buttons[0].click()
     await new Promise(r=>setTimeout(r,800))
     if(blocked() || (box.isConnected && value())) return {clicked:true,reason:'Đã bấm gửi nhưng chưa rõ kết quả. Kiểm tra Facebook.'}

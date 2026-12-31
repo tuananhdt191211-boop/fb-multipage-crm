@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "PagePilot Inbox Pro",
   "description": "Chăm sóc khách trên Chrome hoặc qua PagePilot. Duyệt một lần để đăng ảnh và video theo lịch vào các nhóm đã chọn.",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "permissions": ["sidePanel", "storage", "scripting", "alarms", "unlimitedStorage"],
   "optional_host_permissions": ["https://www.facebook.com/*", "https://business.facebook.com/*", "https://www.messenger.com/*"],
   "background": {"service_worker":"worker.js","type":"module"},

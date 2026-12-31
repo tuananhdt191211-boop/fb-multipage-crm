@@ -21,7 +21,9 @@ const auth = useAuthStore()
       </ol>
     </section>
     <section>
-      <h2>Inbox Pro 3.0 · Chạy độc lập trên Chrome</h2>
+      <h2>Inbox Pro 3.1 · Quét lịch sử hộp thư</h2>
+      <p>Mở một tab Messenger hoặc Meta Business Suite cho mỗi hộp thư. Trong chế độ độc lập, chọn Quét lịch sử hộp thư. Tiện ích tự cuộn danh sách, lọc hoạt động quá 24 giờ và mở lần lượt các hội thoại bạn duyệt. Có thể đánh dấu đã đọc.</p>
+      <p>Chỉ quét được các liên kết Facebook tải và hiển thị. Hội thoại thiếu mốc thời gian xác minh được sẽ bị bỏ qua. Bạn vẫn có thể dùng chế độ đọc từng tab.</p>
       <p>Mở từng hội thoại Messenger hoặc Meta Business Suite trong các tab cùng cửa sổ. Chọn Chạy độc lập trong tiện ích, đọc các tab, chọn khách và duyệt nội dung một lần. Không cần khóa API.</p>
       <p>Chỉ gửi khi khách đã đồng ý và Facebook cho phép, kể cả sau 24 giờ. Tiện ích chỉ ghi nhận thao tác bấm gửi. Kiểm tra kết quả trong hội thoại.</p>
     </section>
