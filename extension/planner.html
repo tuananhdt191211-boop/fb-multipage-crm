@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<title>PagePilot · Lịch đăng nhóm</title>
+<link rel="stylesheet" href="planner.css">
+<body>
+<header><b>PagePilot</b> / Facebook</header>
+<h1>Lịch đăng hội nhóm</h1>
+<p>Giờ trên thiết bị · Mỗi nhóm một lượt. Giữ trình duyệt mở và đăng nhập đúng tài khoản. Đến giờ, tiện ích sẽ mở tab Facebook. Đừng chuyển tab khi đang tải bài.</p>
+<p id="notice" role="status"></p>
+<section id="dashboard" hidden>
+<h2 id="state"></h2>
+<p id="summary"></p>
+<details><summary>Nội dung đã duyệt</summary><pre id="approved"></pre></details>
+<ol id="history"></ol>
+<button id="toggle"></button> <button id="remove">Hủy lịch và xóa dữ liệu</button>
+</section>
+<main id="form" hidden>
+<section>
+<h2>1 · Bài viết</h2>
+<p id="product">Để lấy nội dung AI, mở tiện ích ngay tại bản nháp AI Agent hoặc video đang xem trước rồi chọn Lịch đăng nhóm.</p>
+<select id="templates" hidden aria-label="Mẫu bài"></select>
+<textarea id="text" rows="6" maxlength="60000" placeholder="Nội dung đăng"></textarea>
+<div id="assets"></div>
+<label>Hoặc chọn tệp từ máy <input id="files" type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4"></label>
+<p>Tối đa một ảnh và một video MP4, tổng 20 MB. Xem lại cả hai trước khi duyệt. Nếu Facebook không nhận đủ tệp, tiện ích sẽ dừng lượt đó.</p>
+<div id="preview"></div>
+</section>
+<section>
+<h2>2 · Danh tính và nhóm</h2>
+<label>Tên hiển thị chính xác của cá nhân hoặc Fanpage đang dùng<input id="identity" maxlength="120"></label>
+<p>Tiện ích không tự chuyển tài khoản. Chỉ chọn nhóm cho phép đăng nội dung này. Quản trị viên vẫn có thể xét duyệt bài.</p>
+<div id="groups"></div>
+<details><summary>Thêm nhóm vào lịch này</summary>
+<input id="newName" maxlength="80" placeholder="Tên nhóm">
+<input id="newLink" type="url" placeholder="https://www.facebook.com/groups/…">
+<button id="add">Thêm nhóm</button></details>
+</section>
+<section>
+<h2>3 · Kiểm tra lịch</h2>
+<label>Giờ bắt đầu<input id="start" type="datetime-local"></label>
+<label>Khoảng cách giữa hai nhóm (phút)<input id="minutes" type="number" min="2" max="1440" value="15"></label>
+<ol id="review"></ol>
+<p>Lượt trễ quá 10 phút sẽ được bỏ qua. Nếu bị gián đoạn sau khi bắt đầu, tiện ích không thử lại. Lịch và tệp được lưu trong hồ sơ trình duyệt này cho đến khi bạn xóa.</p>
+<button id="approve">Duyệt kế hoạch và bật lịch</button>
+</section></main>
+<script type="module" src="planner.js"></script>
+</body></html>

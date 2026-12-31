@@ -9,7 +9,7 @@ const auth = useAuthStore()
     <section class="rounded-2xl bg-emerald-950 p-6 text-white">
       <Puzzle class="mb-4 text-emerald-300"/>
       <h1 class="text-2xl font-bold">Tiện ích Facebook</h1>
-      <p class="my-3 text-sm text-emerald-100">Chuẩn bị tin nhắn và bài đăng nhóm. Bạn kiểm tra tài khoản, dán nội dung và xác nhận trên Facebook.</p>
+      <p class="my-3 text-sm text-emerald-100">Duyệt một lần để đăng ảnh và video từ AI Agent vào nhiều nhóm theo lịch.</p>
       <a class="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-3 text-sm font-bold text-emerald-900" download href="/PagePilot-Facebook.zip"><Download class="size-4"/>Tải tiện ích cho Chrome và Edge</a>
     </section>
     <section>
@@ -36,9 +36,10 @@ const auth = useAuthStore()
       </section>
       <section>
         <h2>Đăng hội nhóm</h2>
+        <p>Tại bản nháp AI Agent hoặc video đang xem trước, mở tiện ích và chọn Lịch đăng nhóm. Chọn ảnh, video, nhóm và giờ đăng rồi duyệt một lần. Giữ trình duyệt mở, đăng nhập đúng tài khoản và để tab nhóm hoạt động khi đến giờ.</p>
         <p>Để tự đăng văn bản, nhập đúng tên hiển thị và chọn Tự đăng vào nhóm này. Cho phép truy cập Facebook khi được hỏi. Giữ tab mở và kiểm tra kết quả, kể cả khi bài cần quản trị viên duyệt.</p>
         <p>Chọn Đăng hội nhóm, nhập tên và đường dẫn nhóm rồi lưu. Chuyển sang đúng danh tính cá nhân hoặc Fanpage trên Facebook.</p>
-        <p>Để dùng video, tải MP4 trong Video Autopilot và mở xem trước. Lấy bản nháp từ tab đó, chọn nhóm rồi đính kèm MP4 trên Facebook.</p>
+        <p>Nếu muốn đăng thủ công, tải MP4 trong Video Autopilot và mở xem trước. Lấy bản nháp từ tab đó, chọn nhóm rồi đính kèm MP4 trên Facebook.</p>
         <RouterLink v-if="auth.isOwner && auth.can('agents') && auth.can('ai') && auth.can('sites')" to="/agents/social-video">Video Autopilot →</RouterLink>
       </section>
       <section>

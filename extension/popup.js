@@ -131,3 +131,15 @@ el('publish').onclick = async () => {
   } catch { notice('Kiểm tra tab nhóm và trạng thái trước khi thử lại.') }
   finally { el('publish').disabled = false }
 }
+
+el('planner').onclick = async () => {
+  let seed
+  try {
+    const [tab] = await chrome.tabs.query({active:true,currentWindow:true})
+    const data = await chrome.tabs.sendMessage(tab.id,{type:'pagepilot-draft'})
+    if (data?.kind === 'group') seed=data
+  } catch { /* Opening an existing plan doesn't require an Agent tab. */ }
+  const key='import-'+crypto.randomUUID()
+  if (seed) await chrome.storage.session.set({[key]:seed})
+  await chrome.tabs.create({url:chrome.runtime.getURL('planner.html')+'#'+key})
+}

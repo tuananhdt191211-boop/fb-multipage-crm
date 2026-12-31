@@ -394,6 +394,10 @@ onUnmounted(() => { stopped = true; if (timer) clearInterval(timer) })
           <p v-if="['queued','generating'].includes(detail.campaign.status)" class="mt-4 rounded-lg bg-slate-50 p-3 text-sm">Agent đang xử lý. Bạn có thể quay lại sau.</p>
           <div v-if="draft" class="mt-5 space-y-4">
             <h3 class="font-bold">Bản nháp cần kiểm tra</h3>
+            <RouterLink v-if="write && auth.can('posts')" to="/extension" target="_blank"
+              data-pp-source="group" :data-pp-text="draft.posts[0]" :data-pp-posts="JSON.stringify(draft.posts)"
+              :data-pp-image="creative.image_url" :data-pp-video="creative.video_url" :data-pp-label="detail.campaign.product_name"
+              class="block text-sm font-bold text-emerald-700">Đăng hội nhóm · Tiện ích Facebook ↗</RouterLink>
             <section v-if="detail.campaign.creative_enabled || creative.image_url || creative.video_url" class="rounded-xl border border-slate-200 p-4">
               <h4 class="text-sm font-bold">Ảnh và video chiến dịch</h4>
               <p v-if="creative.ai_warning" class="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">{{ aiWarnings[creative.ai_warning] || creative.ai_warning }}</p>

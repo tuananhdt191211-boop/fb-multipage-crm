@@ -5,7 +5,8 @@ const storage={}
 const popup='chrome-extension://demo/popup.html'
 const link='https://www.facebook.com/groups/demo/'
 globalThis.chrome={
-  runtime:{getURL:()=>popup,onMessage:{addListener:fn=>{handler=fn}}},
+  alarms:{onAlarm:{addListener(){}}},
+  runtime:{onInstalled:{addListener(){}},onStartup:{addListener(){}},getURL:()=>popup,onMessage:{addListener:fn=>{handler??=fn}}},
   storage:{session:{get:async k=>({[k]:storage[k]}),set:async obj=>Object.assign(storage,obj)}},
   tabs:{create:async()=>({id:4}),get:async()=>({status:'complete',active:true,url:link})},
   scripting:{executeScript:async({args,target})=>{
