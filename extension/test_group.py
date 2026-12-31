@@ -39,4 +39,38 @@ with sync_playwright() as pw:
         result=page.evaluate('('+source+')("'+link+'","Shop","Xin chào")')
         assert page.evaluate('clicks')==expected, result
         print(result)
+    import base64, subprocess
+    png=page.screenshot()
+    mp4=subprocess.check_output(['ffmpeg','-loglevel','error','-f','lavfi','-i','color=green:s=64x64:d=0.2','-c:v','libx264','-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1'])
+    media=[dict(name=name,type=mime,size=len(data),data='data:'+mime+';base64,'+base64.b64encode(data).decode())
+           for name,mime,data in [('test.png','image/png',png),('demo.mp4','video/mp4',mp4)]]
+    for files,authorized,partial,expected in [
+        (media[:1],True,False,1),(media[1:],True,False,1),
+        (media,True,False,1),(media,False,False,0),(media,True,True,0)
+    ]:
+        page.goto(link)
+        page.evaluate("""([allowed,partial])=>{
+          window.chrome={runtime:{sendMessage:async()=>allowed}}
+          const delay=window.setTimeout
+          window.setTimeout=fn=>delay(fn,5)
+          document.querySelector('#start').addEventListener('click',()=>{
+            const input=document.createElement('input')
+            input.type='file'
+            input.accept='image/*,video/*'
+            input.multiple=true
+            const d=document.querySelector('[role=dialog]')
+            d.append(input)
+            input.onchange=()=>{
+              for(const file of input.files){
+                if(partial && file.type==='video/mp4') continue
+                const preview=document.createElement(file.type==='video/mp4'?'video':'img')
+                preview.src=URL.createObjectURL(file)
+                d.append(preview)
+              }
+            }
+          })
+        }""",[authorized,partial])
+        result=page.evaluate('files=>('+source+')("'+link+'","Shop","Xin chào",files,"ticket")',files)
+        assert page.evaluate('clicks')==expected,(expected,result)
+        print(result)
     browser.close()
