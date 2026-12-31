@@ -2,7 +2,7 @@
 <html lang="vi">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Inbox Pro 3.0 · Chăm sóc khách</title>
+<title>Inbox Pro 3.1 · Chăm sóc khách</title>
 <link rel="stylesheet" href="panel.css">
 <style>
 main{max-width:970px;margin:auto}header{padding:22px max(18px,calc(50% - 468px))}
@@ -13,20 +13,23 @@ section{border-radius:16px;padding:20px}h2{font-size:17px;margin:0 0 16px}
 #stop{color:#b42318}.preview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:38vh;overflow:auto}
 @media(max-width:680px){.grid{display:block}section{margin-bottom:12px}}
 </style>
-<header><div class="mark">P</div><div><small>PAGEPILOT · CHROME</small><h1>Inbox Pro 3.0</h1></div></header>
+<header><div class="mark">P</div><div><small>PAGEPILOT · CHROME</small><h1>Inbox Pro 3.1</h1></div></header>
 <main>
 <div class="top"><h2>Chăm sóc khách trực tiếp</h2><button id="read">Đọc các tab đang mở</button></div>
-<p>Mở mỗi hội thoại ở một tab riêng trong Facebook Messenger hoặc Meta Business Suite. Kiểm tra tài khoản gửi và người nhận trên từng tab. Giữ nguyên các tab cho đến khi hoàn tất.</p>
+<button id="scan" class="full">Quét lịch sử hộp thư · Lọc quá 24 giờ</button>
+<p>Mở một tab Messenger hoặc Hộp thư Meta Business Suite cho mỗi tài khoản. Bỏ bộ lọc, chọn đúng kênh và giữ nguyên tab. Quét sẽ tự cuộn danh sách hiện có. Khi duyệt, tiện ích tự mở từng hội thoại và có thể đánh dấu đã đọc. Nút Đọc các tab đang mở vẫn dùng được như trước.</p>
 <div class="stats"><div><strong id="total">0</strong>Hội thoại</div><div><strong id="count">0</strong>Đã chọn</div><div><strong id="clicked">0</strong>Đã bấm gửi</div></div>
 <div class="grid"><section><h2>01 · Người nhận</h2>
 <select id="channel" aria-label="Kênh"><option value="all">Cả hai kênh</option><option value="page">Fanpage</option><option value="personal">Cá nhân</option></select>
+<button id="pick" hidden>Chọn tất cả khách phù hợp</button>
+<p id="summary"></p>
 <div id="rows"></div>
-<p id="notice" role="status">Không cần cấu hình API. Chỉ đọc tiêu đề và trạng thái ô soạn của những tab hội thoại phù hợp.</p>
+<p id="notice" role="status">Không cần cấu hình API. Dữ liệu quét được xử lý trên máy.</p>
 </section><section><h2>02 · Soạn và duyệt</h2>
 <label>Tin nhắn văn bản<textarea id="text" rows="5" maxlength="1800" placeholder="Chào {{full_name}}, mình gửi thông tin bạn đã yêu cầu…"></textarea></label>
 <button id="name">+ Tên khách</button>
 <div id="preview" class="preview">Chọn khách để xem trước.</div>
-<p>Với cả hội thoại quá 24 giờ, chỉ gửi khi được phép. Tiện ích không tự xác định tuổi hội thoại hay xác minh sự đồng ý của khách. Không dùng để gửi quảng cáo ngoài phạm vi cho phép.</p>
+<p>Với cả hội thoại quá 24 giờ, chỉ gửi khi được phép. Bộ lọc dùng hoạt động gần nhất hiển thị, không xác minh sự đồng ý của khách. Không dùng để gửi quảng cáo ngoài phạm vi cho phép.</p>
 <label><input type="checkbox" id="consent"> Tôi đã kiểm tra đúng tài khoản, từng khách đã đồng ý và tôi được phép gửi nội dung này.</label>
 <button class="full" id="run" disabled>Duyệt và tự gửi lần lượt</button>
 <button id="stop" hidden>Dừng sau lượt hiện tại</button>
