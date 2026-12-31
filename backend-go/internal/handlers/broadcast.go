@@ -402,6 +402,11 @@ func (h *BroadcastHandler) startWorker() {
 			continue
 		}
 
+		if camp.TargetMode == proReply && !proReplyOK(h.DB,camp,msg,time.Now()) {
+			_ = h.DB.Model(&msg).Updates(map[string]any{"status":"failed","error_message":"outside allowed window or contact changed"}).Error
+			_ = h.DB.Model(&camp).UpdateColumn("failed_count",gorm.Expr("failed_count + 1")).Error
+			continue
+		}
 		psid := strings.TrimSpace(msg.RecipientPSID)
 		if psid == "" {
 			psid = strings.TrimSpace(conv.CustomerPSID)

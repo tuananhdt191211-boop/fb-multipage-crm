@@ -199,6 +199,7 @@ function getPageNameById(pageId: string): string {
 }
 
 function formatTargetMode(mode?: string): string {
+  if (mode === 'pro_reply') return 'Inbox Pro · 24h'
   if (mode === 'within_24h') return 'Khách trong 24h'
   if (mode === 'over_24h') return 'Khách quá 24h'
   if (mode === 'subscribers_followup') return 'Chăm lại sau 24 giờ · Đã đăng ký'

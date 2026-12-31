@@ -96,6 +96,7 @@ const navItems = computed(() => {
   ]
   // Chỉ hiện các trang tài khoản này được dùng
   const list = all.filter((i) => !i.feature || authStore.can(i.feature as Feature))
+  if (authStore.isOwner && !authStore.viewing && authStore.can('inbox') && authStore.can('broadcasts')) list.splice(2,0,{ label: 'Inbox Pro', path: '/inbox-pro', icon: Send, active: false, badge: 0, feature: 'broadcasts' })
   if (authStore.isOwner && authStore.can('agents') && authStore.can('sites') && authStore.can('ai')) list.push({ label: 'AI Agent', path: '/agents', icon: Globe, active: false, badge: 0, feature: 'agents' })
   if (authStore.isOwner || authStore.viewing) list.push({ label: 'Quảng cáo', path: '/ads', icon: Megaphone, active: false, badge: 0, feature: '' })
   if (authStore.isAdmin && !authStore.viewing) list.push({ label: 'Khách hàng', path: '/admin/customers', icon: Users, active: false, badge: 0, feature: '' })

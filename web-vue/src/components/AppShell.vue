@@ -63,6 +63,7 @@ const items = computed(() => {
     { label: 'Fanpage', path: '/pages', icon: Layers, feature: 'pages' }
   ]
   const list = all.filter((i) => !i.feature || auth.can(i.feature))
+  if (auth.isOwner && !auth.viewing && auth.can('inbox') && auth.can('broadcasts')) list.splice(2,0,{ label: 'Inbox Pro', path: '/inbox-pro', icon: Send })
   if (auth.isOwner && auth.can('agents') && auth.can('ai') && auth.can('sites')) {
     list.push({ label: 'AI Agent', path: '/agents', icon: Bot })
     if (auth.can('posts')) list.push({ label: 'Video Autopilot', path: '/agents/social-video', icon: Clapperboard })
