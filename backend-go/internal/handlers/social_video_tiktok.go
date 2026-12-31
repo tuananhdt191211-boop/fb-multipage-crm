@@ -60,7 +60,11 @@ func (h *SocialVideoHandler) TikTokConnect(c *gin.Context) {
 		agentFail(c, e)
 		return
 	}
-	params := url.Values{"client_key": {cfg.Key}, "response_type": {"code"}, "scope": {"user.info.basic,video.upload"}, "redirect_uri": {cfg.Redirect}, "state": {state}, "disable_auto_auth": {"1"}}
+	scope := "user.info.basic,video.upload"
+	if c.Query("mode") == "direct" {
+		scope = "user.info.basic,video.publish"
+	}
+	params := url.Values{"client_key": {cfg.Key}, "response_type": {"code"}, "scope": {scope}, "redirect_uri": {cfg.Redirect}, "state": {state}, "disable_auto_auth": {"1"}}
 	c.JSON(200, gin.H{"url": "https://www.tiktok.com/v2/auth/authorize/?" + params.Encode()})
 }
 
@@ -84,7 +88,7 @@ func (h *SocialVideoHandler) tiktokToken(ctx context.Context, cfg *socialTikTokC
 	for _, s := range strings.Split(t.Scope, ",") {
 		scopes[strings.TrimSpace(s)] = true
 	}
-	if !scopes["video.upload"] || !scopes["user.info.basic"] {
+	if (!scopes["video.upload"] && !scopes["video.publish"]) || !scopes["user.info.basic"] {
 		return t, errors.New("scope unavailable")
 	}
 	return t, nil
@@ -160,7 +164,7 @@ func (h *SocialVideoHandler) TikTokCallback(c *gin.Context) {
 		if !agentOwnerAllowed(tx, row.WorkspaceID, true) {
 			return errors.New("forbidden")
 		}
-		a := models.SocialVideoTikTok{WorkspaceID: row.WorkspaceID, AccountID: t.OpenID, AccountName: name, Version: version, EncryptedRefresh: enc}
+		a := models.SocialVideoTikTok{CanPublish: hasScope(t.Scope, "video.publish"), CanUpload: hasScope(t.Scope, "video.upload"), WorkspaceID: row.WorkspaceID, AccountID: t.OpenID, AccountName: name, Version: version, EncryptedRefresh: enc}
 		return tx.Save(&a).Error
 	})
 	finish(err == nil)
@@ -180,7 +184,7 @@ func (h *SocialVideoHandler) TikTokDisconnect(c *gin.Context) {
 		if e := tx.Where("workspace_id=?", ws).Delete(&models.SocialVideoTikTok{}).Error; e != nil {
 			return e
 		}
-		return tx.Model(&models.SocialVideoDelivery{}).Where("workspace_id=? AND channel=? AND account_id<>? AND status IN ?", ws, "tiktok", "export", []string{"pending", "waiting", "polling"}).Updates(map[string]any{"status": "cancelled", "error_code": "social_tiktok_unavailable"}).Error
+		return tx.Model(&models.SocialVideoDelivery{}).Where("workspace_id=? AND channel=? AND account_id<>? AND status IN ?", ws, "tiktok", "export", []string{"pending", "waiting", "polling", "review"}).Updates(map[string]any{"status": "cancelled", "error_code": "social_tiktok_unavailable"}).Error
 	})
 	if err != nil {
 		agentFail(c, err)
@@ -200,6 +204,9 @@ func (h *SocialVideoHandler) tiktokAccess(ctx context.Context, cfg *socialTikTok
 	t, err := h.tiktokToken(ctx, cfg, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {secret}})
 	if err != nil || t.OpenID != a.AccountID {
 		return "", errors.New("refresh failed")
+	}
+	if (d.Direct && !hasScope(t.Scope, "video.publish")) || (!d.Direct && !hasScope(t.Scope, "video.upload")) {
+		return "", errors.New("scope unavailable")
 	}
 	if t.Refresh != secret {
 		enc, err := security.EncryptSecret(t.Refresh, (&PostHandler{Cfg: h.Agent.Cfg}).encKey())
@@ -239,10 +246,20 @@ func (h *SocialVideoHandler) tiktokDraft(ctx context.Context, d models.SocialVid
 	}
 	var result socialTikTokPostResult
 	if container == "" {
+		if d.Direct {
+			return "failed", "social_provider_failed", "", ""
+		}
+		if d.ReviewURL != "" {
+			r.VideoURL = d.ReviewURL
+		}
 		raw, _ := json.Marshal(map[string]any{"source_info": map[string]string{"source": "PULL_FROM_URL", "video_url": r.VideoURL}})
 		e = h.provider(ctx, "POST", "https://open.tiktokapis.com/v2/post/publish/inbox/video/init/", token, bytes.NewReader(raw), "application/json", &result)
 		if e != nil || result.Error.Code != "ok" || result.Data.PublishID == "" || len(result.Data.PublishID) > 128 {
-			return "uncertain", "social_uncertain", "", ""
+			if e == nil && result.Error.Code != "" && result.Error.Code != "ok" {
+				return "failed", "social_provider_failed", "", ""
+			}
+			state, reason := submissionFailure(e)
+			return state, reason, "", ""
 		}
 		return "polling", "", "", result.Data.PublishID
 	}

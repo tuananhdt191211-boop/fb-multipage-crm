@@ -22,12 +22,21 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+var errSocialRejected = errors.New("provider rejected submission")
+
+func submissionFailure(e error) (string, string) {
+	if errors.Is(e, errSocialRejected) {
+		return "failed", "social_provider_failed"
+	}
+	return "uncertain", "social_uncertain"
+}
+
 var socialIDPattern = regexp.MustCompile(`^[0-9]{1,40}$`)
 
 func socialNumeric(s string) bool { return socialIDPattern.MatchString(s) }
 
-const socialGraph = "https://graph.facebook.com/v21.0"
-const socialGraphVideo = "https://graph-video.facebook.com/v21.0"
+const socialGraph = "https://graph.facebook.com/v27.0"
+const socialGraphVideo = "https://graph-video.facebook.com/v27.0"
 
 func (h *SocialVideoHandler) pageToken(db *gorm.DB, ws uint, id string) (models.FacebookPage, string, error) {
 	var p models.FacebookPage
@@ -58,6 +67,9 @@ func (h *SocialVideoHandler) provider(ctx context.Context, method, endpoint, tok
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != 408 {
+		return errSocialRejected
+	}
 	if resp.StatusCode/100 != 2 {
 		return fmt.Errorf("provider rejected: HTTP %d", resp.StatusCode)
 	}
@@ -81,8 +93,11 @@ func (h *SocialVideoHandler) graph(ctx context.Context, method, endpoint, token 
 		body = strings.NewReader(form.Encode())
 	}
 	err := h.provider(ctx, method, endpoint, token, body, "application/x-www-form-urlencoded", &r)
-	if err != nil || r.Error != nil {
-		return r, errors.New("Meta request failed")
+	if err != nil {
+		return r, err
+	}
+	if r.Error != nil {
+		return r, errSocialRejected
 	}
 	return r, nil
 }
@@ -164,7 +179,10 @@ func (h *SocialVideoHandler) resolveTarget(ctx context.Context, ws uint, t socia
 		if h.tiktokConfig() == nil || h.DB.Where("workspace_id=? AND account_id=? AND version=? AND encrypted_refresh<>''", ws, t.AccountID, t.Version).First(&a).Error != nil {
 			return t, ae(409, "social_tiktok_unavailable")
 		}
-		return socialTarget{Channel: "tiktok", AccountID: a.AccountID, AccountName: a.AccountName, Version: a.Version}, nil
+		if (t.Direct && !a.CanPublish) || (!t.Direct && a.CanPublish && !a.CanUpload) {
+			return t, ae(409, "social_tiktok_unavailable")
+		}
+		return socialTarget{Channel: "tiktok", Direct: t.Direct, AccountID: a.AccountID, AccountName: a.AccountName, Version: a.Version}, nil
 	}
 	return t, ae(400, "social_invalid_target")
 }
@@ -173,7 +191,11 @@ func (h *SocialVideoHandler) eligible(db *gorm.DB, d models.SocialVideoDelivery,
 	var j models.AgentCampaign
 	var site models.Storefront
 	var p models.Product
-	if !socialPlanActive(db, d.WorkspaceID, r.PlanRevision) || time.Since(r.Slot) > time.Hour || r.Status != "ready" || agentMediaURL(r.VideoURL) == "" {
+	window := time.Hour
+	if d.Direct {
+		window = 7 * 24 * time.Hour
+	}
+	if !socialPlanActive(db, d.WorkspaceID, r.PlanRevision) || time.Since(r.Slot) > window || r.Status != "ready" || agentMediaURL(r.VideoURL) == "" {
 		return plan, j, site, p, false
 	}
 	if db.Where("workspace_id=? AND revision=?", d.WorkspaceID, r.PlanRevision).First(&plan).Error != nil || db.Where("id=? AND workspace_id=? AND status=?", r.CampaignID, d.WorkspaceID, "ready").First(&j).Error != nil {
@@ -184,7 +206,7 @@ func (h *SocialVideoHandler) eligible(db *gorm.DB, d models.SocialVideoDelivery,
 	}
 	approved := false
 	for _, t := range socialTargets(plan) {
-		if t.Channel == d.Channel && t.AccountID == d.AccountID && t.PageID == d.PageID && t.Version == d.ConnectionVersion {
+		if t.Channel == d.Channel && t.AccountID == d.AccountID && t.PageID == d.PageID && t.Version == d.ConnectionVersion && t.Direct == d.Direct {
 			approved = true
 		}
 	}
@@ -278,7 +300,7 @@ func (h *SocialVideoHandler) deliverOne() bool {
 				if e == nil && socialNumeric(result.ID) {
 					status, code, external = "submitted", "", result.ID
 				} else {
-					status, code = "uncertain", "social_uncertain"
+					status, code = submissionFailure(e)
 				}
 			} else {
 				linked, e := h.instagram(ctx, d.PageID, token)
@@ -295,7 +317,7 @@ func (h *SocialVideoHandler) deliverOne() bool {
 					if e == nil && socialNumeric(result.ID) {
 						status, code, container = "polling", "", result.ID
 					} else {
-						status, code = "uncertain", "social_uncertain"
+						status, code = submissionFailure(e)
 					}
 				} else {
 					if !socialNumeric(container) {
@@ -317,7 +339,7 @@ func (h *SocialVideoHandler) deliverOne() bool {
 						if e == nil && socialNumeric(published.ID) {
 							status, code, external = "published", "", published.ID
 						} else {
-							status, code = "uncertain", "social_uncertain"
+							status, code = submissionFailure(e)
 						}
 					} else {
 						code = "social_instagram_failed"
@@ -430,7 +452,8 @@ func (h *SocialVideoHandler) youtubePublish(ctx context.Context, d models.Social
 	}
 	err = h.provider(ctx, "POST", "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=multipart&part=snippet,status", token, body, ctype, &result)
 	if err != nil || result.ID == "" {
-		return "uncertain", "social_uncertain", ""
+		state, reason := submissionFailure(err)
+		return state, reason, ""
 	}
 	return "submitted", "", result.ID
 }

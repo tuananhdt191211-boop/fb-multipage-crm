@@ -146,25 +146,40 @@ func TestSocialVideoFlow(t *testing.T) {
 		k := r.Method + " " + r.URL.Host + r.URL.Path
 		calls[k]++
 		switch k {
-		case "GET graph.facebook.com/v21.0/111":
+		case "GET graph.facebook.com/v27.0/333":
+			return socialTestJSON(gin.H{"id": "333", "published": true, "status": gin.H{"video_status": "ready"}}), nil
+		case "GET www.googleapis.com/youtube/v3/videos":
+			return socialTestJSON(gin.H{"items": []any{gin.H{"id": "yt-video", "status": gin.H{"privacyStatus": "private", "uploadStatus": "processed"}}}}), nil
+		case "POST open.tiktokapis.com/v2/post/publish/creator_info/query/":
+			return socialTestJSON(gin.H{"error": gin.H{"code": "ok"}, "data": gin.H{"creator_nickname": "Owner", "privacy_level_options": []string{"SELF_ONLY", "PUBLIC_TO_EVERYONE"}, "duet_disabled": true, "max_video_post_duration_sec": 60}}), nil
+		case "POST open.tiktokapis.com/v2/post/publish/video/init/":
+			var post struct {
+				Info   map[string]any    `json:"post_info"`
+				Source map[string]string `json:"source_info"`
+			}
+			if json.NewDecoder(r.Body).Decode(&post) != nil || post.Info["title"] != "Edited caption" || post.Info["disable_duet"] != true || post.Info["brand_organic_toggle"] != true || !strings.HasSuffix(post.Source["video_url"], "-clean.mp4") {
+				t.Error("wrong approved payload")
+			}
+			return socialTestJSON(gin.H{"data": gin.H{"publish_id": "direct-id"}, "error": gin.H{"code": "ok"}}), nil
+		case "GET graph.facebook.com/v27.0/111":
 			return socialTestJSON(map[string]any{"instagram_business_account": map[string]string{"id": "222", "username": "mock_ig"}}), nil
-		case "POST graph-video.facebook.com/v21.0/113/videos":
+		case "POST graph-video.facebook.com/v27.0/113/videos":
 			return nil, fmt.Errorf("simulated network interruption after submission")
-		case "POST graph-video.facebook.com/v21.0/111/videos":
+		case "POST graph-video.facebook.com/v27.0/111/videos":
 			_ = r.ParseForm()
 			if r.Form.Get("file_url") == "" || !strings.Contains(r.Form.Get("description"), "utm_source=facebook") {
 				t.Error("bad Facebook media/caption")
 			}
 			return socialTestJSON(map[string]string{"id": "333"}), nil
-		case "POST graph.facebook.com/v21.0/222/media":
+		case "POST graph.facebook.com/v27.0/222/media":
 			_ = r.ParseForm()
 			if r.Form.Get("media_type") != "REELS" || r.Form.Get("video_url") == "" {
 				t.Error("missing Reels video")
 			}
 			return socialTestJSON(map[string]string{"id": "444"}), nil
-		case "GET graph.facebook.com/v21.0/444":
+		case "GET graph.facebook.com/v27.0/444":
 			return socialTestJSON(map[string]string{"status_code": "FINISHED"}), nil
-		case "POST graph.facebook.com/v21.0/222/media_publish":
+		case "POST graph.facebook.com/v27.0/222/media_publish":
 			_ = r.ParseForm()
 			if r.Form.Get("creation_id") != "444" {
 				t.Error("wrong container")
@@ -181,7 +196,7 @@ func TestSocialVideoFlow(t *testing.T) {
 			}
 			return socialTestJSON(map[string]string{"id": "yt-video"}), nil
 		case "POST open.tiktokapis.com/v2/oauth/token/":
-			return socialTestJSON(map[string]any{"access_token": "tt-access", "refresh_token": "tt-refresh", "open_id": "tt-id", "scope": "video.upload,user.info.basic"}), nil
+			return socialTestJSON(map[string]any{"access_token": "tt-access", "refresh_token": "tt-refresh", "open_id": "tt-id", "scope": "video.upload,user.info.basic,video.publish"}), nil
 		case "GET open.tiktokapis.com/v2/user/info/":
 			return socialTestJSON(map[string]any{"data": map[string]any{"user": map[string]string{"open_id": "tt-id", "display_name": "TikTok test"}}, "error": map[string]string{"code": "ok"}}), nil
 		case "POST open.tiktokapis.com/v2/post/publish/inbox/video/init/":
@@ -191,6 +206,10 @@ func TestSocialVideoFlow(t *testing.T) {
 			}
 			return socialTestJSON(map[string]any{"data": map[string]string{"publish_id": "mock-publish-id"}, "error": map[string]string{"code": "ok"}}), nil
 		case "POST open.tiktokapis.com/v2/post/publish/status/fetch/":
+			b, _ := io.ReadAll(r.Body)
+			if bytes.Contains(b, []byte("direct-id")) {
+				return socialTestJSON(gin.H{"data": gin.H{"status": "PUBLISH_COMPLETE"}, "error": gin.H{"code": "ok"}}), nil
+			}
 			return socialTestJSON(map[string]any{"data": map[string]string{"status": "SEND_TO_USER_INBOX"}, "error": map[string]string{"code": "ok"}}), nil
 		default:
 			t.Errorf("unmocked external request blocked: %s", k)
@@ -226,6 +245,8 @@ func TestSocialVideoFlow(t *testing.T) {
 	g.POST("/instagram", h.InstagramCheck)
 	g.POST("/youtube", h.YouTubeConnect)
 	g.POST("/tiktok", h.TikTokConnect)
+	g.POST("/deliveries/:id/creator", h.Creator)
+	g.POST("/deliveries/:id/publish", h.DirectPublish)
 	g.GET("/runs/:id/download", h.Download)
 	e.r.GET("/yt-callback", h.YouTubeCallback)
 	e.r.GET("/tt-callback", h.TikTokCallback)
@@ -351,8 +372,15 @@ func TestSocialVideoFlow(t *testing.T) {
 			t.Fatalf("%s got %s want %s (%s)", d.Channel, d.Status, want, d.ErrorCode)
 		}
 	}
-	if calls["POST graph-video.facebook.com/v21.0/113/videos"] != 1 || calls["POST graph-video.facebook.com/v21.0/111/videos"] != 1 || calls["POST graph.facebook.com/v21.0/222/media_publish"] != 1 || calls["POST www.googleapis.com/upload/youtube/v3/videos"] != 1 || calls["POST open.tiktokapis.com/v2/post/publish/inbox/video/init/"] != 1 {
+	if calls["POST graph-video.facebook.com/v27.0/113/videos"] != 1 || calls["POST graph-video.facebook.com/v27.0/111/videos"] != 1 || calls["POST graph.facebook.com/v27.0/222/media_publish"] != 1 || calls["POST www.googleapis.com/upload/youtube/v3/videos"] != 1 || calls["POST open.tiktokapis.com/v2/post/publish/inbox/video/init/"] != 1 {
 		t.Fatal("duplicate uploads", calls)
+	}
+	db.Model(&models.SocialVideoDelivery{}).Where("status='submitted'").Update("next_at", time.Now().Add(-time.Minute))
+	h.checkSubmissions()
+	var confirmed int64
+	db.Model(&models.SocialVideoDelivery{}).Where("run_id=? AND ((channel='facebook' AND status='published') OR (channel='youtube' AND status='processed' AND visibility='private'))", r.ID).Count(&confirmed)
+	if confirmed != 2 {
+		t.Fatal("receipt checks", confirmed)
 	}
 	// Second slot advances product cursor, then pause cancels the queued job and deliveries.
 	db.Model(&models.SocialVideoPlan{}).Where("workspace_id=?", ws).Update("next_run_at", time.Now().Add(-time.Second))
@@ -379,5 +407,71 @@ func TestSocialVideoFlow(t *testing.T) {
 	db.First(&j, j.ID)
 	if j.Status != "cancelled" {
 		t.Fatal("queued AI was not cancelled")
+	}
+
+	req.Targets = []socialTarget{{Channel: "tiktok", Direct: true, AccountID: tt.AccountID, Version: tt.Version}}
+	req.Revision = 2
+	call(tok, "PUT", "/social/plan", req, 200)
+	db.Model(&models.SocialVideoPlan{}).Where("workspace_id=?", ws).Update("next_run_at", time.Now().Add(-time.Second))
+	if err := h.enqueue(ws, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var third models.SocialVideoRun
+	db.Where("workspace_id=?", ws).Order("id DESC").First(&third)
+	var directJob models.AgentCampaign
+	db.First(&directJob, third.CampaignID)
+	db.Model(&directJob).Updates(map[string]any{"status": "generating", "attempts": 1, "lease_until": lease})
+	db.First(&directJob, directJob.ID)
+	agent.generate(directJob)
+	if err := h.syncRun(third.ID); err != nil {
+		t.Fatal(err)
+	}
+	var d models.SocialVideoDelivery
+	db.Where("run_id=?", third.ID).First(&d)
+	if d.Status != "review" || h.deliverOne() || d.ReviewURL == "" {
+		t.Fatalf("unapproved Direct Post: %+v", d)
+	}
+	path := fmt.Sprintf("/social/deliveries/%d", d.ID)
+	call(foreign, "POST", path+"/creator", nil, 409)
+	call(tok, "POST", path+"/creator", nil, 200)
+	v := directInput{Caption: "Edited caption", Privacy: "SELF_ONLY", Own: true}
+	call(tok, "POST", path+"/publish", v, 400)
+	v.Consent = true
+	v.Duet = true
+	call(tok, "POST", path+"/publish", v, 400)
+	v.Duet = false
+	v.Paid = true
+	call(tok, "POST", path+"/publish", v, 400)
+	v.Paid = false
+	call(tok, "POST", path+"/publish", v, 202)
+	call(tok, "POST", path+"/publish", v, 409)
+	db.Model(&d).Update("next_at", time.Now().Add(-time.Second))
+	h.deliverOne()
+	db.First(&d, d.ID)
+	if d.Status != "published" || calls["POST open.tiktokapis.com/v2/post/publish/video/init/"] != 1 {
+		t.Fatal(d.Status, calls)
+	}
+}
+
+func TestSocialVideoReceiptSafety(t *testing.T) {
+	if s, _ := submissionFailure(errSocialRejected); s != "failed" {
+		t.Fatal("explicit provider rejection must be visible")
+	}
+	if s, _ := submissionFailure(context.DeadlineExceeded); s != "uncertain" {
+		t.Fatal("ambiguous delivery must never retry")
+	}
+	info := creatorInfo{Privacy: []string{"SELF_ONLY", "PUBLIC_TO_EVERYONE"}, CommentsOff: true}
+	in := directInput{Consent: true, Own: true, Privacy: "SELF_ONLY"}
+	if !in.valid(info) {
+		t.Fatal("valid creator approval")
+	}
+	in.Comment = true
+	if in.valid(info) {
+		t.Fatal("creator disabled comments")
+	}
+	in.Comment = false
+	in.Privacy = "MUTUAL_FOLLOW_FRIENDS"
+	if in.valid(info) {
+		t.Fatal("unavailable visibility")
 	}
 }
