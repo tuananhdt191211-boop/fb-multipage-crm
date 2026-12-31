@@ -1,0 +1,383 @@
+package handlers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os/exec"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"fb-multipage-crm/internal/agents"
+	"fb-multipage-crm/internal/middleware"
+	"fb-multipage-crm/internal/models"
+	"fb-multipage-crm/internal/security"
+	"github.com/gin-gonic/gin"
+)
+
+type socialTestTransport func(*http.Request) (*http.Response, error)
+
+func (f socialTestTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+func socialTestJSON(v any) *http.Response {
+	raw, _ := json.Marshal(v)
+	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(raw))}
+}
+func TestSocialVideoInput(t *testing.T) {
+	now := time.Now()
+	p := socialPlanInput{SiteID: 1, Targets: []socialTarget{{Channel: "facebook", AccountID: "123", PageID: "123"}}, IntervalHours: 24, StartAt: now.Add(time.Minute * 5), Confirm: true}
+	if err := socialCheckInput(p, now); err != nil {
+		t.Fatal(err)
+	}
+	p.Confirm = false
+	if socialCheckInput(p, now) == nil {
+		t.Fatal("unapproved plan")
+	}
+	p.Confirm = true
+	p.Targets = append(p.Targets, p.Targets[0])
+	if socialCheckInput(p, now) == nil {
+		t.Fatal("duplicate target")
+	}
+	p.Targets = p.Targets[:1]
+	p.Targets[0].AccountID = "123?access_token=bad"
+	if socialCheckInput(p, now) == nil {
+		t.Fatal("invalid ID")
+	}
+	p.Targets = []socialTarget{{Channel: "youtube", AccountID: "channel", Version: "version"}}
+	if socialCheckInput(p, now) == nil {
+		t.Fatal("missing YouTube privacy")
+	}
+	p.YouTubePrivacy = "private"
+	p.YouTubeCertified = true
+	if err := socialCheckInput(p, now); err != nil {
+		t.Fatal(err)
+	}
+	p.IntervalHours = 1
+	if socialCheckInput(p, now) == nil {
+		t.Fatal("unbounded frequency")
+	}
+}
+func TestSocialVideoFlow(t *testing.T) {
+	if _, e := exec.LookPath("ffmpeg"); e != nil {
+		t.Skip("FFmpeg required")
+	}
+	e := newTenEnv(t)
+	db := e.db
+	if err := db.AutoMigrate(&models.AgentRuntimeSetting{}, &models.AgentProfile{}, &models.AgentCampaign{}, &models.AgentAudit{}, &models.SocialVideoPlan{}, &models.SocialVideoRun{}, &models.SocialVideoDelivery{}, &models.SocialVideoYouTube{}, &models.SocialVideoTikTok{}, &models.SocialVideoOAuthState{}, &models.BusinessSetting{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, model := range []any{&models.AgentRuntimeSetting{}, &models.AgentProfile{}, &models.AgentCampaign{}, &models.AgentAudit{}, &models.SocialVideoPlan{}, &models.SocialVideoRun{}, &models.SocialVideoDelivery{}, &models.SocialVideoYouTube{}, &models.SocialVideoTikTok{}, &models.SocialVideoOAuthState{}, &models.BusinessSetting{}} {
+		if err := db.Where("1=1").Delete(model).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PAGEPILOT_AGENT_ENABLED", "true")
+	t.Setenv("PAGEPILOT_AGENT_PUBLISH_ENABLED", "true")
+	t.Setenv("PAGEPILOT_AGENTS_EMERGENCY_STOP", "false")
+	t.Setenv("PAGEPILOT_AGENT_AI_MEDIA_ENABLED", "false")
+	t.Setenv("SOCIAL_YOUTUBE_CLIENT_ID", "mock-client")
+	t.Setenv("SOCIAL_YOUTUBE_CLIENT_SECRET", "mock-secret")
+	t.Setenv("SOCIAL_YOUTUBE_REDIRECT_URL", "https://backend.example.test/api/v1/social-video/youtube/callback")
+	t.Setenv("SOCIAL_TIKTOK_CLIENT_KEY", "mock-client")
+	t.Setenv("SOCIAL_TIKTOK_CLIENT_SECRET", "mock-secret")
+	t.Setenv("SOCIAL_TIKTOK_REDIRECT_URL", "https://backend.example.test/api/v1/social-video/tiktok/callback")
+	t.Setenv("SOCIAL_TIKTOK_VERIFIED_PREFIX", "https://cdn.example.test/agent/")
+	_, _ = e.register("Admin", "social-admin@example.test")
+	owner, tok := e.register("Owner", "social-owner@example.test")
+	other, foreign := e.register("Other", "social-other@example.test")
+	ws := uint(owner)
+	cfg := e.cfg
+	cfg.FrontendURL = "https://example.test"
+	cfg.S3Bucket = "bucket"
+	cfg.S3AccessKey = "test"
+	cfg.S3SecretKey = "test"
+	cfg.S3PublicBase = "https://cdn.example.test"
+	var mu sync.Mutex
+	assets := map[string][]byte{}
+	store := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !strings.HasPrefix(r.URL.Path, "/bucket/agent/") {
+			t.Errorf("unexpected storage URI: %s", r.URL.Path)
+			w.WriteHeader(400)
+			return
+		}
+		switch r.Method {
+		case "PUT":
+			b, _ := io.ReadAll(r.Body)
+			assets[r.URL.Path] = b
+			w.WriteHeader(200)
+		case "GET":
+			b := assets[r.URL.Path]
+			if b == nil {
+				w.WriteHeader(404)
+				return
+			}
+			_, _ = w.Write(b)
+		default:
+			w.WriteHeader(400)
+		}
+	}))
+	defer store.Close()
+	cfg.S3Endpoint = store.URL
+	draft := agents.Draft{Description: "Sản phẩm thử", SEOTitle: "Sản phẩm", SEODescription: "Xem chi tiết", Posts: []string{"Xem sản phẩm thử"}, FAQ: []agents.FAQ{{Question: "Xem ở đâu?", Answer: "Trên website"}}, VideoScript: "Xem sản phẩm"}
+	draftRaw, _ := json.Marshal(draft)
+	t.Setenv("AI_BASE_URL", "https://ai.example.test/v1")
+	t.Setenv("AI_API_KEY", "mock-key")
+	t.Setenv("AI_MODEL", "mock-model")
+	_ = db.Exec("DELETE FROM system_ai_configs").Error
+	ai := &AIHandler{DB: db, Cfg: cfg, HTTPClient: &http.Client{Transport: socialTestTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "ai.example.test" || r.Method != "POST" {
+			t.Errorf("unexpected AI request: %s", r.URL)
+			return nil, fmt.Errorf("blocked")
+		}
+		return socialTestJSON(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(draftRaw)}}}}), nil
+	})}}
+	agent := &AgentHandler{DB: db, Cfg: cfg, AI: ai, ready: true, wake: newWaker()}
+	h := &SocialVideoHandler{Agent: agent, DB: db, ready: true, wake: newWaker()}
+	calls := map[string]int{}
+	h.HTTP = &http.Client{Transport: socialTestTransport(func(r *http.Request) (*http.Response, error) {
+		k := r.Method + " " + r.URL.Host + r.URL.Path
+		calls[k]++
+		switch k {
+		case "GET graph.facebook.com/v21.0/111":
+			return socialTestJSON(map[string]any{"instagram_business_account": map[string]string{"id": "222", "username": "mock_ig"}}), nil
+		case "POST graph-video.facebook.com/v21.0/113/videos":
+			return nil, fmt.Errorf("simulated network interruption after submission")
+		case "POST graph-video.facebook.com/v21.0/111/videos":
+			_ = r.ParseForm()
+			if r.Form.Get("file_url") == "" || !strings.Contains(r.Form.Get("description"), "utm_source=facebook") {
+				t.Error("bad Facebook media/caption")
+			}
+			return socialTestJSON(map[string]string{"id": "333"}), nil
+		case "POST graph.facebook.com/v21.0/222/media":
+			_ = r.ParseForm()
+			if r.Form.Get("media_type") != "REELS" || r.Form.Get("video_url") == "" {
+				t.Error("missing Reels video")
+			}
+			return socialTestJSON(map[string]string{"id": "444"}), nil
+		case "GET graph.facebook.com/v21.0/444":
+			return socialTestJSON(map[string]string{"status_code": "FINISHED"}), nil
+		case "POST graph.facebook.com/v21.0/222/media_publish":
+			_ = r.ParseForm()
+			if r.Form.Get("creation_id") != "444" {
+				t.Error("wrong container")
+			}
+			return socialTestJSON(map[string]string{"id": "555"}), nil
+		case "POST oauth2.googleapis.com/token":
+			return socialTestJSON(map[string]any{"access_token": "yt-access", "refresh_token": "yt-refresh", "token_type": "Bearer", "expires_in": 3600}), nil
+		case "GET www.googleapis.com/youtube/v3/channels":
+			return socialTestJSON(map[string]any{"items": []any{map[string]any{"id": "UC_mock", "snippet": map[string]string{"title": "YouTube test"}}}}), nil
+		case "POST www.googleapis.com/upload/youtube/v3/videos":
+			b, _ := io.ReadAll(r.Body)
+			if !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/related;") || !bytes.Contains(b, []byte(`"privacyStatus":"private"`)) || !bytes.Contains(b, []byte("ftyp")) {
+				t.Error("invalid YouTube multipart")
+			}
+			return socialTestJSON(map[string]string{"id": "yt-video"}), nil
+		case "POST open.tiktokapis.com/v2/oauth/token/":
+			return socialTestJSON(map[string]any{"access_token": "tt-access", "refresh_token": "tt-refresh", "open_id": "tt-id", "scope": "video.upload,user.info.basic"}), nil
+		case "GET open.tiktokapis.com/v2/user/info/":
+			return socialTestJSON(map[string]any{"data": map[string]any{"user": map[string]string{"open_id": "tt-id", "display_name": "TikTok test"}}, "error": map[string]string{"code": "ok"}}), nil
+		case "POST open.tiktokapis.com/v2/post/publish/inbox/video/init/":
+			b, _ := io.ReadAll(r.Body)
+			if !bytes.Contains(b, []byte("PULL_FROM_URL")) || !bytes.Contains(b, []byte("https://cdn.example.test/agent/")) {
+				t.Error("bad TikTok draft request")
+			}
+			return socialTestJSON(map[string]any{"data": map[string]string{"publish_id": "mock-publish-id"}, "error": map[string]string{"code": "ok"}}), nil
+		case "POST open.tiktokapis.com/v2/post/publish/status/fetch/":
+			return socialTestJSON(map[string]any{"data": map[string]string{"status": "SEND_TO_USER_INBOX"}, "error": map[string]string{"code": "ok"}}), nil
+		default:
+			t.Errorf("unmocked external request blocked: %s", k)
+			return nil, fmt.Errorf("blocked")
+		}
+	})}
+	mk := func(v any) {
+		t.Helper()
+		if err := db.Create(v).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk(&models.AgentProfile{WorkspaceID: ws, Enabled: true})
+	s := models.Storefront{UserID: ws, Slug: "social-shop", SiteTitle: "Social shop", IsPublished: true}
+	mk(&s)
+	sf2 := models.Storefront{UserID: uint(other), Slug: "foreign-shop", SiteTitle: "Foreign", IsPublished: true}
+	mk(&sf2)
+	photo := SiteMedia{UserID: ws, StorefrontID: s.ID, Kind: "image", FileName: "product.png", ContentType: "image/png", Size: int64(len(tinyPNG)), Data: tinyPNG, Width: 1, Height: 1}
+	mk(&photo)
+	p1 := models.Product{UserID: ws, StorefrontID: s.ID, Name: "Product one", Stock: 1, IsActive: true, ImageURL: fmt.Sprintf("https://example.test/api/v1/storefront/media/%d", photo.ID)}
+	mk(&p1)
+	p2 := models.Product{UserID: ws, StorefrontID: s.ID, Name: "Product two", Stock: 2, IsActive: true, ImageURL: p1.ImageURL}
+	mk(&p2)
+	mk(&models.Product{UserID: ws, StorefrontID: s.ID, Name: "No stock", Stock: 0, IsActive: true, ImageURL: p1.ImageURL})
+	enc, _ := security.EncryptSecret("mock-page-token", cfg.JWTSecret)
+	mk(&models.FacebookPage{WorkspaceID: ws, PageID: "111", Name: "Mock page", IsConnected: true, EncryptedPageToken: enc})
+	mk(&models.FacebookPage{WorkspaceID: ws, PageID: "113", Name: "Mock uncertain page", IsConnected: true, EncryptedPageToken: enc})
+	mk(&models.FacebookPage{WorkspaceID: uint(other), PageID: "999", Name: "Foreign", IsConnected: true, EncryptedPageToken: enc})
+	g := e.r.Group("/social", middleware.JWTAuth(cfg.JWTSecret), middleware.Tenancy(db, true), middleware.OwnerOnly(), middleware.RequireFeature(models.FeaturePosts))
+	g.GET("", h.Dashboard)
+	g.PUT("/plan", h.Save)
+	g.POST("/pause", h.Pause)
+	g.POST("/instagram", h.InstagramCheck)
+	g.POST("/youtube", h.YouTubeConnect)
+	g.POST("/tiktok", h.TikTokConnect)
+	g.GET("/runs/:id/download", h.Download)
+	e.r.GET("/yt-callback", h.YouTubeCallback)
+	e.r.GET("/tt-callback", h.TikTokCallback)
+	call := func(token, method, path string, body any, want int) map[string]any {
+		t.Helper()
+		code, res := e.call(token, method, path, body)
+		if code != want {
+			t.Fatalf("%s %s got %d want %d: %v", method, path, code, want, res)
+		}
+		return res
+	}
+	call(tok, "POST", "/social/instagram", gin.H{"page_id": "999"}, 409)
+	call(tok, "POST", "/social/instagram", gin.H{"page_id": "111"}, 200)
+	for _, channel := range []string{"youtube", "tiktok"} {
+		out := call(tok, "POST", "/social/"+channel, nil, 200)
+		u, _ := url.Parse(out["url"].(string))
+		state := u.Query().Get("state")
+		path := "/yt-callback"
+		if channel == "tiktok" {
+			path = "/tt-callback"
+		}
+		request := httptest.NewRequest("GET", path+"?code=mock&state="+url.QueryEscape(state), nil)
+		w := httptest.NewRecorder()
+		e.r.ServeHTTP(w, request)
+		if w.Code != 303 || !strings.Contains(w.Header().Get("Location"), "connected") {
+			t.Fatalf("OAuth %s: %d %s", channel, w.Code, w.Header().Get("Location"))
+		}
+		w = httptest.NewRecorder()
+		e.r.ServeHTTP(w, request)
+		if !strings.Contains(w.Header().Get("Location"), "error") {
+			t.Fatal("replayed state")
+		}
+	}
+	var yt models.SocialVideoYouTube
+	var tt models.SocialVideoTikTok
+	if err := db.First(&yt, "workspace_id=?", ws).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.First(&tt, "workspace_id=?", ws).Error; err != nil {
+		t.Fatal(err)
+	}
+	if yt.EncryptedRefresh == "yt-refresh" || tt.EncryptedRefresh == "tt-refresh" {
+		t.Fatal("credentials not encrypted")
+	}
+	targets := []socialTarget{{Channel: "facebook", PageID: "111", AccountID: "111"}, {Channel: "facebook", PageID: "113", AccountID: "113"}, {Channel: "instagram", PageID: "111", AccountID: "222"}, {Channel: "youtube", AccountID: yt.ChannelID, Version: yt.Version}, {Channel: "tiktok", AccountID: tt.AccountID, Version: tt.Version}}
+	req := socialPlanInput{SiteID: s.ID, Targets: targets, IntervalHours: 24, StartAt: time.Now().Add(2 * time.Minute), Confirm: true, YouTubePrivacy: "private", YouTubeCertified: true}
+	noConsent := req
+	noConsent.Confirm = false
+	call(tok, "PUT", "/social/plan", noConsent, 400)
+	noTenant := req
+	noTenant.SiteID = sf2.ID
+	call(tok, "PUT", "/social/plan", noTenant, 404)
+	call(tok, "PUT", "/social/plan", req, 200)
+	call(tok, "PUT", "/social/plan", req, 409)
+	plan, _ := socialReadPlan(db, ws)
+	if !plan.Enabled || plan.Revision != 1 {
+		t.Fatal("plan not approved")
+	}
+	// Move the clock to the planned slot without sleeping. Two concurrent scans must not duplicate a campaign.
+	now := time.Now().Add(-time.Second)
+	db.Model(&plan).Update("next_run_at", now)
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if er := h.enqueue(ws, time.Now()); er != nil {
+				t.Errorf("enqueue: %v", er)
+			}
+		}()
+	}
+	wg.Wait()
+	var runs []models.SocialVideoRun
+	db.Where("workspace_id=?", ws).Find(&runs)
+	if len(runs) != 1 {
+		t.Fatalf("duplicate or missing run: %d", len(runs))
+	}
+	r := runs[0]
+	var j models.AgentCampaign
+	db.First(&j, r.CampaignID)
+	if j.ProductID != p1.ID {
+		t.Fatal("wrong product rotation")
+	}
+	lease := time.Now().Add(4 * time.Minute)
+	db.Model(&j).Updates(map[string]any{"status": "generating", "attempts": 1, "lease_until": lease})
+	db.First(&j, j.ID)
+	agent.generate(j)
+	db.First(&j, j.ID)
+	if j.Status != "ready" || !readAgentCreative(j.CreativeJSON).BusinessVideo {
+		t.Fatalf("generation failed %s %s %+v", j.Status, j.ErrorCode, readAgentCreative(j.CreativeJSON))
+	}
+	if err := h.syncRun(r.ID); err != nil {
+		t.Fatal(err)
+	}
+	db.First(&r, r.ID)
+	if r.VideoURL == "" || r.Caption == "" || r.Status != "ready" {
+		t.Fatal("run not ready")
+	}
+	b, err := h.videoBytes(context.Background(), r)
+	if err != nil || !bytes.Contains(b, []byte("ftyp")) {
+		t.Fatal("missing MP4", err)
+	}
+	// Foreign workspace cannot see/download this run or resolve its token.
+	call(foreign, "GET", fmt.Sprintf("/social/runs/%d/download", r.ID), nil, 404)
+	out := call(foreign, "GET", "/social", nil, 200)
+	if len(out["runs"].([]any)) != 0 {
+		t.Fatal("tenant data leak")
+	}
+	for i := 0; i < 12; i++ {
+		db.Model(&models.SocialVideoDelivery{}).Where("status=?", "polling").Update("next_at", time.Now().Add(-time.Second))
+		if !h.deliverOne() {
+			break
+		}
+	}
+	var ds []models.SocialVideoDelivery
+	db.Where("run_id=?", r.ID).Find(&ds)
+	for _, d := range ds {
+		want := map[string]string{"facebook": "submitted", "youtube": "submitted", "instagram": "published", "tiktok": "draft_sent"}[d.Channel]
+		if d.AccountID == "113" {
+			want = "uncertain"
+		}
+		if d.Status != want {
+			t.Fatalf("%s got %s want %s (%s)", d.Channel, d.Status, want, d.ErrorCode)
+		}
+	}
+	if calls["POST graph-video.facebook.com/v21.0/113/videos"] != 1 || calls["POST graph-video.facebook.com/v21.0/111/videos"] != 1 || calls["POST graph.facebook.com/v21.0/222/media_publish"] != 1 || calls["POST www.googleapis.com/upload/youtube/v3/videos"] != 1 || calls["POST open.tiktokapis.com/v2/post/publish/inbox/video/init/"] != 1 {
+		t.Fatal("duplicate uploads", calls)
+	}
+	// Second slot advances product cursor, then pause cancels the queued job and deliveries.
+	db.Model(&models.SocialVideoPlan{}).Where("workspace_id=?", ws).Update("next_run_at", time.Now().Add(-time.Second))
+	if err := h.enqueue(ws, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var second models.SocialVideoRun
+	db.Where("workspace_id=?", ws).Order("id DESC").First(&second)
+	if second.ID == r.ID {
+		t.Fatal("second slot absent")
+	}
+	j = models.AgentCampaign{}
+	if err := db.First(&j, second.CampaignID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if j.ProductID != p2.ID {
+		t.Fatal("rotation failed")
+	}
+	call(tok, "POST", "/social/pause", nil, 200)
+	db.First(&second, second.ID)
+	if second.Status != "cancelled" || h.deliverOne() {
+		t.Fatal("pause leaked submission")
+	}
+	db.First(&j, j.ID)
+	if j.Status != "cancelled" {
+		t.Fatal("queued AI was not cancelled")
+	}
+}

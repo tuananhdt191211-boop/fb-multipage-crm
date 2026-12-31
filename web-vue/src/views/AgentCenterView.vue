@@ -285,6 +285,7 @@ onUnmounted(() => { stopped = true; if (timer) clearInterval(timer) })
     <header class="mb-6 flex flex-wrap items-center justify-between gap-3">
       <div><router-link to="/" class="text-sm text-slate-500 hover:underline">← Tổng quan</router-link><h1 class="mt-2 text-2xl font-extrabold">AI Agent</h1><p class="mt-1 text-sm text-slate-500">Tạo chiến dịch sản phẩm với nội dung, ảnh, video và lịch đăng sau khi duyệt.</p></div>
       <div class="flex flex-wrap items-center gap-3">
+        <router-link v-if="auth.can('posts')" to="/agents/social-video" class="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white">Video Autopilot</router-link>
         <router-link to="/agents/business" class="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white">AI Business OS</router-link>
         <router-link to="/agents/workflow" class="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700">Quy trình AI Agent</router-link>
         <router-link :to="{ name: 'guide', query: { topic: 'agents' } }" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-50">Hướng dẫn sử dụng</router-link>

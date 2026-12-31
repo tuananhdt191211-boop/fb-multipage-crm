@@ -119,6 +119,7 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	agentRuntime := handlers.NewAgentRuntimeHandler(db)
 	agentHandler := handlers.NewAgentHandler(db, cfg, aiHandler)
     businessHandler := handlers.NewBusinessHandler(agentHandler)
+    socialVideoHandler := handlers.NewSocialVideoHandler(agentHandler)
  storefrontHandler.Agent = agentHandler
  salesAgentHandler := handlers.NewSalesAgentHandler(db,cfg,agentHandler,inboxHandler)
  webhookHandler.Sales = salesAgentHandler
@@ -267,6 +268,8 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	r.POST("/api/v1/webhook/facebook", webhookHandler.HandleWebhook)
 
 	// Route công khai (không cần đăng nhập trước)
+	r.GET("/api/v1/social-video/youtube/callback", socialVideoHandler.YouTubeCallback)
+ r.GET("/api/v1/social-video/tiktok/callback", socialVideoHandler.TikTokCallback)
 	authPublic := r.Group("/api/v1/auth")
 	{
 		authPublic.POST("/register", authHandler.Register)
@@ -311,6 +314,16 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	agentGroup := r.Group("/api/v1/agents", jwt, tenant, middleware.OwnerOnly(), middleware.RequireFeature(models.FeatureAgents), middleware.RequireFeature(models.FeatureSites), middleware.RequireFeature(models.FeatureAI))
 	{
 		agentGroup.GET("/profile", agentHandler.Profile)
+        social := agentGroup.Group("/social-video", middleware.RequireFeature(models.FeaturePosts))
+        social.GET("", socialVideoHandler.Dashboard)
+        social.PUT("/plan", socialVideoHandler.Save)
+        social.POST("/pause", socialVideoHandler.Pause)
+        social.POST("/instagram/check", socialVideoHandler.InstagramCheck)
+        social.POST("/youtube/connect", socialVideoHandler.YouTubeConnect)
+        social.POST("/youtube/disconnect", socialVideoHandler.YouTubeDisconnect)
+ social.POST("/tiktok/connect", socialVideoHandler.TikTokConnect)
+ social.POST("/tiktok/disconnect", socialVideoHandler.TikTokDisconnect)
+        social.GET("/runs/:id/download", socialVideoHandler.Download)
         agentGroup.GET("/business", businessHandler.Dashboard)
         agentGroup.PUT("/business", businessHandler.Save)
         agentGroup.GET("/business/site/:id", businessHandler.Snapshot)

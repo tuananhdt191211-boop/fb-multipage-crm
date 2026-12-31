@@ -265,6 +265,9 @@ func (h *AgentHandler) buildCreative(ctx context.Context, job models.AgentCampai
     if voiced,e:=h.businessVoice(ctx,job,task,script,path,dir);e==nil{path=voiced;v.Narrated=true}else{v.VoiceWarning="business_voice_unavailable"}
    }
   }
+ }else if strings.HasPrefix(job.RequestKey,socialPrefix) {
+ path,_,err=renderBusinessVideo(ctx,photos,dir,"9:16",p.Name)
+ if err==nil {v.BusinessVideo=true}
  }else{path,err=renderCreativeVideo(ctx,photos,dir)}
 	if err != nil {
 		v.Warning = "creative_video_failed"

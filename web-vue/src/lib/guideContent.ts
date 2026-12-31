@@ -274,6 +274,38 @@ export const guideTopics: GuideTopic[] = [
     ]
   },
   {
+    "id": "social-video",
+    "title": "Video Autopilot đa kênh",
+    "summary": "Tự tạo video sản phẩm và gửi theo lịch được chủ workspace duyệt một lần.",
+    "blocks": [
+      {
+        "title": "Thiết lập và duyệt lịch",
+        "steps": [
+          "Mở AI Agent → Video Autopilot. Bật Agent và quyền đăng thật trong cài đặt AI Agent, kiểm tra kho video R2/S3 và FFmpeg.",
+          "Chọn website đã xuất bản, tất cả hoặc từng sản phẩm, tần suất và giờ bắt đầu. Agent luân phiên một sản phẩm còn hàng có ảnh mỗi lượt.",
+          "Chọn Fanpage, kiểm tra Instagram liên kết, kết nối YouTube hoặc TikTok nếu máy chủ đã được cấu hình OAuth. Chọn quyền riêng tư YouTube và xác nhận nội dung.",
+          "Duyệt kế hoạch một lần để tự tạo và gửi video. Chọn Tạm dừng để hủy lượt chưa gửi."
+        ]
+      },
+      {
+        "title": "Theo dõi và xử lý kết quả",
+        "steps": [
+          "Xem video, caption và trạng thái từng kênh. Trạng thái nền tảng đã nhận video chưa chắc đã công khai. Nếu không rõ kết quả, kiểm tra trực tiếp trước khi đăng lại.",
+          "TikTok nhận bản nháp nếu đã cấp quyền Upload; mở ứng dụng TikTok để hoàn tất đăng. Nếu chưa kết nối API, tải MP4, sao chép caption và đăng thủ công."
+        ],
+        "note": "Lịch chạy cần máy chủ hoạt động liên tục; Agent bỏ qua lượt quá hạn và không đăng bù hàng loạt. Video AI có thể phát sinh chi phí và sai khác ảnh sản phẩm."
+      }
+    ],
+    "links": [
+      {
+        "path": "/agents/social-video",
+        "label": "Mở Video Autopilot",
+        "feature": "agents",
+        "owner": true
+      }
+    ]
+  },
+  {
     "id": "catalog",
     "title": "Xử lý nhiều sản phẩm",
     "summary": "Dùng hàng đợi bền vững để lưu và xử lý nhiều sản phẩm theo hạn mức AI hiện có.",
