@@ -20,6 +20,7 @@ import (
 const socialPrefix = "social-video-"
 
 type socialTarget struct {
+	Direct      bool   `json:"direct,omitempty"`
 	Channel     string `json:"channel"`
 	AccountID   string `json:"account_id"`
 	AccountName string `json:"account_name"`
@@ -145,7 +146,13 @@ func socialCheckInput(req socialPlanInput, now time.Time) error {
 	}
 	keys := map[string]bool{}
 	for _, t := range req.Targets {
+		if t.Direct && (t.Channel != "tiktok" || t.AccountID == "export") {
+			return ae(400, "social_invalid_target")
+		}
 		k := t.Channel + ":" + t.AccountID
+		if t.Channel == "tiktok" {
+			k = t.Channel
+		}
 		if keys[k] {
 			return ae(400, "social_invalid_plan")
 		}
@@ -265,7 +272,7 @@ func socialCancelPending(tx *gorm.DB, ws uint) error {
 	if err := tx.Model(&models.SocialVideoRun{}).Where("workspace_id=? AND status=? ", ws, "generating").Update("status", "cancelled").Error; err != nil {
 		return err
 	}
-	if err := tx.Model(&models.SocialVideoDelivery{}).Where("workspace_id=? AND status IN ?", ws, []string{"pending", "polling", "waiting"}).Update("status", "cancelled").Error; err != nil {
+	if err := tx.Model(&models.SocialVideoDelivery{}).Where("workspace_id=? AND status IN ?", ws, []string{"pending", "polling", "waiting", "review"}).Update("status", "cancelled").Error; err != nil {
 		return err
 	}
 	return tx.Model(&models.AgentCampaign{}).Where("workspace_id=? AND request_key LIKE ? AND status IN ?", ws, socialPrefix+"%", []string{"queued", "generating"}).Updates(map[string]any{"status": "cancelled", "lease_until": nil}).Error
@@ -343,6 +350,16 @@ func (h *SocialVideoHandler) enqueue(ws uint, now time.Time) error {
 		skip := func(code string) error { p.LastError = code; return tx.Save(&p).Error }
 		if now.Sub(slot) > time.Hour {
 			return skip("social_missed_slot")
+		}
+		available := false
+		for _, t := range socialTargets(p) {
+			if socialTargetStillConnected(tx, ws, t) {
+				available = true
+				break
+			}
+		}
+		if !available {
+			return skip("social_target_unavailable")
 		}
 		if !h.mediaReady() || (p.Generative && !h.Agent.generativeAvailable()) {
 			return skip("social_media_unavailable")
@@ -424,7 +441,7 @@ func (h *SocialVideoHandler) enqueue(ws uint, now time.Time) error {
 			return err
 		}
 		for _, t := range socialTargets(p) {
-			d := models.SocialVideoDelivery{WorkspaceID: ws, RunID: r.ID, Channel: t.Channel, AccountID: t.AccountID, AccountName: t.AccountName, PageID: t.PageID, ConnectionVersion: t.Version, Status: "waiting"}
+			d := models.SocialVideoDelivery{WorkspaceID: ws, RunID: r.ID, Channel: t.Channel, AccountID: t.AccountID, AccountName: t.AccountName, PageID: t.PageID, ConnectionVersion: t.Version, Direct: t.Direct, Status: "waiting"}
 			if err = tx.Create(&d).Error; err != nil {
 				return err
 			}
@@ -488,6 +505,20 @@ func (h *SocialVideoHandler) syncRun(id uint) error {
 		if err = tx.Model(&models.SocialVideoDelivery{}).Where("run_id=? AND workspace_id=? AND status=? AND channel=? AND account_id=?", r.ID, r.WorkspaceID, "waiting", "tiktok", "export").Update("status", "export_ready").Error; err != nil {
 			return err
 		}
+		tt := tx.Model(&models.SocialVideoDelivery{}).Where("run_id=? AND workspace_id=? AND status=? AND channel=?", r.ID, r.WorkspaceID, "waiting", "tiktok")
+		media := v.TikTokURL
+		if v.AIVideo {
+			media = v.VideoURL
+		}
+		if agentMediaURL(media) == "" {
+			if err = tt.Updates(map[string]any{"status": "failed", "error_code": "social_video_missing"}).Error; err != nil {
+				return err
+			}
+		} else {
+			if err = tt.Updates(map[string]any{"review_url": media, "status": gorm.Expr("CASE WHEN direct THEN 'review' ELSE 'pending' END"), "next_at": time.Now()}).Error; err != nil {
+				return err
+			}
+		}
 		return tx.Model(&models.SocialVideoDelivery{}).Where("run_id=? AND workspace_id=? AND status=?", r.ID, r.WorkspaceID, "waiting").Updates(map[string]any{"status": "pending", "next_at": time.Now()}).Error
 	})
 }
@@ -511,6 +542,8 @@ func (h *SocialVideoHandler) runWorker() {
 					_ = h.syncRun(r.ID)
 				}
 			}
+			h.DB.Model(&models.SocialVideoDelivery{}).Where("status='review' AND run_id IN (?)", h.DB.Model(&models.SocialVideoRun{}).Select("id").Where("slot<?", now.Add(-7*24*time.Hour))).Updates(map[string]any{"status": "cancelled", "error_code": "social_paused_or_stale"})
+			h.checkSubmissions()
 			for i := 0; i < 5; i++ {
 				if !h.deliverOne() {
 					break

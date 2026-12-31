@@ -29,6 +29,7 @@ import (
 )
 
 type agentCreative struct {
+ TikTokURL string `json:"tiktok_url,omitempty"`
 	ImageURL       string `json:"image_url,omitempty"`
 	VideoURL       string `json:"video_url,omitempty"`
 	ImageGenerated bool   `json:"image_generated"`
@@ -294,7 +295,18 @@ func (h *AgentHandler) buildCreative(ctx context.Context, job models.AgentCampai
 	}
 	v.VideoURL = store.PublicURL(key)
 	v.VideoGenerated = true
-	keys = append(keys, key)
+ keys = append(keys, key)
+ if strings.HasPrefix(job.RequestKey,socialPrefix) && !h.paused(job) {
+  var n int64
+  if h.DB.Table("social_video_deliveries AS d").Joins("JOIN social_video_runs AS r ON r.id=d.run_id AND r.workspace_id=d.workspace_id").Where("r.campaign_id=? AND r.workspace_id=? AND d.channel=? AND d.account_id<>?",job.ID,job.WorkspaceID,"tiktok","export").Count(&n).Error==nil && n>0 {
+   if path,e:=renderCreativeVideo(ctx,photos,dir);e==nil{
+    if data,e:=os.ReadFile(path);e==nil && !h.paused(job){
+     k:=prefix+"-clean.mp4"
+     if store.Put(ctx,k,"video/mp4",bytes.NewReader(data),int64(len(data)))==nil {v.TikTokURL=store.PublicURL(k);keys=append(keys,k)}
+    }
+   }
+  }
+ }
 	return v, keys
 }
 

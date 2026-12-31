@@ -322,6 +322,8 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
         social.POST("/youtube/connect", socialVideoHandler.YouTubeConnect)
         social.POST("/youtube/disconnect", socialVideoHandler.YouTubeDisconnect)
  social.POST("/tiktok/connect", socialVideoHandler.TikTokConnect)
+        social.POST("/deliveries/:id/creator", socialVideoHandler.Creator)
+        social.POST("/deliveries/:id/publish", socialVideoHandler.DirectPublish)
  social.POST("/tiktok/disconnect", socialVideoHandler.TikTokDisconnect)
         social.GET("/runs/:id/download", socialVideoHandler.Download)
         agentGroup.GET("/business", businessHandler.Dashboard)

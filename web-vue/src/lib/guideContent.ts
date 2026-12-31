@@ -291,6 +291,7 @@ export const guideTopics: GuideTopic[] = [
         "title": "Theo dõi và xử lý kết quả",
         "steps": [
           "Xem video, caption và trạng thái từng kênh. Trạng thái nền tảng đã nhận video chưa chắc đã công khai. Nếu không rõ kết quả, kiểm tra trực tiếp trước khi đăng lại.",
+          "Muốn đăng ngay trong PagePilot, chọn Cấp quyền đăng trực tiếp rồi duyệt lại kế hoạch. Trong 7 ngày, mở lịch sử → Xem và đăng TikTok, kiểm tra video, sửa caption, chọn quyền riêng tư và xác nhận nội dung thương mại.",
           "TikTok nhận bản nháp nếu đã cấp quyền Upload; mở ứng dụng TikTok để hoàn tất đăng. Nếu chưa kết nối API, tải MP4, sao chép caption và đăng thủ công."
         ],
         "note": "Lịch chạy cần máy chủ hoạt động liên tục; Agent bỏ qua lượt quá hạn và không đăng bù hàng loạt. Video AI có thể phát sinh chi phí và sai khác ảnh sản phẩm."

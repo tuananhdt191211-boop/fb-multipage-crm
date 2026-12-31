@@ -37,6 +37,12 @@ type SocialVideoRun struct {
 }
 
 type SocialVideoDelivery struct {
+	Direct       bool   `json:"direct"`
+	ReviewURL    string `gorm:"type:text" json:"review_url,omitempty"`
+	FinalCaption string `gorm:"type:text" json:"final_caption,omitempty"`
+	Visibility   string `json:"visibility,omitempty"`
+	Checks       int    `json:"-"`
+
 	ID                uint       `gorm:"primaryKey" json:"id"`
 	WorkspaceID       uint       `gorm:"index;not null" json:"-"`
 	RunID             uint       `gorm:"index;not null" json:"run_id"`
@@ -75,6 +81,8 @@ type SocialVideoOAuthState struct {
 
 // TikTok Upload sends a draft to a user's inbox, not a public post.
 type SocialVideoTikTok struct {
+	CanPublish       bool      `json:"can_publish"`
+	CanUpload        bool      `json:"can_upload"`
 	WorkspaceID      uint      `gorm:"primaryKey;autoIncrement:false" json:"-"`
 	AccountID        string    `gorm:"size:128" json:"account_id"`
 	AccountName      string    `gorm:"size:255" json:"account_name"`
