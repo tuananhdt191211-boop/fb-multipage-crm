@@ -50,8 +50,8 @@ func (h *BroadcastHandler) DiagnosePage(c *gin.Context) {
 		{"messenger", "platform=messenger&fields=id,updated_time,participants,senders&limit=5"},
 		{"mac_dinh", "fields=id,updated_time,participants,senders,messages.limit(3){from}&limit=5"},
 	} {
-		u := fmt.Sprintf("https://graph.facebook.com/v21.0/%s/conversations?%s&access_token=%s",
-			url.PathEscape(pageID), variant.query, url.QueryEscape(token))
+		u := fmt.Sprintf("https://graph.facebook.com/%s/%s/conversations?%s&access_token=%s",
+			h.graphVersion(), url.PathEscape(pageID), variant.query, url.QueryEscape(token))
 		r, reqErr := h.HTTPClient.Get(u)
 		if reqErr != nil {
 			tries = append(tries, gin.H{"cach": variant.name, "loi": "Lỗi mạng khi gọi Meta"})

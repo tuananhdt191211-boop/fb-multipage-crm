@@ -50,6 +50,7 @@ interface Campaign {
   total_recipients: number
   sent_count: number
   failed_count: number
+  failures?: { code: number; reason: string; count: number }[]
   created_at: string
   attachments?: MediaAttachment[]
   delivery_mode?: string
@@ -92,7 +93,7 @@ const form = ref({
     'Hello {{full_name}}, bên mình gửi thông tin hỗ trợ dành cho khách hàng của shop. Bạn cần tư vấn thêm cứ phản hồi tin nhắn này nha!'
   ],
   target_mode: 'all',
-  out_of_window_tag: 'HUMAN_AGENT',
+  out_of_window_tag: 'NONE',
   cooldown_days: 0,
   max_recipients: 200,
   min_delay_sec: 4,
@@ -205,10 +206,22 @@ function formatTargetMode(mode?: string): string {
   return 'Tất cả khách (trong & quá 24h)'
 }
 
-function getProgressPercent(c: Campaign): number {
-  if (!c.total_recipients || c.total_recipients <= 0) return 0
-  const done = (c.sent_count || 0) + (c.failed_count || 0)
-  return Math.min(100, Math.round((done / c.total_recipients) * 100))
+const failureHints: Record<string,string> = {
+  window: 'Ngoài thời hạn trả lời. Chờ khách nhắn lại hoặc dùng Marketing Messages nếu khách đã đăng ký.',
+  permission: 'Kiểm tra quyền nhắn tin của ứng dụng và Fanpage. Mã này cũng có thể liên quan đến thời hạn trả lời.',
+  token: 'Kết nối lại Fanpage và kiểm tra quyền nhắn tin trước khi tiếp tục.',
+  recipient: 'Kiểm tra khách còn nhận được tin từ Trang và đồng bộ lại hộp thư.',
+  consent: 'Khách đã dừng nhận tin, chưa đến hạn hoặc không còn đủ điều kiện.',
+  tag: 'Meta từ chối thẻ gửi tin. Không dùng thẻ hỗ trợ để gửi quảng cáo.',
+  rate: 'Meta giới hạn tốc độ. Tạm dừng và kiểm tra hạn mức.',
+  parameter: 'Kiểm tra định dạng tin, tệp đính kèm và người nhận.',
+  missing: 'Kiểm tra kết nối Fanpage và đồng bộ lại hội thoại.',
+  unconfirmed: 'Chưa có xác nhận. Kiểm tra hộp thư trước khi gửi lại để tránh trùng tin.',
+  unknown: 'Không xác định được nguyên nhân. Kiểm tra kết nối và quyền gửi của Fanpage.'
+}
+
+function getProgressPercent(c: Campaign, count: number): number {
+  return c.total_recipients > 0 ? Math.min(100, count * 100 / c.total_recipients) : 0
 }
 
 function openMediaPicker() {
@@ -596,7 +609,7 @@ onUnmounted(() => {
                 :disabled="form.target_mode === 'within_24h' || isMarketing"
                 class="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2.5 text-xs font-semibold !text-slate-800 disabled:bg-slate-100 disabled:text-slate-400 transition focus:border-emerald-500 focus:bg-white focus:outline-none"
               >
-                <option value="HUMAN_AGENT">HUMAN_AGENT (Hỗ trợ CSKH)</option>
+                <option value="NONE">Không dùng thẻ tự động</option>
                 <option value="POST_PURCHASE_UPDATE">POST_PURCHASE_UPDATE (Sau mua)</option>
                 <option value="CONFIRMED_EVENT_UPDATE">CONFIRMED_EVENT_UPDATE (Nhắc lịch)</option>
               </select>
@@ -614,6 +627,9 @@ onUnmounted(() => {
             </div>
           </div>
 
+          <p v-if="!isMarketing && form.target_mode !== 'within_24h'" class="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
+            Chọn tất cả khách không mở lại thời hạn 24 giờ. Chỉ dùng thẻ cho đúng giao dịch hoặc lịch hẹn. Để tiếp thị sau 24 giờ, chọn khách đã đăng ký nhận tin.
+          </p>
           <!-- Cấu hình tin Marketing (chỉ khi chọn khách đã đăng ký) -->
           <div v-if="isMarketing" class="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
             <div>
@@ -949,11 +965,15 @@ onUnmounted(() => {
                     <template v-if="c.failed_count > 0"> • Lỗi: <b class="text-rose-600">{{ c.failed_count }}</b></template>
                   </span>
                 </div>
-                <div class="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    class="h-full rounded-full bg-emerald-600 transition-all duration-300"
-                    :style="{ width: getProgressPercent(c) + '%' }"
-                  ></div>
+                <div class="flex h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div class="bg-emerald-600" :style="{ width: getProgressPercent(c, c.sent_count) + '%' }"></div>
+                  <div class="bg-rose-500" :style="{ width: getProgressPercent(c, c.failed_count) + '%' }"></div>
+                </div>
+                <div v-if="c.failed_count > 0" class="space-y-1 rounded-lg bg-rose-50 p-3 text-xs leading-5 text-rose-900">
+                  <p v-for="f in c.failures" :key="f.reason + f.code">
+                    <b>{{ f.count }} lỗi <span v-if="f.code > 0">#{{ f.code }}</span></b> · {{ failureHints[f.reason] || failureHints.unknown }}
+                  </p>
+                  <p v-if="!c.failures?.length">Chưa tải được chi tiết lỗi. Hãy làm mới.</p>
                 </div>
               </div>
 
