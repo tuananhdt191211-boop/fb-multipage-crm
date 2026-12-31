@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chẩn đoán Inbox Pro</title>
+<link rel="stylesheet" href="panel.css">
+<style>
+main{max-width:960px;margin:auto}header{padding:22px max(18px,calc(50% - 464px))}
+.channels{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:16px 0}
+section{border-radius:16px;padding:20px;min-width:0}h2{font-size:18px;margin:0 0 12px}
+.stats{grid-template-columns:repeat(2,1fr)}#notice{font-weight:bold;color:#056953}
+.preview{overflow-wrap:anywhere}[hidden]{display:none!important}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:730px){.channels{grid-template-columns:1fr}}
+</style>
+<header><div class="mark">P</div><div><small>PAGEPILOT · INBOX PRO</small><h1>Chẩn đoán hộp thư</h1></div></header>
+<main>
+<section>
+<h2>1 · Kiểm tra danh sách</h2>
+<p>Mở Messenger và Hộp thư Messenger trong Meta Business Suite ở cùng cửa sổ. Bỏ bộ lọc. Tiện ích tự cuộn các danh sách đang hiển thị. Quét không gửi tin.</p>
+<button id="scan" class="full">Quét cả hai kênh</button>
+<button id="stop" hidden>Dừng sau thao tác hiện tại</button>
+<p id="notice" role="status">Dữ liệu chỉ được xử lý trên máy. Nếu quét lại, hãy lưu báo cáo trước.</p>
+</section>
+<div class="channels" id="channels"></div>
+<section>
+<h2>3 · Báo cáo chẩn đoán</h2>
+<p>Báo cáo gồm phiên bản, thời điểm, số lượng, mã lỗi và trạng thái từng kênh. Không xuất tên, mã tài khoản, liên kết hoặc nội dung chat. Tải file JSON rồi đính kèm vào cuộc trò chuyện với ChatGPT để phân tích.</p>
+<button id="save" disabled>Tải báo cáo JSON</button>
+<details><summary>Xem dữ liệu sẽ xuất</summary><pre id="json"></pre></details>
+</section>
+<template id="card">
+<section>
+<h2></h2><div class="stats"></div><p class="scope"></p>
+<label>Tổng hội thoại đối chiếu (nếu biết)<input class="expected" type="number" min="0" max="9999999" step="1" placeholder="Cùng phạm vi và bộ lọc"></label>
+<p class="gap"></p>
+<b>2 · Gửi thử một tin thật</b>
+<p>Chỉ chọn hội thoại thử của bạn có hoạt động gần nhất quá 24 giờ. Mở hội thoại có thể đánh dấu đã đọc. Không gửi khi Facebook hạn chế liên hệ.</p>
+<select aria-label="Hội thoại thử"></select>
+<div class="preview"></div>
+<label><input type="checkbox" class="consent"> Tôi kiểm soát tài khoản nhận, đã kiểm tra đúng người và được phép gửi tin này.</label>
+<button class="full send">Gửi một tin thử</button>
+<p class="result" role="status"></p>
+<button class="refresh" hidden>Đọc lại trạng thái · không gửi lại</button>
+<label class="confirmation" hidden><input type="checkbox"> Tôi đã thấy đúng mã thử trên tài khoản nhận.</label>
+</section>
+</template>
+</main><script type="module" src="diagnose.js"></script></html>

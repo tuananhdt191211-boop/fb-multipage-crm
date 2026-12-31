@@ -21,7 +21,8 @@ const auth = useAuthStore()
       </ol>
     </section>
     <section>
-      <h2>Inbox Pro 3.1 · Quét lịch sử hộp thư</h2>
+      <h2>Inbox Pro 3.2 · Chẩn đoán và quét hộp thư</h2>
+      <p>Chọn Chẩn đoán trong tiện ích để quét cả hai kênh và tải báo cáo JSON. Quét không gửi tin. Để thử giao tin, chỉ chọn tài khoản nhận do bạn kiểm soát. Mỗi kênh cần xác nhận riêng.</p>
       <p>Mở một tab Messenger hoặc Meta Business Suite cho mỗi hộp thư. Trong chế độ độc lập, chọn Quét lịch sử hộp thư. Tiện ích tự cuộn danh sách, lọc hoạt động quá 24 giờ và mở lần lượt các hội thoại bạn duyệt. Có thể đánh dấu đã đọc.</p>
       <p>Chỉ quét được các liên kết Facebook tải và hiển thị. Hội thoại thiếu mốc thời gian xác minh được sẽ bị bỏ qua. Bạn vẫn có thể dùng chế độ đọc từng tab.</p>
       <p>Mở từng hội thoại Messenger hoặc Meta Business Suite trong các tab cùng cửa sổ. Chọn Chạy độc lập trong tiện ích, đọc các tab, chọn khách và duyệt nội dung một lần. Không cần khóa API.</p>

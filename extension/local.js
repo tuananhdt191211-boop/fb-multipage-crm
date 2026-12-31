@@ -1,4 +1,4 @@
-import {collect,prepare} from './history.mjs'
+import {collect,prepare,attemptKey} from './history.mjs'
 import {origins,address,thread} from './thread.mjs'
 const el=id=>document.getElementById(id)
 const notice=s=>{el('notice').textContent=s}
@@ -73,10 +73,6 @@ async function inspect(r,send=false){
   const [response]=await chrome.scripting.executeScript({target,func:thread,args:send?[r.url,r.name,r.body,!!r.history]:[r.url]})
   if(!response?.documentId || !response.result) throw Error()
   return {...response.result,documentId:response.documentId}
-}
-async function attemptKey(key){
-  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))
-  return 'inbox-attempt-'+Array.from(new Uint8Array(bytes)).join('-')
 }
 el('read').onclick=()=>load(false)
 el('scan').onclick=()=>load(true)

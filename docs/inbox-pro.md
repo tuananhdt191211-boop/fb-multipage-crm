@@ -36,3 +36,21 @@ Chế độ này chỉ làm việc với các tab đã mở. Không quét toàn 
 4. Xem trước, xác nhận quyền và duyệt một lần. Tiện ích mở từng hội thoại đã chọn ở nền, có thể đánh dấu đã đọc. Trước khi bấm gửi, tiện ích kiểm tra lại tên, liên kết, ô soạn và mốc thời gian có thể đọc được. Khi gặp lỗi hãy xem lại tab đang mở. Nếu không thấy cảnh báo và ô soạn trống sau khi bấm, tiện ích đóng tab nền vừa tạo. Thao tác này không xác nhận đã giao tin.
 
 Phạm vi phụ thuộc giao diện. Mỗi hộp thư sử dụng một danh sách có liên kết phù hợp, tối đa 3.000 bước cuộn, dừng khi vị trí, chiều cao và số liên kết ổn định sau nhiều lượt. Không thể xác nhận đã đọc hết máy chủ. Không bao gồm thư mục bị ẩn, tin bị xóa, mục không có liên kết, dữ liệu chưa tải hoặc giao diện chưa hỗ trợ. Không tải nội dung tin nhắn về máy chủ PagePilot. Không mở lại quyền nhắn tin quá hạn. Chế độ này chưa được xác minh với tài khoản thật.
+
+## Chẩn đoán trên Chrome (3.2)
+
+Mở **Chẩn đoán · Quét và gửi thử** từ biểu tượng tiện ích. Đây là màn hình riêng. Không cần tài khoản CRM hoặc cấu hình Meta API. Nếu nâng cấp, giải nén bản mới vào thư mục cũ, tải lại tiện ích trong chrome://extensions và mở lại các tab tiện ích.
+
+1. Mở một danh sách Messenger cá nhân và một hộp thư Messenger của Fanpage trong Meta Business Suite ở cùng cửa sổ Chrome. Chọn đúng Page. Bỏ bộ lọc. Dùng từng hồ sơ Chrome riêng nếu có nhiều tài khoản cá nhân.
+2. Bấm **Quét cả hai kênh**. Chỉ cấp quyền trang cho tiện ích khi bạn đồng ý. Thao tác quét không bấm gửi. So sánh số lượng với tổng độc lập của cùng danh sách nếu có. Chênh lệch là tổng nhập trừ tổng quét. Số lượng khớp không chứng minh mọi hội thoại đều có mặt.
+3. Để thử gửi thật, chọn riêng một hội thoại một đối một do bạn kiểm soát trên từng kênh, đã quá 24 giờ và được phép nhận tin. Kiểm tra tên, Page, mã hội thoại rút gọn và nội dung trước khi xác nhận. Nếu không có tài khoản thử phù hợp, bỏ qua bước này và xuất báo cáo quét. Không dùng khách hàng làm người nhận thử.
+4. Giữ nguyên tab vừa mở. Tiện ích kiểm tra lại thời gian và tên, dùng chung khóa chống gửi lặp với chế độ độc lập. Có thể đánh dấu đã đọc hoặc để lại bản nháp khi Facebook thay đổi giao diện. Một lượt thử chỉ bấm gửi tối đa một lần mỗi kênh. Khi không rõ kết quả, kiểm tra tab thủ công. Không tự thử lại.
+5. Bấm **Đọc lại trạng thái** để kiểm tra lại đúng tin thử mà không gửi nữa. Chỉ đánh dấu xác nhận khi bạn thực sự thấy cùng mã thử trên tài khoản nhận. Nếu Facebook không hiển thị biên nhận nhận diện được, kết quả vẫn chưa xác minh.
+6. Chọn **Tải báo cáo JSON** trước khi quét lại hoặc đóng tab. Mở phần xem dữ liệu trước khi chia sẻ file trong chat. Báo cáo chỉ được tải về khi bấm nút, không tự chuyển tới ChatGPT. Không cần gửi ảnh hộp thư, cookie hoặc mật khẩu.
+
+### Đọc báo cáo
+
+- personal và page ghi số hội thoại duy nhất, hoạt động quá 24 giờ, gần đây và chưa rõ thời gian. Mốc thời gian có thể là tin gần nhất do chính bạn gửi.
+- visible_end chỉ là cuối danh sách hiển thị. rejectedObservations đếm lượt quan sát liên kết không phù hợp, có thể lặp khi cuộn. Không dùng số đó như số khách bị thiếu.
+- no_inbox, list_unrecognized, tab_unavailable, tab_read_error, stalled và step_limit giúp phân biệt tab không phù hợp, không nhận diện danh sách, lỗi đọc và danh sách dừng tải.
+- test.stage cho biết bước xử lý. unknown_attempt nghĩa là có thể đã bấm gửi. clicked chỉ xác nhận thao tác. receipt là nhãn Facebook quan sát được trong dòng có đúng nội dung thử. sent, delivered, seen và failed lần lượt là đã gửi, đã giao, đã xem và báo lỗi. none hoặc unavailable không chứng minh thất bại. recipientConfirmed là xác nhận thủ công riêng của người kiểm tra.

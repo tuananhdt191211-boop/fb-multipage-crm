@@ -163,4 +163,5 @@ async def run():
     async with async_playwright() as pw:
         await main(pw)
 
-asyncio.run(run())
+if __name__=="__main__":
+    asyncio.run(run())

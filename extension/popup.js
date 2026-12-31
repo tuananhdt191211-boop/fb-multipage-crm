@@ -156,3 +156,4 @@ el('pro').onclick=async()=>{
   }
 }
 el('local').onclick=()=>chrome.tabs.create({url:chrome.runtime.getURL('local.html')})
+el('diagnose').onclick=()=>chrome.tabs.create({url:chrome.runtime.getURL('diagnose.html')})
