@@ -49,6 +49,7 @@ func (h *AgentHandler) runWorker() {
 	}
 }
 func (h *AgentHandler) paused(job models.AgentCampaign) bool {
+ if !socialCampaignActive(h.DB,job) {return true}
 	if !agentFlag(h.DB, "PAGEPILOT_AGENT_ENABLED") || !agentOwnerAllowed(h.DB,job.WorkspaceID,false) {return true}
 	var profile models.AgentProfile
 	if h.DB.Where("workspace_id = ? AND enabled = TRUE",job.WorkspaceID).First(&profile).Error!=nil {return true}

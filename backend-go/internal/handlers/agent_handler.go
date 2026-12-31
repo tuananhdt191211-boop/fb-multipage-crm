@@ -170,7 +170,7 @@ func (h *AgentHandler) Create(c *gin.Context) {
 	var req struct { SiteID uint `json:"site_id"`; ProductID uint `json:"product_id"`; Goal string `json:"goal"`; Creative bool `json:"creative"`; Generative bool `json:"generative"`; RequestKey string `json:"request_key"` }
 	if !agentBody(c,&req) { return }
 	req.RequestKey=strings.TrimSpace(req.RequestKey)
-	if req.SiteID==0 || req.ProductID==0 || !agents.AllowedGoal(req.Goal) || len(req.RequestKey)<8 || len(req.RequestKey)>100 || (strings.HasPrefix(req.RequestKey,"auto-product-") || strings.HasPrefix(req.RequestKey,"workflow-intake-") || strings.HasPrefix(req.RequestKey,"business-task-")) {
+	if req.SiteID==0 || req.ProductID==0 || !agents.AllowedGoal(req.Goal) || len(req.RequestKey)<8 || len(req.RequestKey)>100 || (strings.HasPrefix(req.RequestKey,"auto-product-") || strings.HasPrefix(req.RequestKey,"workflow-intake-") || strings.HasPrefix(req.RequestKey,"business-task-") || strings.HasPrefix(req.RequestKey,socialPrefix)) {
 		agentFail(c,ae(400,"invalid_input"));return
 	}
 	ws:=agentWS(c); var campaign models.AgentCampaign
@@ -232,7 +232,7 @@ func (h *AgentHandler) SaveDraft(c *gin.Context) {
 	err=h.DB.Transaction(func(tx *gorm.DB) error {
 		profile,err:=agentLockedProfile(tx,ws); if err!=nil { return err }
   if !profile.Enabled || !agentOwnerAllowed(tx,ws,false) { return ae(403,"agent_forbidden") }
-  res:=tx.Model(&models.AgentCampaign{}).Where("id = ? AND workspace_id = ? AND status = ? AND revision = ?",id,ws,"ready",req.Revision).
+  res:=tx.Model(&models.AgentCampaign{}).Where("id = ? AND workspace_id = ? AND status = ? AND revision = ? AND request_key NOT LIKE ?",id,ws,"ready",req.Revision,socialPrefix+"%").
 			Updates(map[string]any{"draft_json":string(raw),"revision":gorm.Expr("revision + 1")})
 		if res.Error!=nil { return res.Error }; if res.RowsAffected!=1 { return ae(409,"conflict") }
 		return agentAudit(tx,ws,id,agentActor(c),"draft_edited")
@@ -246,7 +246,7 @@ func (h *AgentHandler) Retry(c *gin.Context) {
 	err=h.DB.Transaction(func(tx *gorm.DB) error {
 		profile,err:=agentLockedProfile(tx,ws); if err!=nil { return err }
 		if !profile.Enabled || !agentOwnerAllowed(tx,ws,false) { return ae(403,"agent_forbidden") }
-		res:=tx.Model(&models.AgentCampaign{}).Where("id = ? AND workspace_id = ? AND status = ? AND attempts < ?",id,ws,"failed",agents.MaxAttempts).
+		res:=tx.Model(&models.AgentCampaign{}).Where("id = ? AND workspace_id = ? AND status = ? AND attempts < ? AND request_key NOT LIKE ?",id,ws,"failed",agents.MaxAttempts,socialPrefix+"%").
 			Updates(map[string]any{"status":"queued","error_code":"","lease_until":nil})
 		if res.Error!=nil { return res.Error }; if res.RowsAffected!=1 { return ae(409,"conflict") }
 		return agentAudit(tx,ws,id,agentActor(c),"retry_requested")

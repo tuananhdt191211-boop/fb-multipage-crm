@@ -85,6 +85,7 @@ func (h *AgentHandler) approveCampaignTx(tx *gorm.DB, ws uint, actor int64, id u
 	if err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND workspace_id = ?", id, ws).First(&campaign).Error; err != nil {
 		return ae(404, "resource_not_found")
 	}
+	if strings.HasPrefix(campaign.RequestKey,socialPrefix) { return ae(409,"conflict") }
 	if campaign.Status != "ready" || campaign.Revision != req.Revision {
 		return ae(409, "conflict")
 	}

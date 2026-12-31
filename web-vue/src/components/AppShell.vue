@@ -63,6 +63,7 @@ const items = computed(() => {
   const list = all.filter((i) => !i.feature || auth.can(i.feature))
   if (auth.isOwner && auth.can('agents') && auth.can('ai') && auth.can('sites')) {
     list.push({ label: 'AI Agent', path: '/agents', icon: Bot })
+    if (auth.can('posts')) list.push({ label: 'Video Autopilot', path: '/agents/social-video', icon: Clapperboard })
     list.push({ label: 'AI Business OS', path: '/agents/business', icon: LayoutDashboard })
   }
   if (auth.isOwner || auth.viewing) list.push({ label: 'Quảng cáo', path: '/ads', icon: Megaphone })
@@ -73,7 +74,7 @@ const items = computed(() => {
 })
 
 function isActive(path: string) {
-  if (path === '/agents' && route.path.startsWith('/agents/business')) return false
+  if (path === '/agents' && (route.path.startsWith('/agents/business') || route.path.startsWith('/agents/social-video'))) return false
   return path === '/' ? route.path === '/' : route.path === path || route.path.startsWith(path + '/')
 }
 
