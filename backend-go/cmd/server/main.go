@@ -452,6 +452,7 @@ func buildRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		videoGroup.DELETE("/clips/:id", videoHandler.DeleteClip)
 		videoGroup.POST("/ai-clip", videoHandler.GenerateClip)
 		videoGroup.POST("/ai-text", videoHandler.WriteText)
+		videoGroup.POST("/voice", middleware.OwnerOnly(), videoHandler.StudioVoice)
 		videoGroup.POST("/ai-edit", videoHandler.StartPlan)
 		videoGroup.GET("/ai-edit/:pid", videoHandler.GetPlan)
 		videoGroup.POST("/batches", videoHandler.CreateBatch)

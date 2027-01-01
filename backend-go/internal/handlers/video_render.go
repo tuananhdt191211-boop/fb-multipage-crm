@@ -163,18 +163,20 @@ type renderClip struct {
 }
 
 type renderJob struct {
-	Clips       []renderClip
-	W, H        int
-	Blur        bool // true: giữ trọn khung hình trên nền mờ; false: phóng to cắt đầy khung
-	Fade        bool
-	CutSilence  bool
-	Enhance     bool
-	Loudness    bool
-	Music       string
-	MusicVolume float64 // 0..1
-	Dir, Out    string
-	Cache       string // tạo hàng loạt: thư mục giữ các đoạn đã dựng để dùng lại
-	Progress    func(int)
+	Clips           []renderClip
+	W, H            int
+	Blur            bool // true: giữ trọn khung hình trên nền mờ; false: phóng to cắt đầy khung
+	Fade            bool
+	CutSilence      bool
+	Enhance         bool
+	Loudness        bool
+	Narration       string
+	NarrationVolume float64
+	Music           string
+	MusicVolume     float64 // 0..1
+	Dir, Out        string
+	Cache           string // tạo hàng loạt: thư mục giữ các đoạn đã dựng để dùng lại
+	Progress        func(int)
 }
 
 func even(n int) int { return n / 2 * 2 }
@@ -308,6 +310,14 @@ func (j *renderJob) render(ctx context.Context) (float64, error) {
 		fd := math.Min(1.5, dur/3)
 		filter = fmt.Sprintf("%s[v];[1:a:0]aresample=%d,aformat=channel_layouts=stereo,volume=%.3f,afade=t=out:st=%.3f:d=%.3f[m];[v][m]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:level=0[a]",
 			voice, renderSampleRate, j.MusicVolume, dur-fd, fd)
+	}
+	if j.Narration != "" {
+		idx := 1
+		if j.Music != "" {
+			idx = 2
+		}
+		args = append(args, safeInput(j.Narration)...)
+		filter = strings.TrimSuffix(filter, "[a]") + fmt.Sprintf("[bed];[%d:a:0]aresample=%d,aformat=channel_layouts=stereo,volume=%.3f[n];[bed][n]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:level=0[a]", idx, renderSampleRate, j.NarrationVolume)
 	}
 	args = append(args, "-filter_complex", filter, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
 		"-t", fmt.Sprintf("%.4f", dur), "-movflags", "+faststart", "-f", "mp4", j.Out)

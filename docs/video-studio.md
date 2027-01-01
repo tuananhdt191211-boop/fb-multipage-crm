@@ -63,3 +63,24 @@ Dùng Interactions API (`POST /v1beta/interactions`, `delivery: "uri"`), tài li
 ## Kiểm thử
 
 `go test ./internal/handlers -run 'Video(Studio|Render|Speech|AI|Plan|Batch)' -p 1` (cần `TEST_DATABASE_URL`, ffmpeg, ffprobe): dựng thật bằng ffmpeg, hình khớp tiếng, bỏ khoảng lặng, tự lên lịch, dựng lại, quyền theo khách, Gemini giả, AI tự cắt ghép (AI giả), tạo hàng loạt.
+
+## Bàn dựng và lời thoại
+
+Vào **Tạo video → Tạo một video**, chọn tệp nguồn hoặc chạy AI tự cắt ghép. Bàn dựng xuất hiện khi có cảnh. Thu gọn để dùng lại màn hình xem từng đoạn. Các nút cắt đầu, cắt cuối và tách dùng vị trí con trỏ trên trục thời gian sau khi đổi tốc độ. Mỗi phần giữ lại phải dài ít nhất 0,3 giây nguồn, tối đa 12 cảnh. Hai nút cạnh Phát lùi hoặc tiến một khung theo thước phút, giây, khung hình (30 fps). Có thể kéo cảnh hoặc dùng nút trái, phải.
+
+Hoàn tác và làm lại lưu tối đa 50 thay đổi của bản dựng, tiêu đề và chú thích trong phiên. Xóa tệp khỏi thư viện hoặc tạo video đơn thành công sẽ xóa lịch sử. Lịch sử không hoàn tác việc đăng bài, tạo tệp giọng hoặc gửi yêu cầu dựng. Dự án đã dựng có thể mở sửa nếu còn tệp nguồn.
+
+### Biên tập bằng AI
+
+- Chọn hướng dựng và nhập thông tin sản phẩm chính xác. AI gợi ý thứ tự, đoạn cắt, chữ, chú thích và kịch bản thuyết minh. Nếu chỉ cần chép lời gốc, bật tùy chọn phụ đề trước khi chạy AI. Mỗi cảnh có một câu, không canh từng từ. Kiểm tra lời và điểm cắt trước khi xuất. Nếu mô hình chỉ nhận hình hoặc cảnh vượt ngoài phần âm thanh được phân tích, phụ đề tương ứng để trống.
+- Sửa nội dung, chọn vị trí và kiểu chữ trên từng cảnh. Chữ được ghép trực tiếp vào MP4. Nút xuất SRT lưu thêm tệp phụ đề theo khung hình. Phải tắt tự bỏ im lặng để xuất SRT vì độ dài cảnh sau xử lý có thể thay đổi.
+- Tải riêng giọng đọc MP3, M4A hoặc WAV. Nếu máy chủ đã cấu hình dịch vụ hỗ trợ /audio/speech, khóa AI, PAGEPILOT_BUSINESS_TTS_MODEL và PAGEPILOT_BUSINESS_TTS_VOICE, chủ workspace có thể xác nhận tạo giọng AI. Giới hạn 600 ký tự, 10 yêu cầu mỗi 24 giờ cho mỗi workspace, tính cả yêu cầu lỗi. Có thể phát sinh phí tại nhà cung cấp. File giọng được dùng lại khi xuất nhiều bản. Thay đổi văn bản không tự tạo lại giọng.
+- Giọng bắt đầu ở giây 0, không lặp và dừng khi hết video. Nhạc nền có thể lặp. Chỉnh âm lượng từng lớp hoặc tắt tiếng gốc theo cảnh. Xem trước trên trình duyệt chỉ mang tính gần đúng, nhất là khi đổi nguồn, bỏ im lặng, chuyển cảnh và cân âm. Kiểm tra MP4 trước khi đăng.
+
+### Xuất đa định dạng và làm hàng loạt
+
+Chọn một hoặc nhiều tỷ lệ 9:16, 4:5, 1:1 và 16:9. Mỗi bản có chữ được vẽ lại theo khung riêng và là một dự án MP4 không tự đăng. Xem và tải tại **Video đã tạo**. Nếu hàng đợi đầy, các tỷ lệ đã nhận thành công được bỏ chọn. Kiểm tra danh sách trước khi thử tiếp, nhất là khi mất kết nối. Việc xuất không thay đổi lịch hay quyền đăng của AI Agent.
+
+Trong **Tạo hàng loạt**, sau bước AI chọn đoạn, mở **Chỉnh kho cảnh trước khi trộn** để xem thử, sửa đầu cuối, đổi vai trò mở đầu, nội dung chính hoặc kết thúc, tắt tiếng, bỏ và khôi phục các cảnh. Giữ tối thiểu hai đoạn để trộn.
+
+Kiểm thử trình duyệt sau khi build bằng Python với Playwright, FFmpeg và biến CHROME_BIN trỏ tới Chromium, chạy scripts/test-video-editor.py trong web-vue. Kiểm thử Go tích hợp chỉ dùng TEST_DATABASE_URL trỏ tới PostgreSQL thử nghiệm riêng có tên kết thúc bằng _test vì test xóa dữ liệu thử. Dùng dịch vụ AI mô phỏng để tránh phí và không kết nối tài khoản mạng xã hội thật.

@@ -53,10 +53,11 @@ type VideoHandler struct {
 	AI    *AIHandler
 	Store *storage.S3 // nil = chỉ lưu trên ổ đĩa máy chủ (mất khi deploy lại)
 
-	aiBase   string // địa chỉ Gemini API (test trỏ sang máy chủ giả)
-	aiWait   time.Duration
-	aiSlots  chan struct{}
-	dlClient *http.Client
+	aiBase    string // địa chỉ Gemini API (test trỏ sang máy chủ giả)
+	aiWait    time.Duration
+	aiSlots   chan struct{}
+	voiceSlot chan struct{}
+	dlClient  *http.Client
 
 	heavy sync.Mutex // mỗi lúc chỉ một việc ffmpeg nặng (dựng hoặc xem video cho AI) để không hết bộ nhớ
 	plans videoPlans
@@ -75,6 +76,7 @@ func (h *VideoHandler) init() {
 	h.aiBase = "https://generativelanguage.googleapis.com/v1beta"
 	h.aiWait = 5 * time.Second
 	h.aiSlots = make(chan struct{}, 2)
+	h.voiceSlot = make(chan struct{}, 1)
 	h.dlClient = newSafeHTTPClient(5 * time.Minute)
 }
 
@@ -86,8 +88,9 @@ type videoPart struct {
 	End     float64 `json:"end"`
 	Speed   float64 `json:"speed"`
 	Mute    bool    `json:"mute"`
-	Text    string  `json:"text"`           // giữ lại để mở sửa tiếp; hình chữ thật nằm ở OverlaysJSON
-	TextPos string  `json:"text_pos"`       // top | middle | bottom
+	Text    string  `json:"text"`     // giữ lại để mở sửa tiếp; hình chữ thật nằm ở OverlaysJSON
+	TextPos string  `json:"text_pos"` // top | middle | bottom
+	Style   string  `json:"style,omitempty"`
 	Role    string  `json:"role,omitempty"` // tạo hàng loạt: open | end | rỗng
 }
 
@@ -99,6 +102,9 @@ type videoSpec struct {
 	CutSilence  bool        `json:"cut_silence"`
 	Enhance     bool        `json:"enhance"`
 	Loudness    bool        `json:"loudness"`
+	VoiceID     uint        `json:"voice_id,omitempty"`
+	VoiceVolume int         `json:"voice_volume,omitempty"`
+	Script      string      `json:"script,omitempty"`
 	MusicID     uint        `json:"music_id"`
 	MusicVolume int         `json:"music_volume"`       // 0–100
 	HookKey     string      `json:"hook_key,omitempty"` // tạo hàng loạt: chữ mở đầu nằm ở VideoBatch.OverlaysJSON
@@ -163,7 +169,7 @@ func (h *VideoHandler) List(c *gin.Context) {
 	_, ffErr := exec.LookPath("ffmpeg")
 	c.JSON(http.StatusOK, gin.H{
 		"clips": clips, "projects": out, "batches": h.listBatches(ws), "pages": pages,
-		"ai_ready": aiReady, "ai_video_ready": videoAIKey() != "", "ai_video_left": h.aiLeft(ws), "ai_video_limit": videoAIDailyLimit(),
+		"tts_ready": businessTTSAvailable(&AgentHandler{AI: h.AI}), "ai_ready": aiReady, "ai_video_ready": videoAIKey() != "", "ai_video_left": h.aiLeft(ws), "ai_video_limit": videoAIDailyLimit(),
 		"ffmpeg_ready": ffErr == nil, "storage_ready": h.Store != nil, "max_seconds": videoMaxTotal,
 	})
 }
@@ -235,7 +241,7 @@ func (h *VideoHandler) removeFile(path, key string) {
 func (h *VideoHandler) Upload(c *gin.Context) {
 	ws := wsID(c)
 	kind, limit := "upload", int64(videoMaxClipBytes)
-	if c.Query("kind") == "music" {
+	if c.Query("kind") == "music" || c.Query("kind") == "voice" {
 		kind, limit = "music", videoMaxMusic
 	}
 	if !h.clipRoom(ws) {
@@ -263,6 +269,9 @@ func (h *VideoHandler) Upload(c *gin.Context) {
 			return
 		}
 		clip.WorkspaceID, clip.FileName = uint(ws), cleanFileName(part.FileName())
+		if c.Query("kind") == "voice" {
+			clip.Prompt = "studio-narration-upload"
+		}
 		if err := h.DB.Create(&clip).Error; err != nil {
 			h.removeFile(clip.Path, clip.StorageKey)
 			videoErr(c, http.StatusInternalServerError, "Không lưu được tệp.")
@@ -371,7 +380,7 @@ func (h *VideoHandler) DeleteClip(c *gin.Context) {
 	for _, p := range busy {
 		var s videoSpec
 		_ = json.Unmarshal([]byte(p.SpecJSON), &s)
-		used := s.MusicID == clip.ID
+		used := s.MusicID == clip.ID || s.VoiceID == clip.ID
 		for _, part := range s.Clips {
 			used = used || part.ClipID == clip.ID
 		}
@@ -381,7 +390,7 @@ func (h *VideoHandler) DeleteClip(c *gin.Context) {
 		}
 	}
 	h.removeFile(clip.Path, clip.StorageKey)
-	if clip.Kind == "ai" {
+	if clip.Kind == "ai" || clip.Prompt == studioTag {
 		h.DB.Model(&clip).Updates(map[string]any{"status": "deleted", "path": "", "storage_key": ""})
 	} else {
 		h.DB.Delete(&clip)
@@ -422,7 +431,7 @@ func (h *VideoHandler) checkSpec(s *videoSpec, ws int64) string {
 		if p.End <= 0 || p.End > dur {
 			p.End = dur
 		}
-		if p.Start < 0 || p.End-p.Start < 0.3 {
+		if p.Start < 0 || p.End-p.Start < 0.3-1e-8 {
 			return "Mỗi đoạn phải dài ít nhất 0,3 giây."
 		}
 		p.Text = cutRunes(strings.TrimSpace(p.Text), 200)
@@ -439,6 +448,17 @@ func (h *VideoHandler) checkSpec(s *videoSpec, ws int64) string {
 		h.DB.Model(&models.VideoClip{}).Where("id = ? AND workspace_id = ? AND kind = ? AND status = ?", s.MusicID, ws, "music", "ready").Count(&n)
 		if n == 0 {
 			return "Không tìm thấy nhạc nền đã chọn."
+		}
+	}
+	s.Script = cutRunes(strings.TrimSpace(s.Script), 600)
+	if s.VoiceID > 0 {
+		var n int64
+		if s.VoiceID == s.MusicID || !intIn(s.VoiceVolume, 0, 100) {
+			return "Kiểm tra tệp giọng đọc và âm lượng."
+		}
+		h.DB.Model(&models.VideoClip{}).Where("id = ? AND workspace_id = ? AND kind = ? AND status = ?", s.VoiceID, ws, "music", "ready").Count(&n)
+		if n != 1 {
+			return "Không tìm thấy giọng đọc đã chọn."
 		}
 	}
 	if !intIn(s.MusicVolume, 0, 100) {
@@ -848,6 +868,14 @@ func (h *VideoHandler) renderProject(p *models.VideoProject) error {
 			return err
 		}
 		job.Music = m.Path
+	}
+	if s.VoiceID > 0 && s.VoiceVolume > 0 {
+		m, err := load(s.VoiceID)
+		if err != nil {
+			return err
+		}
+		job.Narration = m.Path
+		job.NarrationVolume = float64(s.VoiceVolume) / 100
 	}
 	dur, err := job.render(ctx)
 	if err != nil {
