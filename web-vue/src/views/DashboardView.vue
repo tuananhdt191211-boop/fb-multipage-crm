@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MotionNumber from "../components/MotionNumber.vue"
 import { Puzzle } from "lucide-vue-next"
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -477,17 +478,17 @@ onMounted(fetchOverviewData)
         </section>
 
         <!-- Số liệu: một dải, không phải bốn thẻ rời -->
-        <dl class="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-slate-200 bg-slate-200 lg:grid-cols-4">
+        <dl class="pp-motion-stagger grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-slate-200 bg-slate-200 lg:grid-cols-4">
           <div v-for="k in kpis" :key="k.label" class="bg-white px-5 py-4">
             <dt class="text-[13px] text-slate-500">{{ k.label }}</dt>
             <dd class="mt-1 text-2xl font-semibold" :class="k.alert ? 'text-amber-700' : 'text-slate-900'">
-              <span v-if="loadingStats" class="inline-block h-6 w-10 rounded bg-slate-100" aria-hidden="true" />
-              <template v-else>{{ k.value }}<span v-if="k.of" class="text-base font-normal text-slate-500">/{{ k.of }}</span></template>
+              <span v-if="loadingStats" class="inline-block h-6 w-10 rounded bg-slate-100 pp-motion-enter" aria-hidden="true" />
+              <template v-else><MotionNumber :value="k.value" /><span v-if="k.of" class="text-base font-normal text-slate-500">/{{ k.of }}</span></template>
             </dd>
           </div>
         </dl>
 
-        <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-3">
+        <div class="pp-motion-stagger grid grid-cols-1 items-start gap-5 lg:grid-cols-3">
           <!-- Khách chờ trả lời -->
           <section v-if="authStore.can('inbox')" class="overflow-hidden rounded-2xl border border-slate-200 bg-white lg:col-span-2" data-testid="waiting">
             <div class="flex items-center justify-between gap-3 px-5 pt-4">

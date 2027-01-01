@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MotionNumber from "../components/MotionNumber.vue"
 // Thống kê website bán hàng (kiểu Shopify / ShopBase): khách đang online + đang ở bước nào của thanh toán,
 // doanh thu, đơn hàng, chuyển đổi, phễu thanh toán, giỏ hàng bỏ dở, nguồn truy cập, thiết bị, sản phẩm, click...
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -333,14 +334,14 @@ const cards = computed(() => {
   const t = d.totals
   const p = d.prev
   return [
-    { k: 'revenue', label: 'Doanh thu', value: adminMoney(t.revenue), title: adminMoneyTitle(t.revenue), d: delta(t.revenue, p.revenue), sub: `${nf(t.paid_orders)} đơn đã thanh toán online` },
-    { k: 'orders', label: 'Đơn hàng', value: nf(t.orders), d: delta(t.orders, p.orders), sub: t.cancelled_orders ? `${nf(t.cancelled_orders)} đơn đã huỷ` : 'Không tính đơn đã huỷ' },
-    { k: 'sessions', label: 'Lượt truy cập', value: nf(t.sessions), d: delta(t.sessions, p.sessions), sub: `${nf(t.page_views)} lượt xem trang` },
-    { k: 'visitors', label: 'Khách truy cập', value: nf(t.visitors), d: delta(t.visitors, p.visitors), sub: `${nf(t.new_visitors)} mới · ${nf(t.returning_visitors)} quay lại` },
-    { k: 'conv', label: 'Tỷ lệ chuyển đổi', value: pct(t.conversion_rate, 2), d: delta(t.conversion_rate, p.conversion_rate), sub: 'Đơn hàng / lượt truy cập' },
-    { k: 'aov', label: 'Giá trị đơn trung bình', value: adminMoney(t.aov), title: adminMoneyTitle(t.aov), d: delta(t.aov, p.aov), sub: 'Doanh thu / số đơn' },
-    { k: 'cart', label: 'Tỷ lệ thêm vào giỏ', value: pct(t.add_to_cart_rate), d: null, sub: `${pct(t.checkout_rate)} vào trang thanh toán` },
-    { k: 'bounce', label: 'Tỷ lệ thoát', value: pct(t.bounce_rate), d: null, sub: `Thời gian TB mỗi lượt: ${dur(t.avg_session_sec)}` }
+    { k: 'revenue', label: 'Doanh thu', value: t.revenue, format: adminMoney, title: adminMoneyTitle(t.revenue), d: delta(t.revenue, p.revenue), sub: `${nf(t.paid_orders)} đơn đã thanh toán online` },
+    { k: 'orders', label: 'Đơn hàng', value: t.orders, format: nf, d: delta(t.orders, p.orders), sub: t.cancelled_orders ? `${nf(t.cancelled_orders)} đơn đã huỷ` : 'Không tính đơn đã huỷ' },
+    { k: 'sessions', label: 'Lượt truy cập', value: t.sessions, format: nf, d: delta(t.sessions, p.sessions), sub: `${nf(t.page_views)} lượt xem trang` },
+    { k: 'visitors', label: 'Khách truy cập', value: t.visitors, format: nf, d: delta(t.visitors, p.visitors), sub: `${nf(t.new_visitors)} mới · ${nf(t.returning_visitors)} quay lại` },
+    { k: 'conv', label: 'Tỷ lệ chuyển đổi', value: t.conversion_rate, format: (n: number) => pct(n, 2), d: delta(t.conversion_rate, p.conversion_rate), sub: 'Đơn hàng / lượt truy cập' },
+    { k: 'aov', label: 'Giá trị đơn trung bình', value: t.aov, format: adminMoney, title: adminMoneyTitle(t.aov), d: delta(t.aov, p.aov), sub: 'Doanh thu / số đơn' },
+    { k: 'cart', label: 'Tỷ lệ thêm vào giỏ', value: t.add_to_cart_rate, format: pct, d: null, sub: `${pct(t.checkout_rate)} vào trang thanh toán` },
+    { k: 'bounce', label: 'Tỷ lệ thoát', value: t.bounce_rate, format: pct, d: null, sub: `Thời gian TB mỗi lượt: ${dur(t.avg_session_sec)}` }
   ]
 })
 
@@ -558,7 +559,7 @@ function onSpendChanged() {
       </p>
 
       <!-- ===================== XEM TRỰC TIẾP ===================== -->
-      <section class="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200" data-testid="live-panel">
+      <section class="pp-motion-enter rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200" data-testid="live-panel">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="flex items-center gap-2 text-sm font-extrabold">
             <span class="relative flex h-2.5 w-2.5"><span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" /><span class="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" /></span>
@@ -603,11 +604,11 @@ function onSpendChanged() {
         </p>
 
         <!-- ===================== CHỈ SỐ CHÍNH ===================== -->
-        <section class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="kpis">
+        <section class="pp-motion-stagger grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="kpis">
           <div v-for="c in cards" :key="c.k" class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200" :data-kpi="c.k">
             <div class="text-[11px] font-bold uppercase tracking-wide text-slate-400">{{ c.label }}</div>
             <div class="mt-1 flex items-baseline gap-2">
-              <span class="text-xl font-extrabold sm:text-2xl" :title="c.title" data-testid="kpi-value">{{ c.value }}</span>
+              <span class="text-xl font-extrabold sm:text-2xl" :title="c.title" data-testid="kpi-value"><MotionNumber :value="c.value" :format="c.format" /></span>
               <span v-if="c.d && !c.d.flat" class="inline-flex items-center text-[11px] font-bold" :class="c.d.up ? 'text-emerald-600' : 'text-rose-600'">
                 <component :is="c.d.up ? ArrowUp : ArrowDown" class="h-3 w-3" />{{ c.d.text }}
               </span>
@@ -694,7 +695,7 @@ function onSpendChanged() {
               <g v-for="(tk, i) in chart.ticks" :key="i">
                 <line x1="0" x2="640" :y1="170 - (tk / chart.max) * 170" :y2="170 - (tk / chart.max) * 170" stroke="#e2e8f0" stroke-dasharray="3 4" />
               </g>
-              <rect v-for="b in chart.bars" :key="b.label" :x="b.x" :y="b.y" :width="b.w" :height="b.h" rx="2" fill="#10b981" opacity="0.9" data-testid="chart-bar">
+              <rect class="pp-motion-chart-bar" v-for="b in chart.bars" :key="b.label" :x="b.x" :y="b.y" :width="b.w" :height="b.h" rx="2" fill="#10b981" opacity="0.9" data-testid="chart-bar">
                 <title>{{ b.label }}: {{ fmtMetric(b.v) }}</title>
               </rect>
               <text v-for="l in chart.labels" :key="l.x" :x="l.x" y="192" text-anchor="middle" font-size="11" fill="#94a3b8">{{ l.t }}</text>
@@ -714,7 +715,7 @@ function onSpendChanged() {
                 <span class="shrink-0"><b class="text-sm">{{ nf(r.count) }}</b> <span class="text-slate-400">({{ pct(r.ofTotal) }})</span> <span v-if="i && r.drop > 0" class="ml-1 font-bold text-rose-500">−{{ pct(r.drop, 0) }}</span></span>
               </div>
               <div class="mt-1 h-3 overflow-hidden rounded-full bg-slate-100">
-                <div class="h-full rounded-full" :style="{ width: r.width + '%', backgroundColor: r.key === 'ordered' ? '#10b981' : '#6366f1' }" />
+                <div class="pp-motion-progress h-full rounded-full" :style="{ width: r.width + '%', backgroundColor: r.key === 'ordered' ? '#10b981' : '#6366f1' }" />
               </div>
             </div>
           </div>

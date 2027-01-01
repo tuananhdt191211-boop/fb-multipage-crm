@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./admin-theme.css";
+@import "./admin-motion.css";
 
 /* Phông chữ toàn hệ thống (hỗ trợ tiếng Việt đầy đủ) */
 @theme {
