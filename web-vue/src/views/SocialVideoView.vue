@@ -152,6 +152,7 @@ function statusClass(status:string){return ['published','submitted','draft_sent'
    <ol class="my-3 list-decimal space-y-2 pl-5">
     <li><a class="font-semibold text-emerald-700 underline" href="/PagePilot-Mac.zip" download>Tải bộ cài cho Mac Apple Silicon</a> · Python 3.11 / 3.12</li>
     <li>Giải nén và mở PagePilot.command. Lần đầu cần khoảng 8 GB trống.</li>
+    <li>Nếu macOS báo không thể mở vì nhà phát triển chưa được xác định: mở Terminal, gõ bash và một dấu cách, kéo tệp PagePilot.command vào cửa sổ Terminal rồi nhấn Enter.</li>
     <li>Tạo mã ghép bên dưới và dán vào Terminal trên Mac của bạn. Giữ kín mã. Khi đã kết nối, chọn giọng OmniVoice Mac trong Video Studio hoặc kế hoạch.</li>
    </ol>
    <div class="flex flex-wrap gap-3">

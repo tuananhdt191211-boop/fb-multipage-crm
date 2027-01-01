@@ -599,6 +599,18 @@ func testMacExchange(t *testing.T, h *SocialVideoHandler, ws uint, token, old st
 	if macHTTP(h, old, "/poll", nil).Code != 401 {
 		t.Fatal("old token")
 	}
+	// A database outage must not look like a revoked token.
+	gone, stop := context.WithCancel(context.Background())
+	stop()
+	g := gin.New()
+	g.POST("/poll", h.MacExchange)
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/poll", nil).WithContext(gone)
+	req.Header.Set("Authorization", "Bearer "+token)
+	g.ServeHTTP(w, req)
+	if w.Code != 503 {
+		t.Fatal("database error must be retryable", w.Code)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	done := make(chan bool, 1)

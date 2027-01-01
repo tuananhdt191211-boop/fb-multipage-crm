@@ -2530,6 +2530,7 @@
  "Nếu chỉ muốn dựng video riêng thay vì chiến dịch Agent, dùng mục Tạo video. Tính năng đó và hạn mức riêng vẫn được giữ nguyên.",
  "Nếu dùng AI Gợi ý hoặc AI Auto cũ, kiểm tra cài đặt từng Page. Đây là tính năng độc lập với Sales Agent mới.",
  "Nếu dùng tên miền riêng hoặc thanh toán online, hoàn tất cấu hình và xác minh kết nối trước khi nhận khách thật.",
+ "Nếu macOS báo không thể mở vì nhà phát triển chưa được xác định: mở Terminal, gõ bash và một dấu cách, kéo tệp PagePilot.command vào cửa sổ Terminal rồi nhấn Enter.",
  "Nếu muốn chiến dịch tự tạo khi thêm sản phẩm cũng có media, đánh dấu Tự chuẩn bị ảnh và video cho chiến dịch tự động trong Cài đặt Agent rồi lưu.",
  "Nếu muốn đăng thủ công, tải MP4 trong Video Autopilot và mở xem trước. Lấy bản nháp từ tab đó, chọn nhóm rồi đính kèm MP4 trên Facebook.",
  "Nếu ô Gemini bị mờ, quản trị viên cần bật dịch vụ media AI và cấu hình khóa/model Gemini ảnh và video, R2/S3 và FFmpeg trên máy chủ. Công tắc Agent thông thường không đủ để bật Gemini.",

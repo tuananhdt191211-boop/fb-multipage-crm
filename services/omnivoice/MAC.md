@@ -8,6 +8,13 @@ Dành cho Mac Apple Silicon chạy Terminal ở chế độ arm64, có Python 3.
 4. Vào Tạo video, thêm clip, mở phần lời đọc và chọn OmniVoice Mac, nam hoặc nữ. Chọn ngôn ngữ tương ứng, nhập một câu ngắn, tạo giọng rồi nghe lại. Dùng bản thử trước khi duyệt lịch thật.
 5. Trong Video Autopilot, bật Video Studio, chọn ngôn ngữ, chọn OmniVoice Mac và bật Thêm giọng đọc AI. Chỉ duyệt kế hoạch nếu muốn đăng thật.
 
-Mã ghép cho phép nhận lời đọc và trả âm thanh cho một workspace. Chương trình không lưu mã vào tệp. Khi chạy lại có thể tạo mã mới. Mã mới vô hiệu hóa mã cũ. Chọn Thu hồi mã và ngắt Mac để hủy quyền. Nhấn Ctrl+C để dừng chương trình trên máy. Khi Mac ngủ, mất mạng hoặc máy chủ khởi động lại, lượt dựng có thể lỗi. Tránh đóng nắp máy khi đến lịch. Không tự gửi sang dịch vụ giọng khác. Nếu MPS không tương thích, chạy lại với OMNI_DEVICE=cpu trước lệnh bash trong Terminal.
+Mã ghép cho phép nhận lời đọc và trả âm thanh cho một workspace. Chương trình không lưu mã vào tệp. Khi chạy lại có thể tạo mã mới. Mã mới vô hiệu hóa mã cũ. Chọn Thu hồi mã và ngắt Mac để hủy quyền. Nhấn Ctrl+C để dừng chương trình trên máy. Khi Mac ngủ, mất mạng hoặc máy chủ khởi động lại, lượt dựng có thể lỗi. Chương trình giữ máy không tự ngủ khi đang chạy, nhưng đóng nắp máy vẫn làm Mac ngủ. Tránh đóng nắp máy khi đến lịch. Không tự gửi sang dịch vụ giọng khác. Nếu MPS không tương thích, chạy lại với OMNI_DEVICE=cpu trước lệnh bash trong Terminal.
+
+Nếu không kết nối được, xem dòng báo trong Terminal:
+
+- **Không thể mở vì nhà phát triển chưa được xác định:** bộ cài chưa có chữ ký Apple. Nhấn OK, rồi chạy bằng lệnh bash trong Terminal như bước 2.
+- **Mã kết nối hết hiệu lực:** tạo mã ghép mới trên web rồi chạy lại.
+- **Không xác minh được chứng chỉ HTTPS:** tải lại bộ cài mới nhất, kiểm tra ngày giờ của Mac, VPN hoặc phần mềm diệt virus.
+- **Máy chủ tạm thời chưa sẵn sàng (502, 503):** máy chủ đang khởi động hoặc cơ sở dữ liệu tạm ngắt. Để Terminal mở, chương trình tự nối lại.
 
 Bộ cài này hỗ trợ backend PagePilot một tiến trình. Máy chủ chỉ lưu mã băm của mã ghép. Lời thoại chuyển qua bộ nhớ tạm tới Mac, không ghi vào hàng đợi lâu dài. Mỗi workspace xử lý một yêu cầu giọng Mac tại một thời điểm. Giới hạn chờ 50 giây mỗi cảnh và 90 giây cho lời đọc thủ công. Mô hình gốc tại https://github.com/k2-fsa/OmniVoice.

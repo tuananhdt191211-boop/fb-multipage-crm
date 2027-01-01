@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
@@ -99,9 +100,14 @@ func (h *SocialVideoHandler) MacExchange(c *gin.Context) {
 	var device macVoiceDevice
 	// Recheck under the same lock as revocation, before leasing any text.
 	macAuth.RLock()
-	if h.DB.WithContext(c.Request.Context()).Where("digest=?", macDigest(auth[7:])).First(&device).Error != nil {
+	if err := h.DB.WithContext(c.Request.Context()).Where("digest=?", macDigest(auth[7:])).First(&device).Error; err != nil {
 		macAuth.RUnlock()
-		c.Status(401)
+		// The worker quits on 401, so only a missing token may return it. Database outages are retryable.
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.Status(401)
+		} else {
+			c.Status(503)
+		}
 		return
 	}
 	macLinks.Lock()

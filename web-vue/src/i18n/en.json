@@ -2532,6 +2532,7 @@
  "Nơi nhận Telegram không hợp lệ.": "Invalid Telegram recipient.",
  "Nơi nhận Zalo không hợp lệ.": "Invalid Zalo recipient.",
  "Nơi nhận báo cáo": "Send report to",
+ "Nếu macOS báo không thể mở vì nhà phát triển chưa được xác định: mở Terminal, gõ bash và một dấu cách, kéo tệp PagePilot.command vào cửa sổ Terminal rồi nhấn Enter.": "If macOS says it cannot be opened because the developer is unidentified: open Terminal, type bash and a space, drag the PagePilot.command file into the Terminal window, then press Enter.",
  "Nếu bạn không nhìn thấy AI Agent, hãy yêu cầu admin kiểm tra quyền AI Agent, AI và Website bán hàng. Sales Agent còn cần quyền Hộp thư đa Page.": "If AI Agent is missing, ask the admin to check AI Agent, AI and Websites permissions. Sales Agent also requires Multi-page Inbox access.",
  "Nếu chiến dịch chỉ có kịch bản hoặc cảnh báo media, kiểm tra ảnh sản phẩm, kho R2/S3, FFmpeg và nhà cung cấp Gemini. Mở chủ đề tạo ảnh và video bằng AI Agent để xem hướng dẫn.": "If the campaign only has a script or a media warning, check product photos, R2/S3, FFmpeg and Gemini. See the AI Agent images and videos topic for instructions.",
  "Nếu chưa bật quy trình và dùng tự tạo nháp cũ, sản phẩm vượt hạn mức không tự xếp hàng. Có thể mở quy trình và tiếp nhận kho hiện có để bổ sung.": "If the workflow is disabled and you use legacy auto drafts, products exceeding the quota are not queued. Open the workflow and enroll the existing catalog to catch up.",

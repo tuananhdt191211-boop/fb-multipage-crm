@@ -1,8 +1,10 @@
 """Outbound-only PagePilot worker. No local HTTP listener or chat credentials."""
 import getpass
+import http.client
 import os
 import platform
 import re
+import ssl
 import time
 import json
 import urllib.request
@@ -16,15 +18,34 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def tls_context():
+    """Python from python.org ships without root certificates for urllib, so add certifi's."""
+    context = ssl.create_default_context()
+    try:
+        import certifi
+        context.load_verify_locations(certifi.where())
+    except (ImportError, OSError):
+        pass
+    return context
+
+
+def explain(exc):
+    reason = getattr(exc, "reason", exc)
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return "Không xác minh được chứng chỉ HTTPS. Kiểm tra ngày giờ của Mac, VPN hoặc phần mềm diệt virus."
+    return f"{type(reason).__name__}: {reason}"
+
+
 def serve(model, token, synthesize, base=BASE, limit=None):
-    opener = urllib.request.build_opener(NoRedirect())
+    opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=tls_context()))
     count = 0
     connected = False
     while limit is None or count < limit:
         try:
             def post(path, payload=b""):
                 req = urllib.request.Request(base + path, data=payload, headers={
-                    "Authorization": "Bearer " + token, "Content-Type": "audio/mpeg"})
+                    "Authorization": "Bearer " + token, "Content-Type": "audio/mpeg",
+                    "User-Agent": "PagePilot-Mac/1.0"})
                 with opener.open(req, timeout=45) as res:
                     return res.read(8192)
 
@@ -45,17 +66,29 @@ def serve(model, token, synthesize, base=BASE, limit=None):
                     audio = synthesize(model, text, lang, voice)
             except Exception as exc:
                 print("Không tạo được giọng.", type(exc).__name__, flush=True)
-            post("/result/" + task, audio)
+            # The server accepts each result once, so resending after a dropped connection is safe.
+            for wait in (1, 2, None):
+                try:
+                    post("/result/" + task, audio)
+                    break
+                except (OSError, http.client.HTTPException) as exc:
+                    if wait is None or (isinstance(exc, urllib.error.HTTPError) and exc.code < 500):
+                        raise
+                    time.sleep(wait)
             count += 1
             print("Đã chuyển MP3." if audio else "Lượt tạo giọng thất bại.", flush=True)
         except urllib.error.HTTPError as exc:
-            if exc.code in (401, 403):
+            if exc.code == 401:
                 raise SystemExit("Mã kết nối hết hiệu lực. Hãy ghép lại từ PagePilot.")
-            print("Máy chủ trả mã", exc.code, flush=True)
-            time.sleep(4)
-        except (OSError, ValueError, KeyError):
+            if exc.code == 409:
+                print("Lượt tạo giọng đã hết hạn chờ. Tiếp tục nhận lượt mới.", flush=True)
+                continue
             connected = False
-            print("Đang chờ kết nối lại…", flush=True)
+            print("Máy chủ tạm thời chưa sẵn sàng, mã", exc.code, "- đang thử lại…", flush=True)
+            time.sleep(4)
+        except (OSError, http.client.HTTPException, ValueError, KeyError) as exc:
+            connected = False
+            print("Mất kết nối, đang thử lại…", explain(exc), flush=True)
             time.sleep(5)
 
 
