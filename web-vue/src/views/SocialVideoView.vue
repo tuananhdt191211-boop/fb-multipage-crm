@@ -8,11 +8,16 @@ import type { Site, AdminProductLite } from '../types/store'
 import type { FacebookPageItem } from '../types/page'
 
 type Target = { direct?:boolean; channel: 'facebook'|'instagram'|'youtube'|'tiktok'; account_id: string; account_name: string; page_id?: string; version?: string }
-type Plan = { revision: number; enabled: boolean; site_id: number; interval_hours: number; next_run_at: string; generative: boolean; youtube_privacy: string; last_error?: string; approved_at?: string }
-type Run = { id: number; campaign_id: number; slot: string; product_name: string; status: string; caption?: string; video_url?: string; error_code?: string }
+type Plan = { studio_voice?:string; studio_narration?:boolean; revision: number; enabled: boolean; site_id: number; interval_hours: number; next_run_at: string; generative: boolean; youtube_privacy: string; last_error?: string; approved_at?: string }
+type Run = { studio_language?:string; studio_narration?:boolean; id: number; campaign_id: number; slot: string; product_name: string; status: string; caption?: string; video_url?: string; error_code?: string }
 type Delivery = { review_url?:string; visibility?:string; final_caption?:string; id: number; run_id: number; channel: Target['channel']; account_id: string; account_name: string; status: string; error_code?: string; external_id?: string }
-type Dashboard = { plan: Plan; targets: Target[]; product_ids: number[]; runs: Run[]; deliveries: Delivery[]; pages: FacebookPageItem[]; youtube: { channel_id: string; channel_name: string; version: string }; tiktok: {can_publish:boolean; can_upload:boolean; account_id: string; account_name: string; version: string}; youtube_available: boolean; tiktok_available: boolean; agent_enabled: boolean; publish_available: boolean; media_available: boolean; generative_available: boolean; daily_limit: number }
+type Dashboard = { omnivoice_available?:boolean; studio_languages?:string[]; tts_available?:boolean; plan: Plan; targets: Target[]; product_ids: number[]; runs: Run[]; deliveries: Delivery[]; pages: FacebookPageItem[]; youtube: { channel_id: string; channel_name: string; version: string }; tiktok: {can_publish:boolean; can_upload:boolean; account_id: string; account_name: string; version: string}; youtube_available: boolean; tiktok_available: boolean; agent_enabled: boolean; publish_available: boolean; media_available: boolean; generative_available: boolean; daily_limit: number }
 
+import AIConfigModal from '../components/AIConfigModal.vue'
+const showConfig=ref(false), voiceSource=ref('')
+const studio=ref(false), languages=ref<string[]>(['vi']), narration=ref(false)
+const locales:Record<string,string>={vi:'Tiếng Việt',en:'English',fr:'Français',es:'Español',de:'Deutsch',pt:'Português',id:'Bahasa Indonesia'}
+const languageOrder=computed(()=>languages.value.map(k=>locales[k]).join(' → '))
 const auth = useAuthStore()
 const writable = computed(() => auth.isOwner && !auth.viewing)
 const dashboard = ref<Dashboard|null>(null), sites = ref<Site[]>([]), products = ref<AdminProductLite[]>([])
@@ -25,6 +30,9 @@ const visibility:Record<string,string>={private:'Riêng tư',public:'Công khai'
 const channels: Record<Target['channel'],string> = { facebook:'Facebook',instagram:'Instagram Reels',youtube:'YouTube Shorts',tiktok:'TikTok' }
 const states: Record<string,string> = { review:'Chờ duyệt TikTok',processed:'Đã xử lý',generating:'Đang tạo video',waiting:'Đợi tạo video',ready:'Video sẵn sàng',pending:'Chờ gửi',sending:'Đang gửi',polling:'Nền tảng đang xử lý',published:'Đã xác nhận đăng',submitted:'Nền tảng đã nhận video',draft_sent:'Đã gửi nháp vào TikTok',export_ready:'Có thể tải video',failed:'Thất bại',cancelled:'Đã hủy',uncertain:'Cần kiểm tra trên nền tảng' }
 const errors: Record<string,string> = {
+ studio_voice_failed:'Không tạo được giọng đọc. Kiểm tra cấu hình giọng và dịch vụ đọc. Lượt này không đăng.',
+ studio_script_failed:'Kịch bản chưa phù hợp để làm phụ đề. Lượt này không đăng.',
+ studio_render_failed:'Video Studio không hoàn tất bản dựng. Kiểm tra ảnh, FFmpeg và kho lưu trữ.',
  social_unavailable:'Video Autopilot chưa sẵn sàng trên máy chủ.',
  social_invalid_plan:'Kiểm tra sản phẩm, kênh và giờ bắt đầu (ít nhất một phút từ bây giờ).',
  social_invalid_target:'Kênh đã chọn không hợp lệ.',
@@ -68,13 +76,17 @@ function setMode(){if(isTikTok.value)targets.value=targets.value.map(t=>t.channe
 function chooseTikTok(){const was=isTikTok.value;targets.value=targets.value.filter(t=>t.channel!=='tiktok');if(!was)targets.value.push(ttTarget.value);confirm.value=false}
 const eligibleProducts=computed(()=>products.value.filter(p=>p.is_active && p.stock!==0 && (p.image_url || p.media_count>0)))
 const ready=computed(()=>Boolean(dashboard.value?.publish_available&&dashboard.value?.agent_enabled&&dashboard.value?.media_available))
-const canSave=computed(()=>writable.value && ready.value && !busy.value && !!site.value && !!start.value && (allProducts.value||chosen.value.length>0) && targets.value.length>0&&targets.value.length<=8&&confirm.value&&(!isYoutube.value||(!!privacy.value&&cert.value)))
+const canSave=computed(()=>(!studio.value || (dashboard.value?.studio_languages && languages.value.length>0 && !generative.value && (!narration.value || (voiceSource.value?dashboard.value.omnivoice_available:dashboard.value.tts_available)))) && writable.value && ready.value && !busy.value && !!site.value && !!start.value && (allProducts.value||chosen.value.length>0) && targets.value.length>0&&targets.value.length<=8&&confirm.value&&(!isYoutube.value||(!!privacy.value&&cert.value)))
 const counters=computed(()=>{const ds=dashboard.value?.deliveries||[];return {sent:ds.filter(d=>['submitted','published','draft_sent','processed'].includes(d.status)).length,pending:ds.filter(d=>['waiting','pending','sending','polling','review'].includes(d.status)).length,issues:ds.filter(d=>['failed','uncertain'].includes(d.status)).length}})
 function facebook(p:FacebookPageItem):Target{return {channel:'facebook',account_id:p.page_id,account_name:p.name,page_id:p.page_id}}
 function fromDashboard(d:Dashboard){
  formRevision.value=d.plan.revision
  site.value=d.plan.site_id||sites.value.find(s=>s.is_published)?.id||0
  chosen.value=d.product_ids||[];allProducts.value=!chosen.value.length
+ studio.value=!!d.studio_languages?.length
+ languages.value=studio.value ? [...d.studio_languages!] : ['vi']
+ voiceSource.value=d.plan.studio_voice||''
+ narration.value=!!d.plan.studio_narration
  interval.value=d.plan.interval_hours||24;generative.value=d.plan.generative||false
  targets.value=[...(d.targets||[])];privacy.value=d.plan.youtube_privacy||''
  for(const t of targets.value)if(t.channel==='instagram'&&t.page_id)instagram.value[t.page_id]=t
@@ -91,7 +103,7 @@ async function refresh(initial=false){
 }
 async function loadProducts(){const id=site.value;products.value=[];if(!id)return;productLoading.value=true;try{const{data}=await api.get('/storefront/sites/'+id+'/products',{params:{lite:1}});if(site.value===id)products.value=data.products||[]}catch(e){showError(e)}finally{productLoading.value=false}}
 watch(site,()=>{confirm.value=false;void loadProducts()})
-watch([site,interval,start,generative,privacy,allProducts,chosen],()=>{confirm.value=false},{deep:true})
+watch([studio,voiceSource,narration,languages,site,interval,start,generative,privacy,allProducts,chosen],()=>{confirm.value=false},{deep:true})
 let timer: ReturnType<typeof setInterval>|undefined
 onMounted(async()=>{
  try{sites.value=((await api.get('/storefront/sites')).data.sites||[]).filter((s:Site)=>s.is_published);await refresh(true)}catch(e){showError(e)}finally{loading.value=false}
@@ -103,7 +115,7 @@ async function checkInstagram(id:string){busy.value=true;error.value='';try{cons
 async function connect(channel:'youtube'|'tiktok',mode='draft'){busy.value=true;error.value='';try{const {data}=await api.post('/agents/social-video/'+channel+'/connect'+(mode==='direct'?'?mode=direct':''));const u=new URL(data.url);if(!['accounts.google.com','www.tiktok.com'].includes(u.hostname)||u.protocol!=='https:')throw new Error('OAuth URL');location.assign(u.href)}catch(e){showError(e);busy.value=false}}
 async function disconnect(channel:'youtube'|'tiktok'){if(!window.confirm('Ngắt kết nối kênh này? Những video chưa gửi sẽ không được đăng.'))return;busy.value=true;try{await api.post('/agents/social-video/'+channel+'/disconnect');targets.value=targets.value.filter(t=>t.channel!==channel);confirm.value=false;await refresh()}catch(e){showError(e)}finally{busy.value=false}}
 async function save(){if(!canSave.value||!dashboard.value)return;busy.value=true;error.value='';success.value=''
- try{await api.put('/agents/social-video/plan',{revision:formRevision.value,site_id:site.value,product_ids:allProducts.value?[]:chosen.value,targets:targets.value,interval_hours:interval.value,start_at:new Date(start.value).toISOString(),generative:generative.value,youtube_privacy:privacy.value,youtube_certified:cert.value,confirm:confirm.value});await refresh(true);success.value='Đã duyệt kế hoạch. Agent sẽ tự tạo và gửi video đến các kênh đã chọn theo lịch.'}catch(e){showError(e)}finally{busy.value=false}}
+ try{await api.put('/agents/social-video/plan',{revision:formRevision.value,site_id:site.value,product_ids:allProducts.value?[]:chosen.value,targets:targets.value,interval_hours:interval.value,start_at:new Date(start.value).toISOString(),generative:generative.value,...(dashboard.value.studio_languages?{studio_languages:studio.value?languages.value:[],studio_narration:studio.value&&narration.value,studio_voice:studio.value&&narration.value?voiceSource.value:''}:{}),youtube_privacy:privacy.value,youtube_certified:cert.value,confirm:confirm.value});await refresh(true);success.value='Đã duyệt kế hoạch. Agent sẽ tự tạo và gửi video đến các kênh đã chọn theo lịch.'}catch(e){showError(e)}finally{busy.value=false}}
 async function pause(){if(!window.confirm('Tạm dừng Video Autopilot và hủy các lượt chưa gửi?'))return;busy.value=true;error.value='';try{await api.post('/agents/social-video/pause');await refresh(true);success.value='Đã tạm dừng. Video đã gửi lên nền tảng không bị xóa.'}catch(e){showError(e)}finally{busy.value=false}}
 async function download(r:Run){busy.value=true;try{const {data}=await api.get('/agents/social-video/runs/'+r.id+'/download',{responseType:'blob'});const u=URL.createObjectURL(data);const a=document.createElement('a');a.href=u;a.download='pagepilot-video-'+r.id+'.mp4';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}catch(e){showError(e)}finally{busy.value=false}}
 async function copy(r:Run){if(!r.caption)return;copying.value=true;try{await navigator.clipboard.writeText(r.caption);success.value='Đã sao chép caption.'}catch{error.value='Không thể sao chép. Hãy chọn và sao chép văn bản.'}finally{copying.value=false}}
@@ -115,6 +127,7 @@ function statusClass(status:string){return ['published','submitted','draft_sent'
 <template>
  <div class="min-h-screen bg-slate-50 px-4 py-6 md:p-8">
   <router-link to="/agents" class="inline-flex items-center gap-2 text-sm text-slate-500 hover:text-emerald-700"><ArrowLeft class="h-4 w-4"/> AI Agent</router-link>
+  <AIConfigModal v-if="showConfig && auth.isAdmin && !auth.viewing" @close="showConfig=false;confirm=false;refresh()"/>
   <header class="my-5 flex flex-wrap items-center justify-between gap-4">
    <div><div class="flex items-center gap-3"><div class="rounded-xl bg-emerald-700 p-3 text-white"><Clapperboard class="h-6 w-6"/></div><h1 class="text-2xl font-bold text-slate-900 md:text-3xl">Video Autopilot</h1></div><p class="mt-2 text-sm text-slate-500">Tự tạo video sản phẩm, viết caption và gửi đa kênh theo lịch đã duyệt.</p></div>
    <div class="flex items-center gap-2"><span class="rounded-full px-3 py-1.5 text-sm font-semibold" :class="dashboard?.plan.enabled&&ready?'bg-emerald-100 text-emerald-800':'bg-slate-200 text-slate-600'">{{ dashboard?.plan.enabled&&ready?'Đang hoạt động':'Đang tắt' }}</span><button class="rounded-xl border bg-white p-2.5 text-slate-600" :disabled="busy" @click="refresh()"><RefreshCw class="h-5 w-5"/></button></div>
@@ -152,8 +165,33 @@ function statusClass(status:string){return ['published','submitted','draft_sent'
      </div>
      <p class="mt-2 text-xs text-slate-500">Mỗi lượt tạo 1 video dọc 9:16 cho 1 sản phẩm. Agent quay vòng và bỏ qua hàng đã hết, không chạy bù hàng loạt. Giờ bắt đầu theo múi giờ thiết bị; thời điểm đăng phụ thuộc thời gian render và xử lý.</p>
      <div class="mt-4 rounded-xl bg-slate-50 p-4">
+      <div v-if="dashboard.studio_languages" class="mb-4 border-b border-slate-200 pb-4">
+       <label class="flex items-center gap-2 font-bold text-emerald-800"><input v-model="studio" type="checkbox" data-testid="studio-mode" @change="generative=false"/>Video Studio · Dựng tự động</label>
+       <p class="mt-1 text-xs leading-5 text-slate-600">Dựng 3 cảnh từ ảnh sản phẩm, chuyển cảnh nhẹ và gắn phụ đề trực tiếp vào video dọc.</p>
+       <div v-if="studio" class="mt-3 space-y-3">
+        <button v-if="auth.isAdmin && !auth.viewing" type="button" class="text-xs font-semibold text-emerald-700 underline" @click="showConfig=true">Cấu hình dịch vụ giọng đọc</button>
+        <fieldset><legend class="text-sm font-semibold">Ngôn ngữ cho lời đọc, phụ đề và bài đăng</legend>
+         <div class="mt-2 flex flex-wrap gap-2"><label v-for="(name,key) in locales" :key="key" class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs" :class="languages.includes(String(key))?'bg-emerald-50 border-emerald-500 text-emerald-900':'bg-white'"><input v-model="languages" type="checkbox" :value="key" data-testid="studio-language"/><span data-i18n="skip">{{ name }}</span></label></div>
+        </fieldset>
+        <p v-if="!languages.length" class="text-xs text-amber-800">Chọn ít nhất một ngôn ngữ.</p>
+        <p v-else class="text-xs leading-5 text-slate-600">Mỗi lượt đăng một phiên bản cho tất cả kênh đã chọn. Từng sản phẩm luân phiên theo thứ tự bạn chọn.</p>
+        <label class="block text-xs font-bold">Nguồn giọng đọc
+         <select v-model="voiceSource" data-testid="studio-source" class="mt-1 block w-full rounded-lg border bg-white p-2 text-sm font-normal">
+          <option value="">Dịch vụ giọng mặc định</option>
+          <option value="omni-female" :disabled="!dashboard.omnivoice_available">OmniVoice · Nữ</option>
+          <option value="omni-male" :disabled="!dashboard.omnivoice_available">OmniVoice · Nam</option>
+         </select>
+        </label>
+        <p v-if="!dashboard.omnivoice_available" class="text-xs text-slate-500">OmniVoice chưa kết nối máy chủ giọng đọc riêng.</p>
+        <label class="flex items-center gap-2 text-sm font-semibold"><input v-model="narration" data-testid="studio-voice" type="checkbox" :disabled="!(voiceSource?dashboard.omnivoice_available:dashboard.tts_available)&&!narration"/>Thêm giọng đọc AI theo từng cảnh</label>
+        <p v-if="!(voiceSource?dashboard.omnivoice_available:dashboard.tts_available)" class="text-xs text-amber-800">Máy chủ chưa cấu hình giọng đọc. Bạn vẫn có thể dựng video chỉ có phụ đề.</p>
+        <p v-if="narration" class="text-xs leading-5 text-slate-600">Mỗi video dùng tối đa 3 yêu cầu đọc có thể tính phí. Giọng cần hỗ trợ các ngôn ngữ đã chọn. Nếu tạo giọng lỗi, Agent bỏ qua lượt đăng.</p>
+       </div>
+      </div>
+      <template v-if="!studio">
       <p class="text-sm font-semibold">Video quảng cáo từ ảnh thật</p><p class="mt-1 text-xs text-slate-500">12 giây, phụ đề giới thiệu sản phẩm và caption do AI viết. Không nhạc nền.</p>
       <label class="mt-3 flex items-start gap-2 text-sm"><input v-model="generative" :disabled="!dashboard.generative_available" type="checkbox" class="mt-1"/><span>Sinh cảnh chuyển động bằng Gemini AI (có thể tính phí). Nếu dịch vụ lỗi, dùng bản dựng từ ảnh thật. Có thể xuất hiện sai khác hình sản phẩm.</span></label>
+      </template>
       <p class="mt-2 text-xs text-slate-500">Hạn mức AI dùng chung: {{ dashboard.daily_limit }} chiến dịch / 24 giờ.</p>
      </div>
     </section>
@@ -182,6 +220,7 @@ function statusClass(status:string){return ['published','submitted','draft_sent'
    <section class="rounded-2xl border border-emerald-200 bg-white p-5">
     <h2 class="flex gap-2 text-lg font-bold text-slate-900"><ShieldCheck class="h-6 w-6 text-emerald-700"/>3. Duyệt kế hoạch một lần</h2>
     <p class="mt-2 text-sm text-slate-500">Agent tự tạo video mới và gửi đến đúng kênh đã chọn mỗi lần đến lịch. Riêng TikTok Direct Post cần duyệt từng video. Sửa kế hoạch, đổi kênh hoặc bật lại phải xác nhận lại.</p>
+    <div v-if="studio" class="mt-3 rounded-lg bg-slate-50 p-3 text-sm"><strong>Video Studio</strong> · {{ narration?'Giọng AI và phụ đề':'Chỉ phụ đề' }}<span v-if="narration && voiceSource"> · {{ voiceSource==='omni-male'?'OmniVoice · Nam':'OmniVoice · Nữ' }}</span><p data-i18n="skip">{{ languageOrder }}</p></div>
     <label class="mt-4 flex items-start gap-3 rounded-xl bg-emerald-50 p-3 text-sm font-medium text-emerald-900"><input v-model="confirm" type="checkbox" class="mt-1"/><span>Tôi có quyền sử dụng ảnh và nội dung sản phẩm; đồng ý để AI tạo video, sử dụng hạn mức AI và gửi/đăng thật đến các kênh được chọn theo lịch này. Tôi chịu trách nhiệm kiểm tra nội dung và có thể tạm dừng bất cứ lúc nào.</span></label>
     <div class="mt-4 flex flex-wrap gap-3"><button :disabled="!canSave" class="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-3 font-bold text-white disabled:opacity-45" @click="save"><PlayCircle class="h-5 w-5"/>{{ dashboard.plan.enabled?'Duyệt lại và cập nhật':'Duyệt và bật Autopilot' }}</button><button v-if="dashboard.plan.enabled" :disabled="busy||!writable" class="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-5 py-3 text-sm font-semibold" @click="pause"><PauseCircle class="h-5 w-5"/>Tạm dừng</button></div>
    </section>
@@ -189,7 +228,7 @@ function statusClass(status:string){return ['published','submitted','draft_sent'
     <h2 class="text-lg font-bold">Lịch sử video và kết quả từng kênh</h2><p class="mt-1 text-xs text-slate-500">Hiển thị 40 lượt gần nhất. Trạng thái đã nhận không đồng nghĩa với đã công khai.</p>
     <p v-if="!dashboard.runs.length" class="py-8 text-center text-sm text-slate-500">Chưa có lượt tạo video. Duyệt kế hoạch để bắt đầu.</p>
     <article v-for="r in dashboard.runs" :key="r.id" class="mt-4 rounded-xl border p-4">
-     <div class="flex flex-wrap items-center justify-between gap-2"><div><h3 class="font-semibold" data-i18n="skip">{{ r.product_name }}</h3><p class="mt-1 text-xs text-slate-500">{{ date(r.slot) }}</p></div><span class="rounded-full px-3 py-1 text-xs font-semibold" :class="statusClass(r.status)">{{ states[r.status]||r.status }}</span></div>
+     <div class="flex flex-wrap items-center justify-between gap-2"><div><h3 class="font-semibold" data-i18n="skip">{{ r.product_name }}</h3><p class="mt-1 text-xs text-slate-500">{{ date(r.slot) }} <span v-if="r.studio_language">· Video Studio · {{ locales[r.studio_language] }} · {{ r.studio_narration?'Giọng AI và phụ đề':'Chỉ phụ đề' }}</span></p></div><span class="rounded-full px-3 py-1 text-xs font-semibold" :class="statusClass(r.status)">{{ states[r.status]||r.status }}</span></div>
      <p v-if="r.error_code" class="mt-2 text-xs text-amber-800">{{ errors[r.error_code]||r.error_code }}</p>
      <div class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4"><div v-for="d in deliveryList(r.id)" :key="d.id" class="rounded-lg bg-slate-50 p-3"><p class="text-sm font-bold">{{ channels[d.channel] }}</p><p class="truncate text-xs text-slate-600" data-i18n="skip">{{ d.account_name }}</p><p class="mt-2 inline-block rounded px-2 py-1 text-xs font-semibold" :class="statusClass(d.status)">{{ states[d.status]||d.status }}</p><p v-if="d.visibility" class="mt-1 text-xs">{{ visibility[d.visibility]||d.visibility }}</p><button v-if="d.status==='review'&&d.review_url" class="mt-2 rounded-lg bg-slate-900 px-3 py-2 text-xs text-white" @click="review=d.id">Xem và đăng TikTok</button><a v-if="d.channel==='youtube'&&d.external_id" :href="'https://www.youtube.com/watch?v='+encodeURIComponent(d.external_id)" target="_blank" rel="noopener noreferrer" class="mt-1 block text-xs underline">Mở YouTube</a><a v-if="d.channel==='facebook'&&d.external_id" :href="'https://www.facebook.com/'+encodeURIComponent(d.account_id)+'/videos/'+encodeURIComponent(d.external_id)+'/'" target="_blank" rel="noopener noreferrer" class="mt-1 block text-xs underline">Mở video Facebook</a><details v-if="d.final_caption" class="mt-1 text-xs"><summary>Caption TikTok</summary><p class="whitespace-pre-wrap break-words" data-i18n="skip">{{ d.final_caption }}</p></details><p v-if="d.error_code" class="mt-1 text-xs text-amber-800">{{ errors[d.error_code]||d.error_code }}</p><p v-if="d.external_id" class="mt-1 break-all text-[11px] text-slate-500" data-i18n="skip">ID: {{ d.external_id }}</p></div></div>
      <template v-for="d in deliveryList(r.id)" :key="d.id"><TikTokReview v-if="review===d.id&&d.status==='review'&&d.review_url" :id="d.id" :video="d.review_url" :caption="r.caption||''" @close="review=0" @sent="reviewed"/></template>

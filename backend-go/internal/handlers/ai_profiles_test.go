@@ -105,9 +105,18 @@ func TestAIConfigKeepsKeysPerProvider(t *testing.T) {
 		return m
 	}
 
+	if code, _ := call("POST", map[string]any{"provider": "openai", "api_keys": "sk-A", "tts_model": "test"}); code != 400 {
+		t.Fatal("partial voice profile")
+	}
+	if code, _ := call("POST", map[string]any{"provider": "openai", "api_keys": "sk-A", "tts_model": "test", "tts_voice": "voice"}); code != 200 {
+		t.Fatal("voice profile")
+	}
 	// 1. Lưu OpenAI chỉ với key: URL và model mặc định của OpenAI được điền
 	if code, out := call("POST", map[string]any{"provider": "openai", "api_keys": "sk-A"}); code != 200 {
 		t.Fatalf("lưu openai: %d %v", code, out)
+	}
+	if model, voice := speechConfig(h); model != "test" || voice != "voice" {
+		t.Fatal("old clients erased voice")
 	}
 	// 2. Lưu Gemini với key khác
 	if code, out := call("POST", map[string]any{"provider": "gemini", "api_keys": "AIza-B1\nAIza-B2", "model": "gemini-x"}); code != 200 {

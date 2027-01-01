@@ -22,10 +22,10 @@ import (
 
 // SystemAIConfig lưu cấu hình AI động trong Database (ưu tiên hơn file .env)
 type SystemAIConfig struct {
-	ID        uint      `gorm:"primaryKey" json:"id"`
-	BaseURL   string    `gorm:"type:text" json:"base_url"`
-	APIKeys   string    `gorm:"type:text" json:"api_keys"`
-	Model     string    `gorm:"type:varchar(150)" json:"model"`
+	ID      uint   `gorm:"primaryKey" json:"id"`
+	BaseURL string `gorm:"type:text" json:"base_url"`
+	APIKeys string `gorm:"type:text" json:"api_keys"`
+	Model   string `gorm:"type:varchar(150)" json:"model"`
 	// Provider là nhà cung cấp đang được dùng (gemini/groq/openai/custom); BaseURL/APIKeys/Model ở trên
 	// luôn là bản sao cấu hình của nhà cung cấp này nên mọi chỗ gọi AI vẫn đọc như cũ.
 	Provider string `gorm:"type:varchar(40)" json:"provider"`
@@ -37,9 +37,11 @@ type SystemAIConfig struct {
 
 // aiProfile là cấu hình riêng của một nhà cung cấp AI.
 type aiProfile struct {
-	BaseURL string `json:"base_url"`
-	APIKeys string `json:"api_keys"`
-	Model   string `json:"model"`
+	TTSModel string `json:"tts_model,omitempty"`
+	TTSVoice string `json:"tts_voice,omitempty"`
+	BaseURL  string `json:"base_url"`
+	APIKeys  string `json:"api_keys"`
+	Model    string `json:"model"`
 }
 
 type aiProviderDefault struct{ baseURL, model string }
@@ -225,10 +227,12 @@ func (h *AIHandler) GetGlobalAIConfig(c *gin.Context) {
 // SaveGlobalAIConfig lưu API Key mới từ giao diện vào Database (áp dụng ngay lập tức)
 func (h *AIHandler) SaveGlobalAIConfig(c *gin.Context) {
 	var req struct {
-		Provider string `json:"provider"`
-		BaseURL  string `json:"base_url"`
-		APIKeys  string `json:"api_keys"`
-		Model    string `json:"model"`
+		Provider string  `json:"provider"`
+		TTSModel *string `json:"tts_model"`
+		TTSVoice *string `json:"tts_voice"`
+		BaseURL  string  `json:"base_url"`
+		APIKeys  string  `json:"api_keys"`
+		Model    string  `json:"model"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Dữ liệu cấu hình không hợp lệ"})
@@ -272,7 +276,21 @@ func (h *AIHandler) SaveGlobalAIConfig(c *gin.Context) {
 	var cfg SystemAIConfig
 	_ = h.DB.First(&cfg, 1)
 	profiles := cfg.profileMap()
-	profiles[provider] = aiProfile{BaseURL: baseURL, APIKeys: strings.Join(cleanKeys, ","), Model: model}
+	profile := profiles[provider]
+	if req.TTSModel != nil || req.TTSVoice != nil {
+		if req.TTSModel == nil || req.TTSVoice == nil {
+			c.JSON(400, gin.H{"error": "studio_invalid_voice"})
+			return
+		}
+		profile.TTSModel = strings.TrimSpace(*req.TTSModel)
+		profile.TTSVoice = strings.TrimSpace(*req.TTSVoice)
+		if (profile.TTSModel == "") != (profile.TTSVoice == "") || len(profile.TTSModel) > 128 || len(profile.TTSVoice) > 128 || strings.ContainsAny(profile.TTSModel+profile.TTSVoice, "\r\n\x00") {
+			c.JSON(400, gin.H{"error": "studio_invalid_voice"})
+			return
+		}
+	}
+	profile.BaseURL, profile.APIKeys, profile.Model = baseURL, strings.Join(cleanKeys, ","), model
+	profiles[provider] = profile
 	profilesJSON, _ := json.Marshal(profiles)
 	cfg = SystemAIConfig{
 		ID:       1,

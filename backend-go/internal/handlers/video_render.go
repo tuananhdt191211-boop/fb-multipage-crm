@@ -154,6 +154,8 @@ func speechSpans(log string, dur, speed float64) []span {
 // ---------------------------------------------------------------- Dựng
 
 type renderClip struct {
+	Still      bool   // internal JPEG created by the product agent
+	Speech     string // optional scene audio for Still
 	Path       string
 	Start, End float64
 	Speed      float64
@@ -209,6 +211,16 @@ func (j *renderJob) segment(ctx context.Context, i int, out string) (frames int,
 
 	args := append([]string{"-v", "error", "-threads", "2"}, append(seek, safeInput(c.Path)...)...)
 	next := 1
+	audioIndex := 0
+	if c.Still {
+		args = []string{"-v", "error", "-threads", "1", "-loop", "1", "-framerate", strconv.Itoa(renderFPS), "-t", fmt.Sprintf("%.3f", dur), "-i", c.Path}
+		if audio {
+			args = append(args, safeInput(c.Speech)...)
+			audioIndex = next
+
+			next++
+		}
+	}
 	overlayIn, silentIn := -1, -1
 	if c.Overlay != "" {
 		args = append(args, "-i", c.Overlay)
@@ -250,7 +262,10 @@ func (j *renderJob) segment(ctx context.Context, i int, out string) (frames int,
 	f.WriteString(",format=yuv420p[v];")
 
 	if audio {
-		fmt.Fprintf(&f, "[0:a:0]aresample=%d:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,atempo=%.4f,apad=whole_dur=%.3f", renderSampleRate, c.Speed, dur/c.Speed+1)
+		fmt.Fprintf(&f, "[%d:a:0]aresample=%d:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,atempo=%.4f,apad=whole_dur=%.3f", audioIndex, renderSampleRate, c.Speed, dur/c.Speed+1)
+		if c.Still {
+			f.WriteString(",adelay=400:all=1")
+		}
 		if cut {
 			// mỗi khối âm thanh dài đúng một khung hình nên cắt xong tiếng vẫn khớp hình
 			fmt.Fprintf(&f, ",asetnsamples=n=%d,aselect='%s',asetpts=N/SR/TB", renderSampleRate/renderFPS, strings.Join(sel, "+"))

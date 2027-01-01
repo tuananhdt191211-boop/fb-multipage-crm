@@ -106,12 +106,13 @@ function restore(redo=false){
   previous=snapshot();lastIndex=current.value;lastField=null
   editSummary.value=editNote.value=''
 }
+const speechSource=ref(''), speechLanguage=ref('vi')
 async function generateVoice(){
   const script=spec.script?.trim()
   if(!script||busy.value||!window.confirm('Gửi lời đọc tới dịch vụ giọng nói đã cấu hình? Có thể phát sinh phí.'))return
   busy.value='voice'
   try{
-    const audio=await videoApi.voice(script)
+    const audio=await videoApi.voice(script,speechSource.value,speechLanguage.value)
     if(!data.value?.clips.some(c=>c.id===audio.id))data.value?.clips.unshift(audio)
     if(script===spec.script?.trim()) spec.voice_id=audio.id
     say('Đã thêm tệp giọng đọc vào thư viện.')
@@ -395,6 +396,7 @@ const icon = 'rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacit
     <div class="mx-auto max-w-6xl space-y-5 px-4 py-8">
       <div class="max-w-2xl">
         <h1 class="flex items-center gap-2 text-xl font-extrabold"><Clapperboard class="h-6 w-6 text-emerald-600" /> Tạo video</h1>
+        <router-link v-if="auth.isOwner && auth.can('agents')" to="/agents/social-video" class="mt-2 inline-flex text-sm font-semibold text-emerald-700">AI Agent · Tự dựng và đăng video sản phẩm theo lịch →</router-link>
         <p class="mt-1 text-sm text-slate-500">Tải video của bạn lên hoặc để AI tạo cảnh, cắt ghép lại, thêm chữ và nhạc. Dựng xong hệ thống tự đăng lên Fanpage.</p>
       </div>
 
@@ -424,12 +426,23 @@ const icon = 'rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacit
               <h2 class="text-sm font-extrabold">Lời thoại và giọng đọc</h2>
               <textarea v-model="spec.script" :class="field" rows="3" maxlength="600" placeholder="AI đề xuất lời đọc sau khi cắt ghép. Bạn cũng có thể nhập lời riêng." data-testid="voice-script"/>
               <div class="flex flex-wrap items-center gap-2 text-xs">
-                <button v-if="data.tts_ready && auth.isOwner && !auth.viewing" :class="btn" data-testid="generate-voice" :disabled="!spec.script?.trim()||!!busy" @click="generateVoice"><Sparkles class="size-4"/> Tạo giọng AI</button>
+                <template v-if="auth.isOwner && !auth.viewing">
+                  <select v-model="speechSource" data-testid="manual-source" aria-label="Nguồn giọng đọc" :class="field" :disabled="!!busy">
+                    <option value="">Dịch vụ giọng mặc định</option>
+                    <option value="omni-female" :disabled="!data.omnivoice_ready">OmniVoice · Nữ</option>
+                    <option value="omni-male" :disabled="!data.omnivoice_ready">OmniVoice · Nam</option>
+                  </select>
+                  <select v-if="speechSource" v-model="speechLanguage" data-testid="manual-language" aria-label="Ngôn ngữ giọng đọc" :disabled="!!busy" :class="field" data-i18n="skip">
+                    <option value="vi">Tiếng Việt</option><option value="en">English</option><option value="es">Español</option><option value="de">Deutsch</option><option value="fr">Français</option><option value="id">Bahasa Indonesia</option><option value="pt">Português</option>
+                  </select>
+                  <p v-if="!data.omnivoice_ready" class="text-slate-500">OmniVoice chưa kết nối máy chủ giọng đọc riêng.</p>
+                </template>
+                <button v-if="(speechSource?data.omnivoice_ready:data.tts_ready) && auth.isOwner && !auth.viewing" :class="btn" data-testid="generate-voice" :disabled="!spec.script?.trim()||!!busy" @click="generateVoice"><Sparkles class="size-4"/> Tạo giọng AI</button>
                 <label class="cursor-pointer font-bold text-emerald-700">Tải giọng đọc<input class="hidden" type="file" accept=".wav,.m4a,.mp3" @change="uploadFiles($event,'voice')"/></label>
                 <span class="ml-auto">{{spec.script?.length||0}} / 600</span>
               </div>
-              <p v-if="data.tts_ready && auth.isOwner" class="text-xs text-slate-500">Tối đa 10 yêu cầu tạo giọng mỗi 24 giờ, kể cả khi dịch vụ báo lỗi.</p>
-              <p v-if="!data.tts_ready" class="text-xs text-amber-800">Chưa cấu hình giọng AI. Có thể dùng tệp giọng đọc của bạn.</p>
+              <p v-if="(data.tts_ready||data.omnivoice_ready) && auth.isOwner" class="text-xs text-slate-500">Tối đa 10 yêu cầu tạo giọng mỗi 24 giờ, kể cả khi dịch vụ báo lỗi.</p>
+              <p v-if="!data.tts_ready && !speechSource" class="text-xs text-amber-800">Chưa cấu hình giọng AI. Có thể dùng tệp giọng đọc của bạn.</p>
               <select v-model.number="spec.voice_id" :class="field" data-testid="voice" aria-label="Tệp giọng đọc">
                 <option :value="0">Không có giọng đọc</option>
                 <option v-for="s in songs.filter(s=>s.url&&s.id!==spec.music_id)" :key="s.id" :value="s.id" data-i18n="skip">{{s.file_name}}</option>

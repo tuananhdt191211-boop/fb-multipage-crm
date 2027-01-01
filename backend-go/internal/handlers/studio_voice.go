@@ -16,7 +16,9 @@ import (
 // Project retries and multi-format exports never contact the provider.
 func (h *VideoHandler) StudioVoice(c *gin.Context) {
 	var req struct {
-		Script string `json:"script"`
+		Voice    string `json:"voice"`
+		Language string `json:"language"`
+		Script   string `json:"script"`
 	}
 	ws := wsID(c)
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
@@ -24,7 +26,11 @@ func (h *VideoHandler) StudioVoice(c *gin.Context) {
 		videoErr(c, 400, "Lời đọc cần từ 1 đến 600 ký tự.")
 		return
 	}
-	if !businessTTSAvailable(&AgentHandler{AI: h.AI}) {
+	if !validVoice(req.Voice, true) || (req.Voice != "" && studioNames[req.Language] == "") {
+		videoErr(c, 400, "studio_invalid_voice")
+		return
+	}
+	if !voiceReady(&AgentHandler{AI: h.AI}, req.Voice) {
 		videoErr(c, 503, "Máy chủ chưa cấu hình giọng đọc AI.")
 		return
 	}
@@ -48,7 +54,7 @@ func (h *VideoHandler) StudioVoice(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 90*time.Second)
 	defer cancel()
-	audio, err := speechMP3(ctx, h.AI, req.Script)
+	audio, err := selectedSpeech(ctx, h.AI, req.Script, req.Language, req.Voice)
 	if err != nil {
 		videoErr(c, 502, "Không tạo được giọng đọc. Kiểm tra dịch vụ giọng nói.")
 		return

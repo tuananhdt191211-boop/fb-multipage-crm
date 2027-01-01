@@ -34,6 +34,9 @@ type socialPlanInput struct {
 	Targets          []socialTarget `json:"targets"`
 	IntervalHours    int            `json:"interval_hours"`
 	StartAt          time.Time      `json:"start_at"`
+	StudioLanguages  []string       `json:"studio_languages"`
+	StudioVoice      string         `json:"studio_voice"`
+	StudioNarration  bool           `json:"studio_narration"`
 	Generative       bool           `json:"generative"`
 	YouTubePrivacy   string         `json:"youtube_privacy"`
 	Confirm          bool           `json:"confirm"`
@@ -131,9 +134,12 @@ func (h *SocialVideoHandler) Dashboard(c *gin.Context) {
 	}
 	var profile models.AgentProfile
 	h.DB.Where("workspace_id=?", ws).Limit(1).Find(&profile)
-	c.JSON(200, gin.H{"plan": p, "targets": socialTargets(p), "product_ids": socialProducts(p), "runs": runs, "deliveries": deliveries, "pages": pages, "youtube": account, "tiktok": tt, "tiktok_available": h.tiktokConfig() != nil, "youtube_available": h.youtubeConfig() != nil, "media_available": h.mediaReady(), "generative_available": h.Agent.generativeAvailable(), "agent_enabled": profile.Enabled && agentFlag(h.DB, "PAGEPILOT_AGENT_ENABLED"), "publish_available": agentFlag(h.DB, "PAGEPILOT_AGENT_PUBLISH_ENABLED"), "daily_limit": agentDailyLimit(h.DB, ws)})
+	c.JSON(200, gin.H{"plan": p, "studio_languages": studioList(p.StudioLanguages), "omnivoice_available": omniReady(), "tts_available": businessTTSAvailable(h.Agent), "targets": socialTargets(p), "product_ids": socialProducts(p), "runs": runs, "deliveries": deliveries, "pages": pages, "youtube": account, "tiktok": tt, "tiktok_available": h.tiktokConfig() != nil, "youtube_available": h.youtubeConfig() != nil, "media_available": h.mediaReady(), "generative_available": h.Agent.generativeAvailable(), "agent_enabled": profile.Enabled && agentFlag(h.DB, "PAGEPILOT_AGENT_ENABLED"), "publish_available": agentFlag(h.DB, "PAGEPILOT_AGENT_PUBLISH_ENABLED"), "daily_limit": agentDailyLimit(h.DB, ws)})
 }
 func socialCheckInput(req socialPlanInput, now time.Time) error {
+	if !validVoice(req.StudioVoice, req.StudioNarration) || !studioValid(req.StudioLanguages, req.StudioNarration, req.Generative) {
+		return ae(400, "social_invalid_plan")
+	}
 	if !req.Confirm || req.SiteID == 0 || len(req.ProductIDs) > 100 || len(req.Targets) == 0 || len(req.Targets) > 8 || (req.IntervalHours != 8 && req.IntervalHours != 12 && req.IntervalHours != 24 && req.IntervalHours != 48) || req.StartAt.Before(now.Add(time.Minute)) || req.StartAt.After(now.Add(30*24*time.Hour)) {
 		return ae(400, "social_invalid_plan")
 	}
@@ -189,6 +195,10 @@ func (h *SocialVideoHandler) Save(c *gin.Context) {
 		return
 	}
 	ws := agentWS(c)
+	if req.StudioNarration && !voiceReady(h.Agent, req.StudioVoice) {
+		agentFail(c, ae(409, "studio_voice_failed"))
+		return
+	}
 	if !h.mediaReady() || (req.Generative && !h.Agent.generativeAvailable()) {
 		agentFail(c, ae(409, "social_media_unavailable"))
 		return
@@ -254,7 +264,7 @@ func (h *SocialVideoHandler) Save(c *gin.Context) {
 		products, _ := json.Marshal(req.ProductIDs)
 		targets, _ := json.Marshal(req.Targets)
 		now := time.Now()
-		p = models.SocialVideoPlan{WorkspaceID: ws, Revision: p.Revision + 1, Enabled: true, SiteID: req.SiteID, ProductIDsJSON: string(products), TargetsJSON: string(targets), IntervalHours: req.IntervalHours, NextRunAt: req.StartAt.UTC(), Generative: req.Generative, YouTubePrivacy: req.YouTubePrivacy, ApprovedBy: agentActor(c), ApprovedAt: &now}
+		p = models.SocialVideoPlan{WorkspaceID: ws, Revision: p.Revision + 1, Enabled: true, SiteID: req.SiteID, ProductIDsJSON: string(products), TargetsJSON: string(targets), IntervalHours: req.IntervalHours, NextRunAt: req.StartAt.UTC(), Generative: req.Generative, StudioLanguages: strings.Join(req.StudioLanguages, ","), StudioVoice: req.StudioVoice, StudioNarration: req.StudioNarration, YouTubePrivacy: req.YouTubePrivacy, ApprovedBy: agentActor(c), ApprovedAt: &now}
 		if err = tx.Save(&p).Error; err != nil {
 			return err
 		}
@@ -361,6 +371,13 @@ func (h *SocialVideoHandler) enqueue(ws uint, now time.Time) error {
 		if !available {
 			return skip("social_target_unavailable")
 		}
+		langs := studioList(p.StudioLanguages)
+		if !validVoice(p.StudioVoice, p.StudioNarration) || !studioValid(langs, p.StudioNarration, p.Generative) {
+			return skip("social_invalid_plan")
+		}
+		if p.StudioNarration && !voiceReady(h.Agent, p.StudioVoice) {
+			return skip("studio_voice_failed")
+		}
 		if !h.mediaReady() || (p.Generative && !h.Agent.generativeAvailable()) {
 			return skip("social_media_unavailable")
 		}
@@ -437,6 +454,16 @@ func (h *SocialVideoHandler) enqueue(ws uint, now time.Time) error {
 			return err
 		}
 		r := models.SocialVideoRun{WorkspaceID: ws, PlanRevision: p.Revision, Slot: slot, CampaignID: j.ID, ProductName: product.Name, Status: "generating"}
+		// Independent per-product rotation, even when the catalogue changes.
+		if len(langs) > 0 {
+			var previous int64
+			if err = tx.Table("social_video_runs AS r").Joins("JOIN agent_campaigns AS c ON c.id=r.campaign_id AND c.workspace_id=r.workspace_id").Where("r.workspace_id=? AND r.plan_revision=? AND c.product_id=?", ws, p.Revision, product.ID).Count(&previous).Error; err != nil {
+				return err
+			}
+			r.StudioLanguage = langs[previous%int64(len(langs))]
+			r.StudioNarration = p.StudioNarration
+			r.StudioVoice = p.StudioVoice
+		}
 		if err = tx.Create(&r).Error; err != nil {
 			return err
 		}
@@ -484,10 +511,17 @@ func (h *SocialVideoHandler) syncRun(id uint) error {
 			return nil
 		}
 		if j.Status != "ready" {
+			switch j.ErrorCode {
+			case "studio_voice_failed", "studio_script_failed", "studio_render_failed":
+				return complete("failed", j.ErrorCode)
+			}
 			return complete("failed", "social_generation_failed")
 		}
 		v := readAgentCreative(j.CreativeJSON)
 		d, err := agents.DecodeDraft(j.DraftJSON)
+		if r.StudioLanguage != "" && (v.StudioLanguage != r.StudioLanguage || v.Narrated != r.StudioNarration) {
+			return complete("failed", "studio_render_failed")
+		}
 		if err != nil || !v.VideoGenerated || (!v.BusinessVideo && !v.AIVideo) || agentMediaURL(v.VideoURL) == "" {
 			return complete("failed", "social_video_missing")
 		}

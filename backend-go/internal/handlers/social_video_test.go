@@ -63,7 +63,10 @@ func TestSocialVideoInput(t *testing.T) {
 		t.Fatal("unbounded frequency")
 	}
 }
-func TestSocialVideoFlow(t *testing.T) {
+func TestSocialVideoFlow(t *testing.T)  { socialFlow(t, false, false) }
+func TestSocialStudioFlow(t *testing.T) { socialFlow(t, true, false) }
+func TestSocialStudioOmni(t *testing.T) { socialFlow(t, true, true) }
+func socialFlow(t *testing.T, studio, omni bool) {
 	if _, e := exec.LookPath("ffmpeg"); e != nil {
 		t.Skip("FFmpeg required")
 	}
@@ -127,6 +130,19 @@ func TestSocialVideoFlow(t *testing.T) {
 	defer store.Close()
 	cfg.S3Endpoint = store.URL
 	draft := agents.Draft{Description: "Sản phẩm thử", SEOTitle: "Sản phẩm", SEODescription: "Xem chi tiết", Posts: []string{"Xem sản phẩm thử"}, FAQ: []agents.FAQ{{Question: "Xem ở đâu?", Answer: "Trên website"}}, VideoScript: "Xem sản phẩm"}
+	var speech []string
+	var audio []byte
+	if studio {
+		t.Setenv("PAGEPILOT_BUSINESS_TTS_MODEL", "test")
+		t.Setenv("PAGEPILOT_BUSINESS_TTS_VOICE", "voice")
+		t.Setenv("PAGEPILOT_BUSINESS_TTS_VOICE_VI", "viet")
+		draft.VideoScript = "Giới thiệu sản phẩm | Mời bạn xem kỹ hơn | Tìm hiểu thêm tại cửa hàng"
+		var err error
+		audio, err = exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=500:duration=3.2", "-f", "mp3", "pipe:1").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	draftRaw, _ := json.Marshal(draft)
 	t.Setenv("AI_BASE_URL", "https://ai.example.test/v1")
 	t.Setenv("AI_API_KEY", "mock-key")
@@ -136,6 +152,20 @@ func TestSocialVideoFlow(t *testing.T) {
 		if r.URL.Host != "ai.example.test" || r.Method != "POST" {
 			t.Errorf("unexpected AI request: %s", r.URL)
 			return nil, fmt.Errorf("blocked")
+		}
+		if r.URL.Path == "/v1/audio/speech" {
+			var body map[string]string
+			if !studio || json.NewDecoder(r.Body).Decode(&body) != nil || body["voice"] != "viet" {
+				t.Error("unexpected speech request")
+			}
+			speech = append(speech, body["input"])
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(audio))}, nil
+		}
+		if studio {
+			b, _ := io.ReadAll(r.Body)
+			if !bytes.Contains(b, []byte("Vietnamese")) {
+				t.Error("missing language")
+			}
 		}
 		return socialTestJSON(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(draftRaw)}}}}), nil
 	})}}
@@ -293,6 +323,27 @@ func TestSocialVideoFlow(t *testing.T) {
 	}
 	targets := []socialTarget{{Channel: "facebook", PageID: "111", AccountID: "111"}, {Channel: "facebook", PageID: "113", AccountID: "113"}, {Channel: "instagram", PageID: "111", AccountID: "222"}, {Channel: "youtube", AccountID: yt.ChannelID, Version: yt.Version}, {Channel: "tiktok", AccountID: tt.AccountID, Version: tt.Version}}
 	req := socialPlanInput{SiteID: s.ID, Targets: targets, IntervalHours: 24, StartAt: time.Now().Add(2 * time.Minute), Confirm: true, YouTubePrivacy: "private", YouTubeCertified: true}
+	if studio {
+		req.StudioLanguages = []string{"vi", "en"}
+		req.StudioNarration = true
+		req.ProductIDs = []uint{p1.ID}
+	}
+	if omni {
+		token := strings.Repeat("z", 40)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var req map[string]string
+			if r.Header.Get("Authorization") != "Bearer "+token || r.URL.Path != "/v1/audio/speech" || json.NewDecoder(r.Body).Decode(&req) != nil || req["voice"] != "female" || req["language"] != "vi" {
+				t.Error("wrong OmniVoice profile")
+			}
+			speech = append(speech, req["input"])
+			w.Write(audio)
+		}))
+		defer srv.Close()
+		t.Setenv("PAGEPILOT_BUSINESS_TTS_MODEL", "")
+		t.Setenv("PAGEPILOT_OMNIVOICE_URL", srv.URL)
+		t.Setenv("PAGEPILOT_OMNIVOICE_TOKEN", token)
+		req.StudioVoice = "omni-female"
+	}
 	noConsent := req
 	noConsent.Confirm = false
 	call(tok, "PUT", "/social/plan", noConsent, 400)
@@ -349,6 +400,12 @@ func TestSocialVideoFlow(t *testing.T) {
 	if err != nil || !bytes.Contains(b, []byte("ftyp")) {
 		t.Fatal("missing MP4", err)
 	}
+	if studio {
+		v := readAgentCreative(j.CreativeJSON)
+		if v.StudioLanguage != "vi" || !v.Narrated || v.TikTokURL != r.VideoURL || strings.Join(speech, " | ") != draft.VideoScript {
+			t.Fatal(v, speech)
+		}
+	}
 	// Foreign workspace cannot see/download this run or resolve its token.
 	call(foreign, "GET", fmt.Sprintf("/social/runs/%d/download", r.ID), nil, 404)
 	out := call(foreign, "GET", "/social", nil, 200)
@@ -396,7 +453,11 @@ func TestSocialVideoFlow(t *testing.T) {
 	if err := db.First(&j, second.CampaignID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if j.ProductID != p2.ID {
+	if studio {
+		if j.ProductID != p1.ID || second.StudioLanguage != "en" {
+			t.Fatal("language rotation", second)
+		}
+	} else if j.ProductID != p2.ID {
 		t.Fatal("rotation failed")
 	}
 	call(tok, "POST", "/social/pause", nil, 200)
@@ -410,6 +471,9 @@ func TestSocialVideoFlow(t *testing.T) {
 	}
 
 	req.Targets = []socialTarget{{Channel: "tiktok", Direct: true, AccountID: tt.AccountID, Version: tt.Version}}
+	if studio {
+		audio = []byte("bad MP3")
+	}
 	req.Revision = 2
 	call(tok, "PUT", "/social/plan", req, 200)
 	db.Model(&models.SocialVideoPlan{}).Where("workspace_id=?", ws).Update("next_run_at", time.Now().Add(-time.Second))
@@ -428,6 +492,12 @@ func TestSocialVideoFlow(t *testing.T) {
 	}
 	var d models.SocialVideoDelivery
 	db.Where("run_id=?", third.ID).First(&d)
+	if studio {
+		if d.Status != "failed" || d.ErrorCode != "studio_voice_failed" || h.deliverOne() || len(speech) != 4 {
+			t.Fatal("voice failure leaked", d, speech)
+		}
+		return
+	}
 	if d.Status != "review" || h.deliverOne() || d.ReviewURL == "" {
 		t.Fatalf("unapproved Direct Post: %+v", d)
 	}
@@ -473,5 +543,30 @@ func TestSocialVideoReceiptSafety(t *testing.T) {
 	in.Privacy = "MUTUAL_FOLLOW_FRIENDS"
 	if in.valid(info) {
 		t.Fatal("unavailable visibility")
+	}
+}
+
+func TestSocialStudioGuardrails(t *testing.T) {
+	for _, tc := range []struct {
+		langs             []string
+		voice, gen, valid bool
+	}{
+		{nil, false, true, true}, {nil, true, false, false}, {[]string{"vi", "en"}, true, false, true}, {[]string{"en", "en"}, false, false, false}, {[]string{"vi"}, false, true, false}, {[]string{"xx"}, false, false, false},
+	} {
+		if studioValid(tc.langs, tc.voice, tc.gen) != tc.valid {
+			t.Fatal(tc)
+		}
+	}
+	for _, bad := range []string{"one line", "a||b", "a|b|http://example.com", "a|b|" + strings.Repeat("X", 73)} {
+		if studioLines(bad) != nil {
+			t.Fatal(bad)
+		}
+	}
+	for lang, name := range studioNames {
+		sys, _ := agents.Prompt("{}", "sales", "")
+		prompt := studioPrompt(sys, lang)
+		if !strings.Contains(prompt, name) || strings.Contains(prompt, "BẢN NHÁP tiếng Việt") {
+			t.Fatal(lang)
+		}
 	}
 }

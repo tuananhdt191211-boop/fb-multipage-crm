@@ -6,13 +6,14 @@ import { api } from '@/lib/api'
 const emit = defineEmits<{ (e: 'close'): void }>()
 
 // Mỗi nhà cung cấp có key / model / URL riêng; ô bên dưới luôn hiện cấu hình của nhà đang chọn.
-type Profile = { base_url: string; api_keys: string; model: string }
+type Profile = { tts_model?:string; tts_voice?:string; base_url: string; api_keys: string; model: string }
 
 const provider = ref('gemini') // nhà cung cấp đang chọn trong hộp thoại
 const activeProvider = ref('') // nhà cung cấp hệ thống đang dùng thật (đã lưu)
 const drafts = ref<Record<string, Profile>>({}) // cấu hình từng nhà (đã lưu + đang gõ dở)
 const baseURL = ref('https://generativelanguage.googleapis.com/v1beta/openai')
 const apiKeys = ref('')
+const speechModel=ref(''), speechVoice=ref('')
 const model = ref('gemini-3.5-flash-lite')
 const keyCount = ref(0)
 
@@ -57,7 +58,7 @@ const currentPreset = computed(() => presets.find(p => p.id === provider.value) 
 
 // Nhớ lại những gì đang gõ cho nhà cung cấp hiện tại trước khi đổi sang nhà khác
 function stashCurrent() {
-  drafts.value[provider.value] = { base_url: baseURL.value, api_keys: apiKeys.value, model: model.value }
+  drafts.value[provider.value] = { base_url: baseURL.value, api_keys: apiKeys.value, model: model.value,tts_model:speechModel.value,tts_voice:speechVoice.value }
 }
 
 function selectProvider(p: typeof presets[0]) {
@@ -66,6 +67,8 @@ function selectProvider(p: typeof presets[0]) {
   provider.value = p.id
   const d = drafts.value[p.id]
   baseURL.value = d?.base_url || p.baseURL
+  speechModel.value=d?.tts_model||''
+  speechVoice.value=d?.tts_voice||''
   model.value = d?.model || p.model
   apiKeys.value = d?.api_keys || ''
   statusMsg.value = ''
@@ -78,6 +81,8 @@ async function fetchCurrentConfig() {
     drafts.value = { ...(res.data.profiles || {}) }
     activeProvider.value = res.data.provider || ''
     if (res.data.provider) provider.value = res.data.provider
+    speechModel.value=drafts.value[provider.value]?.tts_model||''
+    speechVoice.value=drafts.value[provider.value]?.tts_voice||''
     if (res.data.base_url) baseURL.value = res.data.base_url
     if (res.data.api_keys) apiKeys.value = res.data.api_keys
     if (res.data.model) model.value = res.data.model
@@ -89,11 +94,12 @@ async function fetchCurrentConfig() {
 
 // Lưu cấu hình của nhà cung cấp đang chọn và đặt nó làm nhà đang dùng
 async function saveCurrent() {
+  if (!!speechModel.value.trim()!==!!speechVoice.value.trim()) throw new Error('Nhập đủ model và giọng đọc hoặc để trống cả hai.')
   const res = await api.post('/ai/config', {
     provider: provider.value,
     base_url: baseURL.value,
     api_keys: apiKeys.value,
-    model: model.value
+    model: model.value, tts_model:speechModel.value, tts_voice:speechVoice.value
   })
   stashCurrent()
   activeProvider.value = provider.value
@@ -136,7 +142,7 @@ onMounted(fetchCurrentConfig)
 
 <template>
   <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-    <div class="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+    <div class="max-h-[92vh] overflow-y-auto w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
       <div class="mb-4 flex items-center justify-between border-b pb-3">
         <div class="flex items-center gap-2">
           <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
@@ -206,6 +212,15 @@ onMounted(fetchCurrentConfig)
             />
           </div>
         </div>
+        <fieldset class="mt-3 rounded-xl bg-slate-50 p-3 text-xs">
+          <legend class="font-bold text-emerald-800">Video Studio · Giọng đọc</legend>
+          <p class="mb-2 leading-5">Dùng chung API Key và URL với dịch vụ AI đang chọn. Cần hỗ trợ /audio/speech và MP3. Lưu sẽ áp dụng cho toàn hệ thống.</p>
+          <div class="grid gap-2 sm:grid-cols-2">
+            <label>Model giọng đọc<input v-model.trim="speechModel" maxlength="128" class="mt-1 w-full rounded-lg border p-2"/></label>
+            <label>Mã giọng đa ngôn ngữ<input v-model.trim="speechVoice" maxlength="128" class="mt-1 w-full rounded-lg border p-2"/></label>
+          </div>
+          <p v-if="!!speechModel!==!!speechVoice" class="mt-2 text-amber-800">Nhập đủ model và giọng đọc hoặc để trống cả hai.</p>
+        </fieldset>
       </div>
 
       <div v-if="statusMsg" class="mt-3 flex items-start gap-2 rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800">

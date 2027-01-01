@@ -78,7 +78,8 @@ func (h *SocialVideoHandler) directReview(c *gin.Context) (directReview, error) 
 	if !ok || cfg == nil || !strings.HasPrefix(x.d.ReviewURL, cfg.Prefix) {
 		return x, ae(409, "social_paused_or_stale")
 	}
-	x.ai = readAgentCreative(j.CreativeJSON).AIVideo
+	creative := readAgentCreative(j.CreativeJSON)
+	x.ai = creative.AIVideo || creative.Narrated
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 45*time.Second)
 	defer cancel()
 	x.token, e = h.tiktokAccess(ctx, cfg, x.d)

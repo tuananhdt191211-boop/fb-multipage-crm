@@ -84,3 +84,21 @@ Chọn một hoặc nhiều tỷ lệ 9:16, 4:5, 1:1 và 16:9. Mỗi bản có c
 Trong **Tạo hàng loạt**, sau bước AI chọn đoạn, mở **Chỉnh kho cảnh trước khi trộn** để xem thử, sửa đầu cuối, đổi vai trò mở đầu, nội dung chính hoặc kết thúc, tắt tiếng, bỏ và khôi phục các cảnh. Giữ tối thiểu hai đoạn để trộn.
 
 Kiểm thử trình duyệt sau khi build bằng Python với Playwright, FFmpeg và biến CHROME_BIN trỏ tới Chromium, chạy scripts/test-video-editor.py trong web-vue. Kiểm thử Go tích hợp chỉ dùng TEST_DATABASE_URL trỏ tới PostgreSQL thử nghiệm riêng có tên kết thúc bằng _test vì test xóa dữ liệu thử. Dùng dịch vụ AI mô phỏng để tránh phí và không kết nối tài khoản mạng xã hội thật.
+
+## Video Studio trong AI Agent
+
+Mở **AI Agent → Video Autopilot** tại `/agents/social-video` bằng tài khoản chủ workspace. Chọn website đã xuất bản, sản phẩm có ảnh và còn hàng, giờ đầu và chu kỳ 8, 12, 24 hoặc 48 giờ. Bật **Video Studio · Dựng tự động**. Chế độ này thay thế lựa chọn sinh cảnh Gemini cho kế hoạch đó. Các kế hoạch cũ giữ nguyên cho đến khi chủ workspace duyệt thay đổi.
+
+- Chọn tiếng Việt, Anh, Pháp, Tây Ban Nha, Đức, Bồ Đào Nha hoặc Indonesia. Thứ tự nhấn là thứ tự luân phiên của riêng mỗi sản phẩm. Với A, B và hai tiếng Việt, Anh, bốn lượt lần lượt là A Việt, B Việt, A Anh, B Anh. Lượt đã vào hàng đợi vẫn tính một lượt nếu dựng lỗi. Duyệt kế hoạch mới sẽ bắt đầu lại vòng.
+- Mỗi lượt, AI viết bài và ba câu ngắn theo ngôn ngữ yêu cầu. Video Studio dùng tối đa ba ảnh, lặp ảnh nếu thiếu, chuyển cảnh và gắn phụ đề cố định theo từng cảnh vào MP4 dọc 720 × 1280, 30 fps. Không tự dùng nhạc. Nên kiểm tra chất lượng dịch và phát âm trên sản phẩm mẫu trước khi mở rộng.
+- Tùy chọn giọng đọc dùng tối đa ba yêu cầu tính phí mỗi lượt, kể cả khi không đăng được. Đây là yêu cầu theo lịch, tách khỏi giới hạn tạo tệp giọng thủ công trong thư viện. Mỗi cảnh chừa khoảng đệm theo thời lượng giọng. Nếu tạo giọng thất bại, tệp không hợp lệ hoặc giọng dài hơn 12 giây mỗi cảnh, Agent không gửi video đó.
+- Quản trị viên có thể mở **Cấu hình dịch vụ giọng đọc**. Kiểm tra đúng nhà cung cấp đang dùng, giữ nguyên API Key, URL và model chat, nhập model giọng và mã giọng đa ngôn ngữ rồi lưu. Cấu hình AI áp dụng toàn hệ thống. Dịch vụ cần hỗ trợ POST /audio/speech và MP3. Nút chạy thử AI kiểm tra chat. Có thể thử giọng riêng ở mục Tạo video trước khi duyệt lịch. Nếu để trống cả hai trường, hệ thống dùng PAGEPILOT_BUSINESS_TTS_MODEL và PAGEPILOT_BUSINESS_TTS_VOICE nếu có. Biến PAGEPILOT_BUSINESS_TTS_VOICE_VI, _EN, _FR, _ES, _DE, _PT, _ID cho phép chọn giọng riêng theo ngôn ngữ, ưu tiên hơn giọng chung.
+- Chọn các tài khoản đã kết nối và duyệt một lần. Mỗi kênh nhận cùng phiên bản trong một lượt. Facebook Page, Instagram Reels và YouTube dùng quyền và chế độ hiển thị của kênh. TikTok có thể xuất tệp hoặc chuyển vào hộp thư để hoàn tất trên ứng dụng. Direct Post vẫn cần duyệt từng video. Kiểm tra kết quả từng kênh trong lịch sử. Tạm dừng để hủy các lượt chưa gửi, thao tác này không thu hồi nội dung đã gửi.
+
+## OmniVoice độc lập
+
+Xem [hướng dẫn cài dịch vụ](../services/omnivoice/README.md). OmniVoice nhận nội dung lời đọc, ngôn ngữ và lựa chọn nam hoặc nữ, dùng địa chỉ và khóa riêng, không thay đổi dịch vụ chat. Khóa lưu trên máy chủ. Mục chọn hiển thị mờ nếu chưa khai báo kết nối. Trạng thái cấu hình không bảo đảm máy chủ đang trực tuyến.
+
+1. **Tạo video → Lời thoại và giọng đọc**. Chọn OmniVoice, ngôn ngữ khớp với văn bản đã nhập, nhấn Tạo giọng AI rồi nghe thử. Mục này không tự dịch lời nhập thủ công.
+2. **AI Agent → Video Autopilot → Video Studio**. Chọn các ngôn ngữ, chọn OmniVoice trong Nguồn giọng đọc, bật Thêm giọng đọc AI theo từng cảnh và duyệt lịch. Không nhập thông tin OmniVoice vào ô API Key AI chat.
+3. Để quay về dịch vụ mặc định, đổi nguồn và duyệt lại kế hoạch. Khi có lỗi, không tự chuyển nội dung sang nhà cung cấp khác.

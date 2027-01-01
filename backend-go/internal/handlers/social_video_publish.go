@@ -402,7 +402,7 @@ func (h *SocialVideoHandler) Download(c *gin.Context) {
 func youtubeMultipart(j models.AgentCampaign, caption, privacy string, video []byte) (*bytes.Buffer, string, error) {
 	// Shorts are identified by YouTube from the vertical video dimensions and duration, not a separate API.
 	v := readAgentCreative(j.CreativeJSON)
-	raw, err := json.Marshal(map[string]any{"snippet": map[string]any{"title": cutRunes(j.ProductName, 90), "description": cutRunes(caption, 4500), "categoryId": "22"}, "status": map[string]any{"privacyStatus": privacy, "selfDeclaredMadeForKids": false, "containsSyntheticMedia": v.AIVideo}})
+	raw, err := json.Marshal(map[string]any{"snippet": map[string]any{"title": cutRunes(j.ProductName, 90), "description": cutRunes(caption, 4500), "categoryId": "22"}, "status": map[string]any{"privacyStatus": privacy, "selfDeclaredMadeForKids": false, "containsSyntheticMedia": v.AIVideo || v.Narrated}})
 	if err != nil {
 		return nil, "", err
 	}

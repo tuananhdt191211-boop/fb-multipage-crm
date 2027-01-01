@@ -605,7 +605,15 @@ func TestVideoStudioNarration(t *testing.T) {
 	if !e.v.renderNext() || e.project(1).Status != "ready" {
 		t.Fatal("render", e.project(1).Error)
 	}
-	if calls != 1 {
+	t.Setenv("PAGEPILOT_OMNIVOICE_URL", srv.URL)
+	t.Setenv("PAGEPILOT_OMNIVOICE_TOKEN", strings.Repeat("x", 40))
+	if code, _ := e.call("POST", "/voice", "7", map[string]string{"script": "Xin chào", "voice": "omni-male", "language": "vi"}); code != 201 {
+		t.Fatal("omni studio", code)
+	}
+	if code, _ := e.call("POST", "/voice", "7", map[string]string{"script": "Xin chào", "voice": "omni-male", "language": "bad"}); code != 400 {
+		t.Fatal(code)
+	}
+	if calls != 2 {
 		t.Fatal("unexpected speech request count", calls)
 	}
 	if err := e.db.Model(&models.VideoClip{}).Where("id=?", voice).Update("workspace_id", 8).Error; err != nil {
