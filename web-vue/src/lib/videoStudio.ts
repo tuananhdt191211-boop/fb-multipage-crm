@@ -27,6 +27,7 @@ export interface VideoPart {
   text: string
   text_pos: 'top' | 'middle' | 'bottom'
   role?: string
+  style?: 'classic' | 'gold' | 'box'
 }
 
 export interface VideoSpec {
@@ -37,6 +38,9 @@ export interface VideoSpec {
   cut_silence: boolean
   enhance: boolean
   loudness: boolean
+  voice_id?: number
+  voice_volume?: number
+  script?: string
   music_id: number
   music_volume: number
 }
@@ -106,6 +110,7 @@ export interface VideoOverview {
   batches: VideoBatch[]
   projects: VideoProject[]
   pages: { page_id: string; name: string }[]
+  tts_ready?: boolean
   ai_ready: boolean
   ai_video_ready: boolean
   ai_video_left: number
@@ -117,6 +122,7 @@ export interface VideoOverview {
 
 /** Bản nháp do AI tự cắt ghép */
 export interface EditPlan {
+  script?: string
   id: string
   status: 'working' | 'ready' | 'failed'
   error: string
@@ -147,6 +153,7 @@ export const defaultSpec = (): VideoSpec => ({
   cut_silence: false,
   enhance: true,
   loudness: true,
+  voice_id: 0, voice_volume: 100, script: '',
   music_id: 0,
   music_volume: 25
 })
@@ -154,10 +161,13 @@ export const defaultSpec = (): VideoSpec => ({
 type Msg = { message: string }
 
 export const videoApi = {
+  async voice(script: string) {
+    return (await api.post<{clip: VideoClip}>('/videos/voice',{script},{timeout:100000})).data.clip
+  },
   async overview() {
     return (await api.get<VideoOverview>('/videos')).data
   },
-  async upload(file: File, kind: 'upload' | 'music', onProgress: (pct: number) => void) {
+  async upload(file: File, kind: 'upload' | 'music' | 'voice', onProgress: (pct: number) => void) {
     const fd = new FormData()
     fd.append('file', file)
     const { data } = await api.post<{ clip: VideoClip }>('/videos/clips', fd, {
@@ -177,7 +187,7 @@ export const videoApi = {
   async aiText(brief: string, count: number) {
     return (await api.post<{ title: string; caption: string; texts: string[] }>('/videos/ai-text', { brief, count })).data
   },
-  async startEdit(body: { clip_ids: number[]; seconds: number; brief: string; batch?: boolean }) {
+  async startEdit(body: { clip_ids: number[]; seconds: number; brief: string; batch?: boolean; transcript?: boolean }) {
     return (await api.post<{ plan: EditPlan }>('/videos/ai-edit', body)).data.plan
   },
   async getEdit(id: string) {
@@ -236,7 +246,7 @@ export function fmtSeconds(s: number): string {
 }
 
 /** Vẽ chữ (trắng, viền đen, tự xuống dòng) lên canvas trong suốt đúng cỡ video. Dùng chung cho xem trước và bản gửi đi dựng nên hai bên giống hệt nhau. */
-export function drawText(canvas: HTMLCanvasElement, text: string, pos: VideoPart['text_pos'], ratio: Ratio) {
+export function drawText(canvas: HTMLCanvasElement, text: string, pos: VideoPart['text_pos'], ratio: Ratio, style?: VideoPart['style']) {
   const [w, h] = RATIOS[ratio]
   canvas.width = w
   canvas.height = h
@@ -275,14 +285,19 @@ export function drawText(canvas: HTMLCanvasElement, text: string, pos: VideoPart
   ctx.fillStyle = '#fff'
   lines.forEach((l, i) => {
     const y = top + lh * (i + 0.5)
-    ctx.strokeText(l, w / 2, y)
+    if (style === 'box') {
+      const width = ctx.measureText(l).width + size * .65
+      ctx.fillStyle = 'rgba(8, 16, 28, .86)'
+      ctx.fillRect((w-width)/2, y-lh/2, width, lh)
+    } else ctx.strokeText(l, w / 2, y)
+    ctx.fillStyle = style === 'gold' ? '#ffdc54' : '#fff'
     ctx.fillText(l, w / 2, y)
   })
 }
 
-function textPng(text: string, pos: VideoPart['text_pos'], ratio: Ratio): string {
+function textPng(text: string, pos: VideoPart['text_pos'], ratio: Ratio, style?: VideoPart['style']): string {
   const c = document.createElement('canvas')
-  drawText(c, text, pos, ratio)
+  drawText(c, text, pos, ratio, style)
   return c.toDataURL('image/png').split(',')[1] || ''
 }
 
@@ -292,7 +307,7 @@ export const buildHookOverlays = (hooks: string[], ratio: Ratio): Record<string,
 export function buildOverlays(spec: VideoSpec): Record<string, string> {
   const out: Record<string, string> = {}
   spec.clips.forEach((p, i) => {
-    if (p.text.trim()) out[i] = textPng(p.text, p.text_pos, spec.ratio)
+    if (p.text.trim()) out[i] = textPng(p.text, p.text_pos, spec.ratio, p.style)
   })
   return out
 }

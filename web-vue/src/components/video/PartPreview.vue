@@ -13,7 +13,7 @@ const playing = ref(false)
 const ratio = computed(() => RATIOS[props.spec.ratio].join(' / '))
 
 function redraw() {
-  if (canvas.value) drawText(canvas.value, props.part.text, props.part.text_pos, props.spec.ratio)
+  if (canvas.value) drawText(canvas.value, props.part.text, props.part.text_pos, props.spec.ratio, props.part.style)
 }
 function sync() {
   if (!video.value) return
@@ -42,7 +42,7 @@ function toggle() {
 }
 
 onMounted(redraw)
-watch(() => [props.part.text, props.part.text_pos, props.spec.ratio], redraw, { flush: 'post' })
+watch(() => [props.part.text, props.part.text_pos, props.spec.ratio, props.part.style], redraw, { flush: 'post' })
 watch(() => props.part.start, toStart)
 watch(() => props.part.end, (e) => {
   // kéo điểm cuối thì cho xem đúng khung hình ở điểm cuối

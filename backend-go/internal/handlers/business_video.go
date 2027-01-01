@@ -147,27 +147,9 @@ func (h *AgentHandler) businessVoice(ctx context.Context, job models.AgentCampai
 	if q.Error != nil || q.RowsAffected != 1 {
 		return "", errors.New("voice already attempted")
 	}
-	base, keys, _ := h.AI.resolveAIConfig()
-	body, _ := json.Marshal(map[string]string{"model": strings.TrimSpace(os.Getenv("PAGEPILOT_BUSINESS_TTS_MODEL")), "voice": strings.TrimSpace(os.Getenv("PAGEPILOT_BUSINESS_TTS_VOICE")), "input": cutRunes(script, 600), "response_format": "mp3"})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(base, "/")+"/audio/speech", bytes.NewReader(body))
+	audio, err := speechMP3(ctx, h.AI, script)
 	if err != nil {
 		return "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+keys[0])
-	client := *h.AI.HTTPClient
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return "", errors.New("voice provider failed")
-	}
-	audio, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20+1))
-	if err != nil || len(audio) == 0 || len(audio) > 10<<20 {
-		return "", errors.New("invalid voice")
 	}
 	file := filepath.Join(dir, "voice.mp3")
 	if err = os.WriteFile(file, audio, 0600); err != nil {
@@ -197,4 +179,33 @@ func (h *AgentHandler) businessMediaPlan(job models.AgentCampaign) (models.Busin
 		return p, t, false
 	}
 	return p, t, true
+}
+
+func speechMP3(ctx context.Context, ai *AIHandler, script string) ([]byte, error) {
+	base, keys, _ := ai.resolveAIConfig()
+	if len(keys) == 0 {
+		return nil, errors.New("voice unavailable")
+	}
+	body, _ := json.Marshal(map[string]string{"model": strings.TrimSpace(os.Getenv("PAGEPILOT_BUSINESS_TTS_MODEL")), "voice": strings.TrimSpace(os.Getenv("PAGEPILOT_BUSINESS_TTS_VOICE")), "input": cutRunes(script, 600), "response_format": "mp3"})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(base, "/")+"/audio/speech", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+keys[0])
+	client := *ai.HTTPClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, errors.New("voice provider failed")
+	}
+	audio, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20+1))
+	if err != nil || len(audio) == 0 || len(audio) > 10<<20 {
+		return nil, errors.New("invalid voice")
+	}
+	return audio, nil
 }

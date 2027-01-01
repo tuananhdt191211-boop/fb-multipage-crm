@@ -1,14 +1,16 @@
 <script setup lang="ts">
 // Tạo video: tải video lên (hoặc để AI tạo cảnh) → cắt, ghép, thêm chữ và nhạc → máy chủ dựng → tự đăng lên Fanpage.
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { AlertTriangle, ArrowDown, ArrowUp, Clapperboard, Download, Loader2, Music, Pencil, Plus, RefreshCw, Send, Sparkles, Trash2, Upload, Volume2, VolumeX } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useAuthStore } from "../stores/auth.stores"
+import TimelineEditor from "../components/video/TimelineEditor.vue"
+import { Undo2, Redo2, AlertTriangle, ArrowDown, ArrowUp, Clapperboard, Download, Loader2, Music, Pencil, Plus, RefreshCw, Send, Sparkles, Trash2, Upload, Volume2, VolumeX } from 'lucide-vue-next'
 import AiClipDialog from '../components/video/AiClipDialog.vue'
 import BatchList from '../components/video/BatchList.vue'
 import BatchMaker from '../components/video/BatchMaker.vue'
 import PartPreview from '../components/video/PartPreview.vue'
 import PostPlanFields from '../components/video/PostPlanFields.vue'
 import { uiLocaleTag } from '../lib/uiI18n'
-import { buildOverlays, defaultSpec, fmtSeconds, mediaSrc, partSeconds, videoApi, waitForEdit, type PostMode, type VideoBatch, type VideoClip, type VideoOverview, type VideoPart, type VideoProject } from '../lib/videoStudio'
+import { RATIOS, type Ratio, buildOverlays, defaultSpec, fmtSeconds, mediaSrc, partSeconds, videoApi, waitForEdit, type PostMode, type VideoBatch, type VideoClip, type VideoOverview, type VideoPart, type VideoProject } from '../lib/videoStudio'
 
 const data = ref<VideoOverview | null>(null)
 const loading = ref(true)
@@ -63,6 +65,81 @@ const working = computed(
 )
 const canCreate = computed(() => spec.clips.length > 0 && !tooLong.value && !busy.value && !editing.value && (mode.value === 'none' || pageIds.value.length > 0))
 
+const auth=useAuthStore()
+const expanded=ref(true)
+const outputs=ref<Ratio[]>(['9:16','4:5','1:1','16:9'])
+const exportNote=ref('')
+const voiceFile=computed(()=>songs.value.find(s=>s.id===spec.voice_id))
+const voiceLong=computed(()=>!!voiceFile.value && voiceFile.value.duration_ms>total.value*1000+100)
+const formats:Record<Ratio,string>={'9:16':'Reels · TikTok · Shorts','4:5':'Facebook · Instagram','1:1':'Feed','16:9':'YouTube'}
+const styleGoal=ref('')
+const transcript=ref(false)
+const snapshot=()=>JSON.stringify({spec,title:title.value,caption:caption.value})
+type Revision={data:string; index:number}
+const before=ref<Revision[]>([]), after=ref<Revision[]>([])
+let previous=snapshot(), lastIndex=0, lastEdit=0, lastField:Element|null=null
+function clearHistory(){
+  before.value=[];after.value=[];previous=snapshot();lastIndex=current.value;lastField=null
+}
+watch([snapshot,current],([data,index])=>{
+  if(previous!==data){
+    const field=document.activeElement
+    const group=field?.matches('textarea,input[type=range],input[type=text],input:not([type])')
+    if(!group||field!==lastField||Date.now()-lastEdit>650){
+      before.value.push({data:previous,index:lastIndex})
+      if(before.value.length>50)before.value.shift()
+    }
+    after.value=[]
+    lastField=group?field:null
+    lastEdit=Date.now()
+    previous=data
+  }
+  lastIndex=index
+})
+function restore(redo=false){
+  const state=(redo?after:before).value.pop()
+  if(!state)return
+  ;(redo?before:after).value.push({data:snapshot(),index:current.value})
+  const old=JSON.parse(state.data)
+  Object.assign(spec,old.spec)
+  title.value=old.title;caption.value=old.caption;current.value=state.index
+  previous=snapshot();lastIndex=current.value;lastField=null
+  editSummary.value=editNote.value=''
+}
+async function generateVoice(){
+  const script=spec.script?.trim()
+  if(!script||busy.value||!window.confirm('Gửi lời đọc tới dịch vụ giọng nói đã cấu hình? Có thể phát sinh phí.'))return
+  busy.value='voice'
+  try{
+    const audio=await videoApi.voice(script)
+    if(!data.value?.clips.some(c=>c.id===audio.id))data.value?.clips.unshift(audio)
+    if(script===spec.script?.trim()) spec.voice_id=audio.id
+    say('Đã thêm tệp giọng đọc vào thư viện.')
+  }catch(e){errorMsg.value=apiErr(e,'Không tạo được giọng đọc.')}
+  finally{busy.value=''}
+}
+async function variants(){
+  if(!outputs.value.length||busy.value||!spec.clips.length||tooLong.value)return
+  const request=JSON.parse(snapshot())
+  const list=[...outputs.value]
+  busy.value='variants'
+  exportNote.value=errorMsg.value=''
+  const done:Ratio[]=[]
+  try{
+    for(const ratio of list){
+      const variant={...request.spec,ratio}
+      await videoApi.create({title:(request.title||'PagePilot').slice(0,130)+' · '+ratio,spec:variant,overlays:buildOverlays(variant),caption:request.caption,post_mode:'none',page_ids:[],scheduled_at:''})
+      done.push(ratio)
+      outputs.value=outputs.value.filter(v=>v!==ratio)
+    }
+  }catch(e){errorMsg.value=apiErr(e,'Không thể xếp hàng bản tiếp theo. Kiểm tra danh sách trước khi thử lại.')}
+  finally{
+    if(done.length)exportNote.value='Đã xếp hàng dựng · '+done.join(' · ')
+    await load()
+    busy.value=''
+  }
+}
+
 let timer: ReturnType<typeof setTimeout> | undefined
 let alive = true
 async function load() {
@@ -100,15 +177,15 @@ async function act(key: string, fn: () => Promise<{ message: string }>, fb: stri
 
 // ---------------------------------------------------------------- Thư viện
 
-async function uploadFiles(e: Event, kind: 'upload' | 'music') {
+async function uploadFiles(e: Event, kind: 'upload' | 'music' | 'voice') {
   const input = e.target as HTMLInputElement
   const files = Array.from(input.files || [])
   input.value = ''
   errorMsg.value = ''
   for (const f of files) {
-    const max = kind === 'music' ? 20 : 150
+    const max = kind !== 'upload' ? 20 : 150
     if (f.size > max * 1024 * 1024) {
-      errorMsg.value = kind === 'music' ? 'Tệp nhạc quá lớn (tối đa 20MB).' : 'Video quá lớn (tối đa 150MB).'
+      errorMsg.value = kind !== 'upload' ? 'Tệp nhạc quá lớn (tối đa 20MB).' : 'Video quá lớn (tối đa 150MB).'
       continue
     }
     uploading.value = { name: f.name, pct: 0 }
@@ -116,7 +193,8 @@ async function uploadFiles(e: Event, kind: 'upload' | 'music') {
       const clip = await videoApi.upload(f, kind, (pct) => (uploading.value = { name: f.name, pct }))
       data.value?.clips.unshift(clip)
       if (tab.value !== 'one') continue
-      if (kind === 'music') spec.music_id = clip.id
+      if(kind==='voice')spec.voice_id=clip.id
+      else if (kind === 'music') spec.music_id = clip.id
       else addPart(clip)
     } catch (err) {
       errorMsg.value = apiErr(err, 'Tải lên thất bại, hãy thử lại.')
@@ -139,8 +217,10 @@ async function removeClip(c: VideoClip) {
   if (!window.confirm('Xoá tệp này khỏi thư viện?')) return
   if (await act(`clip-${c.id}`, () => videoApi.deleteClip(c.id), 'Không xoá được tệp.')) {
     spec.clips = spec.clips.filter((p) => p.clip_id !== c.id)
+    if(spec.voice_id===c.id)spec.voice_id=0
     if (spec.music_id === c.id) spec.music_id = 0
     current.value = Math.max(0, Math.min(current.value, spec.clips.length - 1))
+    clearHistory()
   }
 }
 
@@ -181,15 +261,18 @@ async function autoEdit() {
   editing.value = true
   errorMsg.value = editSummary.value = editNote.value = ''
   try {
-    const plan = await waitForEdit(await videoApi.startEdit({ clip_ids: editClipIds.value, seconds: editSeconds.value, brief: brief.value }), () => alive)
+    const plan = await waitForEdit(await videoApi.startEdit({ clip_ids: editClipIds.value, seconds: editSeconds.value, transcript:transcript.value, brief: [styleGoal.value,brief.value].filter(Boolean).join(' · ') }), () => alive)
     if (!alive) return
     if (plan.status === 'failed') {
       errorMsg.value = plan.error
       return
     }
     spec.clips = plan.clips
+    spec.script=plan.script||plan.clips.map(p=>p.text).filter(Boolean).join('. ').slice(0,600)
+    spec.voice_id=0
+    expanded.value=true
     current.value = 0
-    if (!plan.note) spec.cut_silence = plan.cut_silence
+    if (!plan.note || transcript.value) spec.cut_silence = !!plan.cut_silence
     if (plan.title) title.value = plan.title
     if (plan.caption) caption.value = plan.caption
     editSummary.value = plan.summary
@@ -232,13 +315,15 @@ async function create() {
   Object.assign(spec, defaultSpec())
   title.value = caption.value = brief.value = ''
   current.value = 0
+  clearHistory()
   editSummary.value = editNote.value = ''
 }
 
 function edit(p: VideoProject) {
   const lib = new Set(clips.value.filter((c) => c.status === 'ready' && c.url).map((c) => c.id))
   const kept = p.spec.clips.filter((x) => lib.has(x.clip_id))
-  Object.assign(spec, JSON.parse(JSON.stringify(p.spec)), { clips: JSON.parse(JSON.stringify(kept)) })
+  Object.assign(spec, defaultSpec(), JSON.parse(JSON.stringify(p.spec)), { clips: JSON.parse(JSON.stringify(kept)) })
+  if(!songs.value.some(s=>s.id===spec.voice_id&&s.url))spec.voice_id=0
   if (!songs.value.some((s) => s.id === spec.music_id && s.url)) spec.music_id = 0
   title.value = p.title
   caption.value = p.caption
@@ -326,6 +411,48 @@ const icon = 'rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacit
         <div class="flex gap-2">
           <button v-for="t in ([['one', 'Tạo một video'], ['batch', 'Tạo hàng loạt']] as const)" :key="t[0]" type="button" class="rounded-xl px-4 py-2 text-sm font-bold" :class="tab === t[0] ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'" :aria-pressed="tab === t[0]" :data-testid="`tab-${t[0]}`" @click="tab = t[0]">{{ t[1] }}</button>
         </div>
+        <section v-if="tab==='one' && (spec.clips.length||before.length||after.length)" class="min-w-0 space-y-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <button :class="btn" @click="expanded=!expanded"><Clapperboard class="size-4"/>{{ expanded?'Thu gọn bàn dựng':'Mở bàn dựng' }}</button>
+            <button :class="btn" :disabled="!before.length||!!busy||editing" data-testid="undo" @click="restore()"><Undo2 class="size-4"/> Hoàn tác</button>
+            <button :class="btn" :disabled="!after.length||!!busy||editing" data-testid="redo" @click="restore(true)"><Redo2 class="size-4"/> Làm lại</button>
+            <b class="ml-auto text-xs">{{spec.clips.length}} / 12 · {{fmtSeconds(total)}}</b>
+          </div>
+          <TimelineEditor v-if="expanded&&spec.clips.length" :current="current" :spec="spec" :files="data.clips" @select="current=$event" @move="move" @remove="dropPart"/>
+          <div v-if="expanded&&spec.clips.length" class="grid min-w-0 gap-4 lg:grid-cols-2">
+            <section :class="card">
+              <h2 class="text-sm font-extrabold">Lời thoại và giọng đọc</h2>
+              <textarea v-model="spec.script" :class="field" rows="3" maxlength="600" placeholder="AI đề xuất lời đọc sau khi cắt ghép. Bạn cũng có thể nhập lời riêng." data-testid="voice-script"/>
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <button v-if="data.tts_ready && auth.isOwner && !auth.viewing" :class="btn" data-testid="generate-voice" :disabled="!spec.script?.trim()||!!busy" @click="generateVoice"><Sparkles class="size-4"/> Tạo giọng AI</button>
+                <label class="cursor-pointer font-bold text-emerald-700">Tải giọng đọc<input class="hidden" type="file" accept=".wav,.m4a,.mp3" @change="uploadFiles($event,'voice')"/></label>
+                <span class="ml-auto">{{spec.script?.length||0}} / 600</span>
+              </div>
+              <p v-if="data.tts_ready && auth.isOwner" class="text-xs text-slate-500">Tối đa 10 yêu cầu tạo giọng mỗi 24 giờ, kể cả khi dịch vụ báo lỗi.</p>
+              <p v-if="!data.tts_ready" class="text-xs text-amber-800">Chưa cấu hình giọng AI. Có thể dùng tệp giọng đọc của bạn.</p>
+              <select v-model.number="spec.voice_id" :class="field" data-testid="voice" aria-label="Tệp giọng đọc">
+                <option :value="0">Không có giọng đọc</option>
+                <option v-for="s in songs.filter(s=>s.url&&s.id!==spec.music_id)" :key="s.id" :value="s.id" data-i18n="skip">{{s.file_name}}</option>
+              </select>
+              <template v-if="voiceFile">
+                <label class="flex gap-2 text-xs">Giọng đọc <input type="range" class="min-w-0 flex-1 accent-emerald-600" min="0" max="100" v-model.number="spec.voice_volume"/> {{spec.voice_volume}}% · {{fmtSeconds(voiceFile.duration_ms/1000)}}</label>
+                <button type="button" :class="btn" @click="removeClip(voiceFile)">Xoá tệp</button>
+                <p class="text-xs text-slate-500">Giọng phát một lần từ đầu. Sửa lời xong cần tạo lại tệp.</p>
+                <p v-if="voiceLong||spec.cut_silence" class="text-xs font-semibold text-amber-800">Lời đọc có thể bị cắt khi video kết thúc.</p>
+              </template>
+            </section>
+            <section :class="card">
+              <h2 class="text-sm font-extrabold">Xuất nhiều định dạng</h2>
+              <p class="text-xs text-slate-600">Mỗi tỷ lệ tạo một bản MP4 riêng trong Video đã tạo. Không đăng tự động.</p>
+              <label v-for="(label,r) in formats" :key="r" class="flex items-center gap-3 rounded-xl bg-slate-50 p-2 text-xs">
+                <input v-model="outputs" :value="r" :disabled="!!busy" class="accent-emerald-600" type="checkbox"/>
+                <b class="w-10">{{r}}</b><span>{{label}}</span><span class="ml-auto">{{RATIOS[r].join(' × ')}}</span>
+              </label>
+              <button class="w-full rounded-xl bg-emerald-700 p-2 text-sm font-bold text-white disabled:opacity-40" data-testid="variants" :disabled="!outputs.length||!!busy||editing||tooLong||!data.ffmpeg_ready" @click="variants">Dựng các bản đã chọn ({{outputs.length}})</button>
+              <p v-if="exportNote" role="status" class="text-xs text-emerald-700">{{exportNote}}</p>
+            </section>
+          </div>
+        </section>
         <div class="grid items-start gap-5" :class="tab === 'one' ? 'lg:grid-cols-[1fr_340px]' : ''">
           <div class="min-w-0 space-y-5">
             <!-- Thư viện -->
@@ -377,6 +504,16 @@ const icon = 'rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacit
                   <textarea v-model="brief" rows="2" :class="field" placeholder="Ví dụ: Áo khoác gió chống nước, nhẹ, có 5 màu, dành cho người đi xe máy" data-testid="edit-brief" />
                 </label>
                 <div class="flex flex-wrap items-center gap-2">
+                  <select v-model="styleGoal" :class="field" aria-label="Hướng dựng AI">
+                    <option value="">AI chọn mạch dựng</option>
+                    <option>Thu hút trong 3 giây đầu, minh họa sản phẩm, chốt bằng lời mời nhắn tin</option>
+                    <option>Hướng dẫn theo bước, giữ lời nói gốc, thêm chữ theo từng thao tác</option>
+                    <option>So sánh trước và sau, chỉ dùng kết quả có thật trong video</option>
+                  </select>
+                  <label class="flex w-full items-center gap-2 text-xs font-semibold">
+                    <input v-model="transcript" :disabled="editing" type="checkbox" class="accent-emerald-600" data-testid="transcript"/>
+                    <span>AI chép lời nói thành phụ đề theo cảnh thay cho chữ quảng cáo</span>
+                  </label>
                   <select v-model.number="editSeconds" class="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs" aria-label="Độ dài mong muốn" data-testid="edit-seconds"><option :value="15">15 giây</option><option :value="30">30 giây</option><option :value="60">60 giây</option><option :value="90">90 giây</option></select>
                   <button type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50" :disabled="editing || !!uploading" data-testid="auto-edit" @click="autoEdit"><Loader2 v-if="editing" class="h-3.5 w-3.5 animate-spin" /><Sparkles v-else class="h-3.5 w-3.5" /> <span>{{ editing ? 'AI đang xem video...' : 'AI tự cắt ghép' }}</span></button>
                   <span class="text-xs text-slate-600">{{ editClipIds.length }} video</span>
@@ -430,8 +567,8 @@ const icon = 'rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacit
           <!-- Xem trước + kiểu dựng -->
           <aside v-if="tab === 'one'" class="space-y-5 lg:sticky lg:top-4">
             <section :class="card">
-              <PartPreview v-if="part && partClip" :key="current + '-' + part.clip_id" :part="part" :url="partClip.url" :spec="spec" />
-              <p v-else class="rounded-xl bg-slate-100 py-16 text-center text-sm text-slate-500">Xem trước đoạn đang chọn</p>
+              <PartPreview v-if="!expanded && part && partClip" :key="current + '-' + part.clip_id" :part="part" :url="partClip.url" :spec="spec" />
+              <p v-else-if="!part" class="rounded-xl bg-slate-100 py-16 text-center text-sm text-slate-500">Xem trước đoạn đang chọn</p>
               <div class="grid grid-cols-2 gap-3">
                 <label class="text-xs font-bold text-slate-600"><span>Khung hình</span>
                   <select v-model="spec.ratio" :class="field"><option value="9:16">Dọc 9:16</option><option value="4:5">Dọc 4:5</option><option value="1:1">Vuông 1:1</option><option value="16:9">Ngang 16:9</option></select>
@@ -452,7 +589,7 @@ const icon = 'rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacit
                   <label class="cursor-pointer text-emerald-700 hover:underline"><span>Tải nhạc lên</span><input type="file" accept="audio/mpeg,audio/mp4,audio/wav,.mp3,.m4a,.wav" class="hidden" data-testid="upload-music" @change="uploadFiles($event, 'music')" /></label>
                 </div>
                 <div class="flex items-center gap-1">
-                  <select v-model.number="spec.music_id" :class="field" class="!mt-0"><option :value="0">Không có nhạc</option><option v-for="s in songs.filter((x) => x.url)" :key="s.id" :value="s.id" data-i18n="skip">{{ s.file_name }}</option></select>
+                  <select v-model.number="spec.music_id" :class="field" class="!mt-0"><option :value="0">Không có nhạc</option><option v-for="s in songs.filter((x) => x.url && x.id !== spec.voice_id && !x.prompt?.startsWith('studio-narration-'))" :key="s.id" :value="s.id" data-i18n="skip">{{ s.file_name }}</option></select>
                   <button v-if="spec.music_id" type="button" :class="icon" title="Xoá tệp" @click="removeClip(songs.find((s) => s.id === spec.music_id)!)"><Trash2 class="h-4 w-4" /></button>
                 </div>
                 <template v-if="spec.music_id">

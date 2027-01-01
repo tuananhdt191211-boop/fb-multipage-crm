@@ -116,6 +116,7 @@ func TestVideoRenderPipeline(t *testing.T) {
 		return info
 	}
 	clips := []renderClip{{Path: a, End: 4.5, Speed: 1, HasAudio: true, Overlay: overlay}, {Path: b, Start: 0.5, End: 2.5, Speed: 2}}
+	run(renderJob{Clips: clips, Music: m, MusicVolume: 0.2, Narration: m, NarrationVolume: 0.6})
 	full := run(renderJob{Clips: clips, Blur: true, Fade: true, Enhance: true, Loudness: true, Music: m, MusicVolume: 0.3})
 	if math.Abs(full.Duration-5.5) > 0.1 {
 		t.Fatalf("4,5s + 2s ở 2x = 5,5s, được %.2f", full.Duration)
@@ -182,6 +183,7 @@ func newVideoEnv(t *testing.T) *videoEnv {
 	g.POST("/clips", e.v.Upload)
 	g.DELETE("/clips/:id", e.v.DeleteClip)
 	g.POST("/ai-clip", e.v.GenerateClip)
+	g.POST("/voice", e.v.StudioVoice)
 	g.POST("/ai-edit", e.v.StartPlan)
 	g.GET("/ai-edit/:pid", e.v.GetPlan)
 	g.POST("/batches", e.v.CreateBatch)
@@ -485,6 +487,7 @@ func TestVideoAIAutoEdit(t *testing.T) {
 	id := e.clip()
 	id2 := e.clip()
 	var bodies []string
+	transcript := false
 	mode := "noaudio"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
@@ -503,7 +506,7 @@ func TestVideoAIAutoEdit(t *testing.T) {
 	e.v.AI = &AIHandler{HTTPClient: &http.Client{}}
 	run := func(ids ...uint) map[string]any {
 		t.Helper()
-		code, out := e.call("POST", "/ai-edit", "7", map[string]any{"clip_ids": ids, "seconds": 15, "brief": "Áo khoác"})
+		code, out := e.call("POST", "/ai-edit", "7", map[string]any{"clip_ids": ids, "seconds": 15, "brief": "Áo khoác", "transcript": transcript})
 		if code != http.StatusAccepted {
 			t.Fatalf("bắt đầu: %d %v", code, out)
 		}
@@ -537,11 +540,103 @@ func TestVideoAIAutoEdit(t *testing.T) {
 	if pr := e.project(1); pr.Status != "ready" {
 		t.Fatalf("dựng: %+v", pr)
 	}
+	transcript = true
+	if p := run(id, id2); p["clips"].([]any)[0].(map[string]any)["text"] != "" || p["note"] == "" {
+		t.Fatal("cannot invent speech without audio", p)
+	}
+	mode = "audio"
+	if p := run(id, id2); p["clips"].([]any)[0].(map[string]any)["text"] != "Xem ngay" || p["cut_silence"] != false {
+		t.Fatal("expected subtitles", p)
+	}
 	mode = "down"
 	if p := run(id); p["status"] != "ready" || p["note"] == "" || len(p["clips"].([]any)) != 1 {
 		t.Fatalf("AI hỏng vẫn phải có bản cắt đơn giản: %v", p)
 	}
 	if code, _ := e.call("POST", "/ai-edit", "8", map[string]any{"clip_ids": []uint{id}}); code != http.StatusBadRequest {
 		t.Fatal("không dùng được video của khách khác")
+	}
+}
+
+func TestVideoStudioNarration(t *testing.T) {
+	e := newVideoEnv(t)
+	id := e.clip()
+	m := filepath.Join(t.TempDir(), "test.mp3")
+	if _, err := runFFmpeg(context.Background(), "-f", "lavfi", "-i", "sine=f=400:d=0.5", m); err != nil {
+		t.Fatal(err)
+	}
+	audio, err := os.ReadFile(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/audio/speech") {
+			w.WriteHeader(404)
+			return
+		}
+		calls++
+		w.Write(audio)
+	}))
+	defer srv.Close()
+	t.Setenv("AI_BASE_URL", srv.URL)
+	t.Setenv("AI_API_KEY", "mock")
+	t.Setenv("AI_MODEL", "mock")
+	t.Setenv("PAGEPILOT_BUSINESS_TTS_MODEL", "mock")
+	t.Setenv("PAGEPILOT_BUSINESS_TTS_VOICE", "mock")
+	e.v.AI = &AIHandler{HTTPClient: &http.Client{}}
+	if code, _ := e.call("POST", "/voice", "7", map[string]string{"script": strings.Repeat("a", 601)}); code != 400 {
+		t.Fatal(code)
+	}
+	code, res := e.call("POST", "/voice", "7", map[string]string{"script": "Kiểm tra giọng đọc"})
+	if code != 201 {
+		t.Fatal(code, res)
+	}
+	voice := uint(res["clip"].(map[string]any)["id"].(float64))
+	spec := videoSpec{Ratio: "9:16", Clips: []videoPart{{ClipID: id, End: 1, Speed: 1, Style: "box"}}, VoiceID: voice, VoiceVolume: 70}
+	if err := e.v.checkSpec(&spec, 7); err != "" {
+		t.Fatal(err)
+	}
+	if code, out := e.call("POST", "/projects", "7", map[string]any{"spec": spec, "post_mode": "none"}); code != 201 {
+		t.Fatal(code, out)
+	}
+	if code, _ := e.call("DELETE", fmt.Sprintf("/clips/%d", voice), "7", nil); code != 400 {
+		t.Fatal(code)
+	}
+	if !e.v.renderNext() || e.project(1).Status != "ready" {
+		t.Fatal("render", e.project(1).Error)
+	}
+	if calls != 1 {
+		t.Fatal("unexpected speech request count", calls)
+	}
+	if err := e.db.Model(&models.VideoClip{}).Where("id=?", voice).Update("workspace_id", 8).Error; err != nil {
+		t.Fatal(err)
+	}
+	if e.v.checkSpec(&spec, 7) == "" {
+		t.Fatal("cross-workspace voice accepted")
+	}
+}
+
+func TestVideoStudioVariants(t *testing.T) {
+	e := newVideoEnv(t)
+	id := e.clip()
+	for i, ratio := range []string{"9:16", "4:5", "1:1", "16:9"} {
+		size := videoRatios[ratio]
+		spec := videoSpec{Ratio: ratio, Clips: []videoPart{
+			{ClipID: id, Start: 0, End: 1, Speed: 2, Style: "gold", Text: "Demo"},
+			{ClipID: id, Start: 1, End: 1.5, Speed: 1, Mute: true},
+		}}
+		overlay := base64.StdEncoding.EncodeToString(textPNG(t, size[0], size[1]))
+		code, out := e.call("POST", "/projects", "7", map[string]any{"post_mode": "none", "spec": spec, "overlays": map[string]string{"0": overlay}})
+		if code != 201 || !e.v.renderNext() {
+			t.Fatal(ratio, code, out)
+		}
+		p := e.project(uint(i + 1))
+		info, err := probeMedia(context.Background(), p.Path)
+		if err != nil || p.Status != "ready" || p.ScheduledPostID != 0 || info.Width != size[0] || info.Height != size[1] || math.Abs(info.Duration-1) > .08 {
+			t.Fatal(ratio, err, p.Error, info)
+		}
+		if e.v.projectOut(p).Spec.Clips[0].Style != "gold" {
+			t.Fatal("style lost")
+		}
 	}
 }

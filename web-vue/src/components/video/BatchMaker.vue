@@ -2,18 +2,36 @@
 // Tạo hàng loạt: AI chọn kho đoạn hay từ 5–20 video gốc, chủ shop xem lại chữ và chú thích, máy chủ trộn ra nhiều video khác nhau.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Layers, Loader2, Sparkles } from 'lucide-vue-next'
-import { buildHookOverlays, videoApi, waitForEdit, type Ratio, type VideoOverview, type VideoPart } from '../../lib/videoStudio'
+import PartPreview from './PartPreview.vue'
+import { defaultSpec, buildHookOverlays, videoApi, waitForEdit, type Ratio, type VideoOverview, type VideoPart } from '../../lib/videoStudio'
 
 const props = defineProps<{ data: VideoOverview; uploading: boolean }>()
 const emit = defineEmits<{ started: [message: string]; music: [event: Event] }>()
 
 const usable = computed(() => props.data.clips.filter((c) => c.kind !== 'music' && c.status === 'ready' && c.url))
-const songs = computed(() => props.data.clips.filter((c) => c.kind === 'music' && c.url))
+const songs = computed(() => props.data.clips.filter((c) => c.kind === 'music' && !c.prompt?.startsWith('studio-narration-') && c.url))
 const off = ref<number[]>([]) // video gốc khách bỏ chọn
 const picked = computed(() => usable.value.filter((c) => !off.value.includes(c.id)).slice(0, 20))
 
 const brief = ref('')
 const pool = ref<VideoPart[]>([])
+const inspecting = ref(0)
+const original=ref<VideoPart[]>([])
+const shot=computed(()=>pool.value[inspecting.value])
+const source=computed(()=>usable.value.find(c=>c.id===shot.value?.clip_id))
+const preview=computed(()=>({...defaultSpec(),ratio:ratio.value,fit:fit.value}))
+function restorePool(){
+  pool.value=original.value.map(p=>({...p}))
+  inspecting.value=0
+}
+function trim(key:'start'|'end',value:string){
+  const p=shot.value
+  if(!p||!source.value)return
+  const n=Number(value)
+  if(!Number.isFinite(n))return
+  if(key==='start')p.start=Math.max(0,Math.min(n,p.end-.301))
+  else p.end=Math.min(source.value.duration_ms/1000,Math.max(n,p.start+.301))
+}
 const title = ref('')
 const summary = ref('')
 const note = ref('')
@@ -62,7 +80,8 @@ async function prepare() {
       error.value = plan.error
       return
     }
-    pool.value = plan.clips
+    original.value = plan.clips.map(p=>({...p,role:p.role||''}))
+    restorePool()
     title.value = plan.title || title.value
     summary.value = plan.summary
     note.value = plan.note
@@ -133,6 +152,29 @@ const primary = 'inline-flex items-center justify-center gap-2 rounded-xl bg-eme
     <button type="button" :class="primary" :disabled="!picked.length || !!busy || uploading" data-testid="batch-plan" @click="prepare"><Loader2 v-if="busy === 'plan'" class="h-4 w-4 animate-spin" /><Sparkles v-else class="h-4 w-4" /> <span>{{ busy === 'plan' ? 'AI đang xem video...' : pool.length ? 'Chọn lại đoạn hay' : 'AI chọn đoạn hay' }}</span></button>
     <div v-if="pool.length" class="space-y-1 rounded-xl bg-emerald-50 p-3 text-xs leading-relaxed text-slate-700" data-testid="batch-pool">
       <p class="font-bold">Đã có {{ pool.length }} đoạn để trộn.</p>
+      <details v-if="shot&&source" class="my-3 rounded-lg bg-white p-3" data-testid="batch-inspect">
+        <summary class="cursor-pointer font-bold">Chỉnh kho cảnh trước khi trộn</summary>
+        <div class="mt-3 grid gap-4 sm:grid-cols-2">
+          <PartPreview :key="inspecting+'-'+source.id+'-'+pool.length" :spec="preview" :part="shot" :url="source.url"/>
+          <div class="space-y-3">
+            <select v-model.number="inspecting" :class="field" aria-label="Chọn cảnh">
+              <option v-for="(p,i) in pool" :key="i" :value="i" data-i18n="skip">{{i+1}} · {{usable.find(c=>c.id===p.clip_id)?.file_name}} · {{(p.end-p.start).toFixed(1)}}s</option>
+            </select>
+            <select v-model="shot.role" :class="field" aria-label="Vai trò của cảnh">
+              <option value="open">Mở đầu</option><option value="">Nội dung chính</option><option value="end">Kết thúc</option>
+            </select>
+            <label v-for="k in (['start','end'] as const)" :key="k" class="block">
+              {{ k==='start'?'Bắt đầu từ':'Kết thúc ở' }} · {{shot[k].toFixed(2)}}s
+              <input type="range" class="block w-full accent-emerald-600" min="0" :max="source.duration_ms/1000" step=".05" :value="shot[k]" @input="trim(k,($event.target as HTMLInputElement).value)"/>
+            </label>
+            <label class="block"><input type="checkbox" v-model="shot.mute"/> Tắt tiếng đoạn này</label>
+            <div class="flex flex-wrap gap-3">
+              <button type="button" class="text-rose-600 disabled:opacity-40" :disabled="pool.length<=2" @click="pool.splice(inspecting,1);inspecting=Math.min(pool.length-1,inspecting)">Bỏ đoạn này</button>
+              <button type="button" class="text-emerald-700" @click="restorePool">Khôi phục kho cảnh</button>
+            </div>
+          </div>
+        </div>
+      </details>
       <p v-if="summary" data-i18n="skip">{{ summary }}</p>
       <p v-if="note" class="font-semibold text-amber-800">{{ note }}</p>
     </div>
