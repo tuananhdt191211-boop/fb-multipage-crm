@@ -218,7 +218,7 @@ func speechLocalized(ctx context.Context, ai *AIHandler, script, language string
 }
 
 func validVoice(voice string, enabled bool) bool {
-	return voice == "" || (enabled && (voice == "omni-female" || voice == "omni-male"))
+	return voice == "" || (enabled && (voice == "omni-female" || voice == "omni-male" || isMacVoice(voice)))
 }
 
 func omniConfig() (string, string) {
@@ -231,7 +231,10 @@ func omniConfig() (string, string) {
 	return strings.TrimRight(raw, "/") + "/v1/audio/speech", token
 }
 func omniReady() bool { endpoint, _ := omniConfig(); return endpoint != "" }
-func voiceReady(h *AgentHandler, voice string) bool {
+func voiceReady(h *AgentHandler, ws uint, voice string) bool {
+	if isMacVoice(voice) {
+		return macOnline(ws)
+	}
 	if voice == "" {
 		return businessTTSAvailable(h)
 	}
@@ -239,7 +242,10 @@ func voiceReady(h *AgentHandler, voice string) bool {
 }
 
 // Separate credentials and destination. Never fall back to a different provider.
-func selectedSpeech(ctx context.Context, ai *AIHandler, text, lang, voice string) ([]byte, error) {
+func selectedSpeech(ctx context.Context, ai *AIHandler, ws uint, text, lang, voice string) ([]byte, error) {
+	if isMacVoice(voice) {
+		return requestMac(ctx, ws, text, lang, voice)
+	}
 	if voice == "" {
 		return speechLocalized(ctx, ai, text, lang)
 	}

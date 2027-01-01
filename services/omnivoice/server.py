@@ -16,7 +16,7 @@ def load_model():
 
     device = os.getenv("OMNI_DEVICE", "cuda:0")
     return OmniVoice.from_pretrained(
-        "k2-fsa/OmniVoice", device_map=device,
+        os.getenv("OMNI_MODEL_PATH", "k2-fsa/OmniVoice"), device_map=device,
         dtype=torch.float32 if device == "cpu" else torch.float16,
     )
 

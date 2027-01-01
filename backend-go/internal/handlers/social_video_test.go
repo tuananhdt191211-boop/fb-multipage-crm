@@ -270,6 +270,8 @@ func socialFlow(t *testing.T, studio, omni bool) {
 	mk(&models.FacebookPage{WorkspaceID: uint(other), PageID: "999", Name: "Foreign", IsConnected: true, EncryptedPageToken: enc})
 	g := e.r.Group("/social", middleware.JWTAuth(cfg.JWTSecret), middleware.Tenancy(db, true), middleware.OwnerOnly(), middleware.RequireFeature(models.FeaturePosts))
 	g.GET("", h.Dashboard)
+	g.POST("/mac", h.MacPair)
+	g.DELETE("/mac", h.MacPair)
 	g.PUT("/plan", h.Save)
 	g.POST("/pause", h.Pause)
 	g.POST("/instagram", h.InstagramCheck)
@@ -287,6 +289,18 @@ func socialFlow(t *testing.T, studio, omni bool) {
 			t.Fatalf("%s %s got %d want %d: %v", method, path, code, want, res)
 		}
 		return res
+	}
+	if omni {
+		if err := db.AutoMigrate(&macVoiceDevice{}); err != nil {
+			t.Fatal(err)
+		}
+		first := call(tok, "POST", "/social/mac", nil, 200)["token"].(string)
+		token := call(tok, "POST", "/social/mac", nil, 200)["token"].(string)
+		testMacExchange(t, h, ws, token, first)
+		call(tok, "DELETE", "/social/mac", nil, 200)
+		if macOnline(ws) || macHTTP(h, token, "/poll", nil).Code != 401 {
+			t.Fatal("revocation failed")
+		}
 	}
 	call(tok, "POST", "/social/instagram", gin.H{"page_id": "999"}, 409)
 	call(tok, "POST", "/social/instagram", gin.H{"page_id": "111"}, 200)
@@ -568,5 +582,44 @@ func TestSocialStudioGuardrails(t *testing.T) {
 		if !strings.Contains(prompt, name) || strings.Contains(prompt, "BẢN NHÁP tiếng Việt") {
 			t.Fatal(lang)
 		}
+	}
+}
+
+func macHTTP(h *SocialVideoHandler, token, path string, body []byte) *httptest.ResponseRecorder {
+	g := gin.New()
+	g.POST("/poll", h.MacExchange)
+	g.POST("/result/:id", h.MacExchange)
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", path, bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	g.ServeHTTP(w, req)
+	return w
+}
+func testMacExchange(t *testing.T, h *SocialVideoHandler, ws uint, token, old string) {
+	if macHTTP(h, old, "/poll", nil).Code != 401 {
+		t.Fatal("old token")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	done := make(chan bool, 1)
+	go func() {
+		w := macHTTP(h, token, "/poll", nil)
+		var task macVoiceTask
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &task) != nil || task.Language != "vi" || task.Voice != "female" || task.Input != "Xin chào" {
+			done <- false
+			return
+		}
+		path := "/result/" + task.ID
+		done <- macHTTP(h, old, path, nil).Code == 401 && macHTTP(h, token, path, []byte("ok")).Code == 204 && macHTTP(h, token, path, nil).Code == 409
+	}()
+	for !macOnline(ws) && ctx.Err() == nil {
+		time.Sleep(time.Millisecond)
+	}
+	if _, err := requestMac(ctx, ws+10, "wrong", "vi", "mac-male"); err == nil {
+		t.Fatal("workspace leak")
+	}
+	data, err := requestMac(ctx, ws, "Xin chào", "vi", "mac-female")
+	if err != nil || string(data) != "ok" || !<-done {
+		t.Fatal("Mac relay", err)
 	}
 }

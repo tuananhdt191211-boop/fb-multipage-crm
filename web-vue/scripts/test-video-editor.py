@@ -30,10 +30,10 @@ def serve(route):
         data=dict(provider='custom',model='text',api_keys='mock',base_url='https://ai.example.test/v1',profiles={},message='Saved')
     if path.endswith('/storefront/sites'): data=dict(sites=[dict(id=1,is_published=True,name='Shop')])
     if path.endswith('/agents/social-video'):
-        data=dict(plan=dict(revision=0),targets=[],product_ids=[],runs=[],deliveries=[],pages=[dict(page_id='111',name='Demo Page')],youtube={},tiktok={},agent_enabled=True,publish_available=True,media_available=True,studio_languages=[],tts_available=True,omnivoice_available=True,daily_limit=3)
+        data=dict(plan=dict(revision=0),targets=[],product_ids=[],runs=[],deliveries=[],pages=[dict(page_id='111',name='Demo Page')],youtube={},tiktok={},agent_enabled=True,publish_available=True,media_available=True,studio_languages=[],tts_available=True,mac_online=True,omnivoice_available=True,daily_limit=3)
     if path.endswith('/social-video/plan') and req.method=='PUT':
         plans.append(req.post_data_json)
-    if path.endswith('/videos'): data=dict(clips=files,projects=[],batches=[],pages=[],max_seconds=180,ai_ready=True,tts_ready=True,omnivoice_ready=True,ffmpeg_ready=True,storage_ready=True)
+    if path.endswith('/videos'): data=dict(clips=files,projects=[],batches=[],pages=[],max_seconds=180,ai_ready=True,tts_ready=True,mac_online=True,omnivoice_ready=True,ffmpeg_ready=True,storage_ready=True)
     if path.endswith('/ai-edit'):
         if not req.post_data_json.get('batch'):assert req.post_data_json['transcript']
         data=dict(plan=dict(id='test',status='ready',title='Test',clips=parts,script='Lời kiểm thử',summary='',cut_silence=False))
@@ -85,16 +85,20 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     page.set_viewport_size(dict(width=390,height=844))
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth"),page.evaluate('document.documentElement.scrollWidth')
     test('manual-source').select_option('omni-male')
+    test('manual-source').select_option('mac-male')
     test('manual-language').select_option('es')
     assert test('generate-voice').is_enabled()
     test('tab-batch').click()
     test('batch-plan').click()
     test('batch-inspect').locator('summary').click()
     test('batch-inspect').locator('select').last.select_option('open')
-    page.goto(base+'/agents/social-video')
+    page.goto(base+'/agents/social-video#mac')
+    test('mac-pair').wait_for()
+    assert page.locator('#mac a').get_attribute('href')=='/PagePilot-Mac.zip'
     test('studio-mode').check()
     test('studio-language').nth(1).check()
     test('studio-source').select_option('omni-female')
+    test('studio-source').select_option('mac-female')
     test('studio-voice').check()
     page.get_by_label('Demo Page').check()
     consent=page.get_by_label('Tôi có quyền')
@@ -104,7 +108,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     consent.check()
     page.get_by_role('button',name='Duyệt và bật Autopilot').click()
     page.get_by_text('Đã duyệt kế hoạch.',exact=False).first.wait_for()
-    assert len(plans)==1 and plans[0]['studio_languages']==['vi','en','fr'] and plans[0]['studio_voice']=='omni-female' and plans[0]['studio_narration'] and not plans[0]['generative']
+    assert len(plans)==1 and plans[0]['studio_languages']==['vi','en','fr'] and plans[0]['studio_voice']=='mac-female' and plans[0]['studio_narration'] and not plans[0]['generative']
     assert not page.get_by_text('Cấu hình dịch vụ giọng đọc').count()
     user['system_role']='admin'
     page.add_init_script('localStorage.setItem("auth_user",'+json.dumps(json.dumps(user))+')')

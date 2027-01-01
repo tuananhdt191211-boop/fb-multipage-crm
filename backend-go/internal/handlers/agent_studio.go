@@ -148,11 +148,15 @@ func (h *AgentHandler) renderAgentStudio(ctx context.Context, job models.AgentCa
 	}
 	if s.narrate {
 		for i, line := range s.lines {
-			if ctx.Err() != nil || !voiceReady(h, s.voice) || h.paused(job) {
+			if ctx.Err() != nil || !voiceReady(h, job.WorkspaceID, s.voice) || h.paused(job) {
 				return "", errors.New("studio_voice_failed")
 			}
-			speechCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			data, err := selectedSpeech(speechCtx, h.AI, line, s.language, s.voice)
+			timeout := 30 * time.Second
+			if isMacVoice(s.voice) {
+				timeout = 50 * time.Second
+			}
+			speechCtx, cancel := context.WithTimeout(ctx, timeout)
+			data, err := selectedSpeech(speechCtx, h.AI, job.WorkspaceID, line, s.language, s.voice)
 			cancel()
 			c := &j.Clips[i]
 			c.Speech = filepath.Join(dir, fmt.Sprintf("voice%d.mp3", i))

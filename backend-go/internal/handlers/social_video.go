@@ -56,6 +56,9 @@ func NewSocialVideoHandler(a *AgentHandler) *SocialVideoHandler {
 		log.Print("[social-video] migration failed; existing CRM unaffected")
 		return h
 	}
+	if err := h.DB.AutoMigrate(&macVoiceDevice{}); err != nil {
+		log.Print("[social-video] Mac pairing unavailable")
+	}
 	h.ready = true
 	go h.runWorker()
 	return h
@@ -134,7 +137,7 @@ func (h *SocialVideoHandler) Dashboard(c *gin.Context) {
 	}
 	var profile models.AgentProfile
 	h.DB.Where("workspace_id=?", ws).Limit(1).Find(&profile)
-	c.JSON(200, gin.H{"plan": p, "studio_languages": studioList(p.StudioLanguages), "omnivoice_available": omniReady(), "tts_available": businessTTSAvailable(h.Agent), "targets": socialTargets(p), "product_ids": socialProducts(p), "runs": runs, "deliveries": deliveries, "pages": pages, "youtube": account, "tiktok": tt, "tiktok_available": h.tiktokConfig() != nil, "youtube_available": h.youtubeConfig() != nil, "media_available": h.mediaReady(), "generative_available": h.Agent.generativeAvailable(), "agent_enabled": profile.Enabled && agentFlag(h.DB, "PAGEPILOT_AGENT_ENABLED"), "publish_available": agentFlag(h.DB, "PAGEPILOT_AGENT_PUBLISH_ENABLED"), "daily_limit": agentDailyLimit(h.DB, ws)})
+	c.JSON(200, gin.H{"plan": p, "studio_languages": studioList(p.StudioLanguages), "mac_online": macOnline(ws), "omnivoice_available": omniReady(), "tts_available": businessTTSAvailable(h.Agent), "targets": socialTargets(p), "product_ids": socialProducts(p), "runs": runs, "deliveries": deliveries, "pages": pages, "youtube": account, "tiktok": tt, "tiktok_available": h.tiktokConfig() != nil, "youtube_available": h.youtubeConfig() != nil, "media_available": h.mediaReady(), "generative_available": h.Agent.generativeAvailable(), "agent_enabled": profile.Enabled && agentFlag(h.DB, "PAGEPILOT_AGENT_ENABLED"), "publish_available": agentFlag(h.DB, "PAGEPILOT_AGENT_PUBLISH_ENABLED"), "daily_limit": agentDailyLimit(h.DB, ws)})
 }
 func socialCheckInput(req socialPlanInput, now time.Time) error {
 	if !validVoice(req.StudioVoice, req.StudioNarration) || !studioValid(req.StudioLanguages, req.StudioNarration, req.Generative) {
@@ -195,7 +198,7 @@ func (h *SocialVideoHandler) Save(c *gin.Context) {
 		return
 	}
 	ws := agentWS(c)
-	if req.StudioNarration && !voiceReady(h.Agent, req.StudioVoice) {
+	if req.StudioNarration && !voiceReady(h.Agent, ws, req.StudioVoice) {
 		agentFail(c, ae(409, "studio_voice_failed"))
 		return
 	}
@@ -375,7 +378,7 @@ func (h *SocialVideoHandler) enqueue(ws uint, now time.Time) error {
 		if !validVoice(p.StudioVoice, p.StudioNarration) || !studioValid(langs, p.StudioNarration, p.Generative) {
 			return skip("social_invalid_plan")
 		}
-		if p.StudioNarration && !voiceReady(h.Agent, p.StudioVoice) {
+		if p.StudioNarration && !voiceReady(h.Agent, ws, p.StudioVoice) {
 			return skip("studio_voice_failed")
 		}
 		if !h.mediaReady() || (p.Generative && !h.Agent.generativeAvailable()) {

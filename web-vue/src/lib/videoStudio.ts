@@ -110,6 +110,7 @@ export interface VideoOverview {
   batches: VideoBatch[]
   projects: VideoProject[]
   pages: { page_id: string; name: string }[]
+  mac_online?: boolean
   omnivoice_ready?: boolean
   tts_ready?: boolean
   ai_ready: boolean

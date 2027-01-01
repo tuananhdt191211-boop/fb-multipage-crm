@@ -169,7 +169,7 @@ func (h *VideoHandler) List(c *gin.Context) {
 	_, ffErr := exec.LookPath("ffmpeg")
 	c.JSON(http.StatusOK, gin.H{
 		"clips": clips, "projects": out, "batches": h.listBatches(ws), "pages": pages,
-		"omnivoice_ready":omniReady(),"tts_ready": businessTTSAvailable(&AgentHandler{AI: h.AI}), "ai_ready": aiReady, "ai_video_ready": videoAIKey() != "", "ai_video_left": h.aiLeft(ws), "ai_video_limit": videoAIDailyLimit(),
+		"mac_online": macOnline(uint(ws)), "omnivoice_ready": omniReady(), "tts_ready": businessTTSAvailable(&AgentHandler{AI: h.AI}), "ai_ready": aiReady, "ai_video_ready": videoAIKey() != "", "ai_video_left": h.aiLeft(ws), "ai_video_limit": videoAIDailyLimit(),
 		"ffmpeg_ready": ffErr == nil, "storage_ready": h.Store != nil, "max_seconds": videoMaxTotal,
 	})
 }
