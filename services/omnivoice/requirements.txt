@@ -1,0 +1,4 @@
+fastapi>=0.115,<1
+uvicorn>=0.32,<1
+numpy
+omnivoice @ git+https://github.com/k2-fsa/OmniVoice.git@e3c7218c3b4ed7271d712a47f88085bda802bada

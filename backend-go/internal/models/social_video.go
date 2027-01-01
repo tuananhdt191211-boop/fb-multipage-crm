@@ -4,36 +4,42 @@ import "time"
 
 // A single bounded, versioned autopilot plan per workspace. No implicit activation.
 type SocialVideoPlan struct {
-	WorkspaceID    uint       `gorm:"primaryKey;autoIncrement:false" json:"-"`
-	Revision       int        `gorm:"not null" json:"revision"`
-	Enabled        bool       `gorm:"not null" json:"enabled"`
-	SiteID         uint       `json:"site_id"`
-	ProductIDsJSON string     `gorm:"type:text" json:"-"`
-	TargetsJSON    string     `gorm:"type:text" json:"-"`
-	IntervalHours  int        `json:"interval_hours"`
-	NextRunAt      time.Time  `gorm:"index" json:"next_run_at"`
-	LastProductID  uint       `json:"last_product_id"`
-	Generative     bool       `json:"generative"`
-	YouTubePrivacy string     `gorm:"size:12" json:"youtube_privacy"`
-	ApprovedBy     int64      `json:"approved_by"`
-	ApprovedAt     *time.Time `json:"approved_at"`
-	LastError      string     `gorm:"size:60" json:"last_error,omitempty"`
-	UpdatedAt      time.Time  `json:"updated_at"`
+	WorkspaceID     uint       `gorm:"primaryKey;autoIncrement:false" json:"-"`
+	Revision        int        `gorm:"not null" json:"revision"`
+	Enabled         bool       `gorm:"not null" json:"enabled"`
+	SiteID          uint       `json:"site_id"`
+	ProductIDsJSON  string     `gorm:"type:text" json:"-"`
+	TargetsJSON     string     `gorm:"type:text" json:"-"`
+	IntervalHours   int        `json:"interval_hours"`
+	NextRunAt       time.Time  `gorm:"index" json:"next_run_at"`
+	LastProductID   uint       `json:"last_product_id"`
+	StudioLanguages string     `gorm:"size:64" json:"-"`
+	StudioVoice     string     `gorm:"size:24" json:"studio_voice,omitempty"`
+	StudioNarration bool       `json:"studio_narration"`
+	Generative      bool       `json:"generative"`
+	YouTubePrivacy  string     `gorm:"size:12" json:"youtube_privacy"`
+	ApprovedBy      int64      `json:"approved_by"`
+	ApprovedAt      *time.Time `json:"approved_at"`
+	LastError       string     `gorm:"size:60" json:"last_error,omitempty"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
 type SocialVideoRun struct {
-	ID           uint      `gorm:"primaryKey" json:"id"`
-	WorkspaceID  uint      `gorm:"index;not null;uniqueIndex:idx_social_slot,priority:1" json:"-"`
-	PlanRevision int       `gorm:"not null;uniqueIndex:idx_social_slot,priority:2" json:"-"`
-	Slot         time.Time `gorm:"not null;uniqueIndex:idx_social_slot,priority:3" json:"slot"`
-	CampaignID   uint      `gorm:"uniqueIndex;not null" json:"campaign_id"`
-	ProductName  string    `json:"product_name"`
-	Status       string    `gorm:"size:24;index" json:"status"`
-	Caption      string    `gorm:"type:text" json:"caption,omitempty"`
-	VideoURL     string    `gorm:"type:text" json:"video_url,omitempty"`
-	ErrorCode    string    `gorm:"size:60" json:"error_code,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ID              uint      `gorm:"primaryKey" json:"id"`
+	WorkspaceID     uint      `gorm:"index;not null;uniqueIndex:idx_social_slot,priority:1" json:"-"`
+	StudioLanguage  string    `gorm:"size:8" json:"studio_language,omitempty"`
+	StudioVoice     string    `gorm:"size:24" json:"studio_voice,omitempty"`
+	StudioNarration bool      `json:"studio_narration"`
+	PlanRevision    int       `gorm:"not null;uniqueIndex:idx_social_slot,priority:2" json:"-"`
+	Slot            time.Time `gorm:"not null;uniqueIndex:idx_social_slot,priority:3" json:"slot"`
+	CampaignID      uint      `gorm:"uniqueIndex;not null" json:"campaign_id"`
+	ProductName     string    `json:"product_name"`
+	Status          string    `gorm:"size:24;index" json:"status"`
+	Caption         string    `gorm:"type:text" json:"caption,omitempty"`
+	VideoURL        string    `gorm:"type:text" json:"video_url,omitempty"`
+	ErrorCode       string    `gorm:"size:60" json:"error_code,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 type SocialVideoDelivery struct {

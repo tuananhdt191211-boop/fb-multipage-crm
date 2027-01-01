@@ -12,6 +12,7 @@ import (
 	"image/jpeg"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,8 +27,22 @@ import (
 )
 
 func businessFormat(v string) bool { return v == "9:16" || v == "1:1" || v == "16:9" }
+func speechConfig(ai *AIHandler) (string, string) {
+	var cfg SystemAIConfig
+	if ai.DB != nil && ai.DB.Select("provider", "profiles").First(&cfg, 1).Error == nil {
+		p := cfg.profileMap()[cfg.Provider]
+		if p.TTSModel != "" && p.TTSVoice != "" {
+			return p.TTSModel, p.TTSVoice
+		}
+	}
+	return strings.TrimSpace(os.Getenv("PAGEPILOT_BUSINESS_TTS_MODEL")), strings.TrimSpace(os.Getenv("PAGEPILOT_BUSINESS_TTS_VOICE"))
+}
 func businessTTSAvailable(h *AgentHandler) bool {
-	if h == nil || h.AI == nil || h.AI.HTTPClient == nil || strings.TrimSpace(os.Getenv("PAGEPILOT_BUSINESS_TTS_MODEL")) == "" || strings.TrimSpace(os.Getenv("PAGEPILOT_BUSINESS_TTS_VOICE")) == "" {
+	if h == nil || h.AI == nil || h.AI.HTTPClient == nil {
+		return false
+	}
+	model, voice := speechConfig(h.AI)
+	if model == "" || voice == "" {
 		return false
 	}
 	_, keys, _ := h.AI.resolveAIConfig()
@@ -182,18 +197,67 @@ func (h *AgentHandler) businessMediaPlan(job models.AgentCampaign) (models.Busin
 }
 
 func speechMP3(ctx context.Context, ai *AIHandler, script string) ([]byte, error) {
+	return speechLocalized(ctx, ai, script, "")
+}
+func speechLocalized(ctx context.Context, ai *AIHandler, script, language string) ([]byte, error) {
+	model, voice := speechConfig(ai)
+	if model == "" || voice == "" {
+		return nil, errors.New("voice unavailable")
+	}
+	if language != "" {
+		if override := strings.TrimSpace(os.Getenv("PAGEPILOT_BUSINESS_TTS_VOICE_" + strings.ToUpper(language))); override != "" {
+			voice = override
+		}
+	}
 	base, keys, _ := ai.resolveAIConfig()
 	if len(keys) == 0 {
 		return nil, errors.New("voice unavailable")
 	}
-	body, _ := json.Marshal(map[string]string{"model": strings.TrimSpace(os.Getenv("PAGEPILOT_BUSINESS_TTS_MODEL")), "voice": strings.TrimSpace(os.Getenv("PAGEPILOT_BUSINESS_TTS_VOICE")), "input": cutRunes(script, 600), "response_format": "mp3"})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(base, "/")+"/audio/speech", bytes.NewReader(body))
+	body, _ := json.Marshal(map[string]string{"model": model, "voice": voice, "input": cutRunes(script, 600), "response_format": "mp3"})
+	return postSpeech(ctx, ai.HTTPClient, strings.TrimRight(base, "/")+"/audio/speech", keys[0], body)
+}
+
+func validVoice(voice string, enabled bool) bool {
+	return voice == "" || (enabled && (voice == "omni-female" || voice == "omni-male"))
+}
+
+func omniConfig() (string, string) {
+	raw := strings.TrimSpace(os.Getenv("PAGEPILOT_OMNIVOICE_URL"))
+	token := strings.TrimSpace(os.Getenv("PAGEPILOT_OMNIVOICE_TOKEN"))
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(token) < 32 || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost"))) {
+		return "", ""
+	}
+	return strings.TrimRight(raw, "/") + "/v1/audio/speech", token
+}
+func omniReady() bool { endpoint, _ := omniConfig(); return endpoint != "" }
+func voiceReady(h *AgentHandler, voice string) bool {
+	if voice == "" {
+		return businessTTSAvailable(h)
+	}
+	return validVoice(voice, true) && omniReady()
+}
+
+// Separate credentials and destination. Never fall back to a different provider.
+func selectedSpeech(ctx context.Context, ai *AIHandler, text, lang, voice string) ([]byte, error) {
+	if voice == "" {
+		return speechLocalized(ctx, ai, text, lang)
+	}
+	endpoint, token := omniConfig()
+	if endpoint == "" || !validVoice(voice, true) || studioNames[lang] == "" {
+		return nil, errors.New("voice unavailable")
+	}
+	body, _ := json.Marshal(map[string]string{"voice": strings.TrimPrefix(voice, "omni-"), "input": text, "language": lang})
+	return postSpeech(ctx, http.DefaultClient, endpoint, token, body)
+}
+func postSpeech(ctx context.Context, httpClient *http.Client, endpoint, key string, body []byte) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+keys[0])
-	client := *ai.HTTPClient
+	req.Header.Set("Authorization", "Bearer "+key)
+	client := *httpClient
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := client.Do(req)
 	if err != nil {

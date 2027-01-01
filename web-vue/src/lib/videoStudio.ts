@@ -110,6 +110,7 @@ export interface VideoOverview {
   batches: VideoBatch[]
   projects: VideoProject[]
   pages: { page_id: string; name: string }[]
+  omnivoice_ready?: boolean
   tts_ready?: boolean
   ai_ready: boolean
   ai_video_ready: boolean
@@ -161,8 +162,8 @@ export const defaultSpec = (): VideoSpec => ({
 type Msg = { message: string }
 
 export const videoApi = {
-  async voice(script: string) {
-    return (await api.post<{clip: VideoClip}>('/videos/voice',{script},{timeout:100000})).data.clip
+  async voice(script: string, voice = "", language = "") {
+    return (await api.post<{clip: VideoClip}>('/videos/voice',voice ? {script,voice,language} : {script},{timeout:100000})).data.clip
   },
   async overview() {
     return (await api.get<VideoOverview>('/videos')).data

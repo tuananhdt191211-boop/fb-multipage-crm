@@ -29,6 +29,7 @@ import (
 )
 
 type agentCreative struct {
+ StudioLanguage string `json:"studio_language,omitempty"`
  TikTokURL string `json:"tiktok_url,omitempty"`
 	ImageURL       string `json:"image_url,omitempty"`
 	VideoURL       string `json:"video_url,omitempty"`
@@ -185,8 +186,11 @@ func renderCreativeVideo(ctx context.Context, photos []image.Image, dir string) 
 }
 
 func (h *AgentHandler) buildCreative(ctx context.Context, job models.AgentCampaign, p models.Product) (agentCreative, []string) {
-	v := agentCreative{}
-	var keys []string
+	return h.buildCreativeWithStudio(ctx,job,p,nil)
+}
+func (h *AgentHandler) buildCreativeWithStudio(ctx context.Context,job models.AgentCampaign,p models.Product,studio *studioScenePlan)(agentCreative,[]string){
+ v := agentCreative{}
+ var keys []string
 	var sources []string
 	seen := map[string]bool{}
 	for _, m := range p.Media {
@@ -257,7 +261,13 @@ func (h *AgentHandler) buildCreative(ctx context.Context, job models.AgentCampai
 	}
 	defer os.RemoveAll(dir)
 	var path string
- if plan,task,ok:=h.businessMediaPlan(job);ok && !plan.Generative {
+ if studio!=nil {
+ path,err=h.renderAgentStudio(ctx,job,photos,dir,studio)
+ if err!=nil {v.Warning=err.Error();return v,keys}
+ v.BusinessVideo=true
+ v.StudioLanguage=studio.language
+ v.Narrated=studio.narrate
+ }else if plan,task,ok:=h.businessMediaPlan(job);ok && !plan.Generative {
   var script string
   path,script,err=renderBusinessVideo(ctx,photos,dir,plan.Format,p.Name)
   if err==nil{
@@ -296,7 +306,7 @@ func (h *AgentHandler) buildCreative(ctx context.Context, job models.AgentCampai
 	v.VideoURL = store.PublicURL(key)
 	v.VideoGenerated = true
  keys = append(keys, key)
- if strings.HasPrefix(job.RequestKey,socialPrefix) && !h.paused(job) {
+ if studio!=nil {v.TikTokURL=v.VideoURL} else if strings.HasPrefix(job.RequestKey,socialPrefix) && !h.paused(job) {
   var n int64
   if h.DB.Table("social_video_deliveries AS d").Joins("JOIN social_video_runs AS r ON r.id=d.run_id AND r.workspace_id=d.workspace_id").Where("r.campaign_id=? AND r.workspace_id=? AND d.channel=? AND d.account_id<>?",job.ID,job.WorkspaceID,"tiktok","export").Count(&n).Error==nil && n>0 {
    if path,e:=renderCreativeVideo(ctx,photos,dir);e==nil{
