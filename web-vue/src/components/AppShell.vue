@@ -2,7 +2,7 @@
 // Khung chung cho các trang quản trị: thanh menu bên trái (máy tính), thu gọn được.
 // Trên điện thoại mỗi trang tự có thanh trên cùng riêng nên khung này không hiện.
 import { Puzzle } from "lucide-vue-next"
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { Feature } from '../types/auth'
 import {
@@ -105,6 +105,54 @@ function isActive(path: string) {
   return path === '/' ? route.path === '/' : route.path === path || route.path.startsWith(path + '/')
 }
 
+// Vệt chọn dùng chung, nằm sau các nút: di chuyển mà không thay đổi vùng bấm.
+const navTrack = ref<HTMLElement | null>(null)
+const activePill = ref<{ top: number; height: number } | null>(null)
+const pageContent = ref<HTMLElement | null>(null)
+let navObserver: ResizeObserver | undefined
+let routeAnimation: Animation | undefined
+let motionPreference: MediaQueryList | undefined
+
+function measurePill() {
+  const track = navTrack.value
+  const active = track?.querySelector<HTMLElement>('[aria-current="page"]')
+  if (!track || !active || !active.offsetHeight) {
+    activePill.value = null
+    return
+  }
+  activePill.value = { top: active.offsetTop, height: active.offsetHeight }
+}
+
+function enterPage() {
+  routeAnimation?.cancel()
+  if (motionPreference?.matches || !pageContent.value?.animate) return
+  // Chỉ fade khung ổn định, không translate/scale khung chứa modal fixed
+  // và không dùng key theo URL (giữ vòng đời router, form và scroll).
+  routeAnimation = pageContent.value.animate(
+    [{ opacity: 0.72 }, { opacity: 1 }],
+    { duration: 220, easing: 'cubic-bezier(.22,1,.36,1)' }
+  )
+}
+
+const onMotionPreference = () => { if (motionPreference?.matches) routeAnimation?.cancel() }
+watch([() => route.path, collapsed, groups], () => { void nextTick(measurePill) }, { flush: 'post' })
+watch(() => route.path, enterPage, { flush: 'post' })
+onMounted(() => {
+  motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
+  motionPreference.addEventListener('change', onMotionPreference)
+  measurePill()
+  if (typeof ResizeObserver !== 'undefined' && navTrack.value) {
+    navObserver = new ResizeObserver(measurePill)
+    navObserver.observe(navTrack.value)
+  }
+  enterPage()
+})
+onBeforeUnmount(() => {
+  navObserver?.disconnect()
+  routeAnimation?.cancel()
+  motionPreference?.removeEventListener('change', onMotionPreference)
+})
+
 function initials(name: string) {
   const parts = name.trim().split(/\s+/)
   return ((parts[0]?.[0] || 'U') + (parts.length > 1 ? parts[parts.length - 1]![0] : '')).toUpperCase()
@@ -122,7 +170,7 @@ async function logout() {
 <template>
   <div class="flex min-h-dvh">
     <aside
-      class="sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-slate-200 bg-slate-100 lg:flex"
+      class="pp-motion-sidebar sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-slate-200 bg-slate-100 lg:flex"
       :class="collapsed ? 'w-16' : 'w-60'"
     >
       <!-- Thương hiệu -->
@@ -147,6 +195,8 @@ async function logout() {
 
       <!-- Menu -->
       <nav class="flex-1 overflow-y-auto px-2 pb-4">
+        <div ref="navTrack" class="relative isolate" :class="{ 'pp-nav-ready': activePill }">
+          <span v-if="activePill" class="pp-nav-pill" aria-hidden="true" :style="{ transform: 'translateY(' + activePill.top + 'px)', height: activePill.height + 'px' }" />
         <div v-for="(g, gi) in groups" :key="g.title" :class="gi ? (collapsed ? 'mt-2 border-t border-slate-200 pt-2' : 'mt-4') : ''">
           <p v-if="g.title && !collapsed" class="px-2.5 pb-1 text-xs text-slate-500">{{ g.title }}</p>
           <router-link
@@ -156,7 +206,7 @@ async function logout() {
             :title="collapsed ? it.label : undefined"
             :aria-label="collapsed ? it.label : undefined"
             :aria-current="isActive(it.path) ? 'page' : undefined"
-            class="group flex h-8 items-center gap-2.5 rounded-lg border text-[13px] transition-colors"
+            class="pp-nav-link group relative z-10 flex h-8 items-center gap-2.5 rounded-lg border text-[13px] transition-colors"
             :class="[
               isActive(it.path)
                 ? 'border-slate-200 bg-white font-semibold text-slate-900'
@@ -172,6 +222,7 @@ async function logout() {
             />
             <span v-if="!collapsed" class="truncate">{{ it.label }}</span>
           </router-link>
+        </div>
         </div>
       </nav>
 
@@ -207,7 +258,7 @@ async function logout() {
       </div>
     </aside>
 
-    <div class="min-w-0 flex-1">
+    <div ref="pageContent" class="min-w-0 flex-1" data-motion-content>
       <slot />
     </div>
   </div>

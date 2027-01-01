@@ -1,0 +1,68 @@
+/* Chuyển động nhẹ cho CRM, không áp dụng storefront/website của khách.
+   Các phần tử cần xuất hiện lần lượt được đánh dấu rõ, tránh animate toàn bộ DOM. */
+html[data-admin] .pp-nav-pill {
+  position: absolute;
+  inset: 0 0 auto;
+  border-radius: var(--radius-lg);
+  background: white;
+  border: 1px solid var(--color-slate-200);
+  pointer-events: none;
+}
+
+html[data-admin] .pp-nav-ready .pp-nav-link[aria-current="page"] {
+  background: transparent;
+  border-color: transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-admin] .pp-motion-sidebar {
+    transition: width 260ms cubic-bezier(.22,1,.36,1);
+  }
+  html[data-admin] .pp-nav-pill {
+    transition: transform 340ms cubic-bezier(.22,1,.36,1), height 220ms ease-out;
+  }
+  html[data-admin] .pp-nav-link {
+    transition: color 160ms ease-out, background-color 160ms ease-out, border-color 160ms ease-out;
+  }
+
+  @keyframes pp-motion-reveal {
+    from { opacity: .45; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  html[data-admin] .pp-motion-enter,
+  html[data-admin] .pp-motion-stagger > * {
+    animation: pp-motion-reveal 360ms cubic-bezier(.22,1,.36,1) backwards;
+  }
+  html[data-admin] .pp-motion-stagger > :nth-child(2) { animation-delay: 40ms; }
+  html[data-admin] .pp-motion-stagger > :nth-child(3) { animation-delay: 80ms; }
+  html[data-admin] .pp-motion-stagger > :nth-child(4) { animation-delay: 120ms; }
+  html[data-admin] .pp-motion-stagger > :nth-child(5) { animation-delay: 160ms; }
+  html[data-admin] .pp-motion-stagger > :nth-child(n+6) { animation-delay: 200ms; }
+
+  @keyframes pp-motion-bar {
+    from { transform: scaleY(0); opacity: .45; }
+    to { transform: scaleY(1); opacity: .9; }
+  }
+  html[data-admin] .pp-motion-chart-bar {
+    transform-box: fill-box;
+    transform-origin: center bottom;
+    animation: pp-motion-bar 440ms cubic-bezier(.22,1,.36,1) backwards;
+    transition: y 360ms cubic-bezier(.22,1,.36,1), height 360ms cubic-bezier(.22,1,.36,1), x 300ms ease-out, width 300ms ease-out;
+  }
+  @keyframes pp-motion-progress {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+  }
+  html[data-admin] .pp-motion-progress {
+    transform-origin: left center;
+    animation: pp-motion-progress 420ms cubic-bezier(.22,1,.36,1) backwards;
+    transition: width 360ms cubic-bezier(.22,1,.36,1);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    html[data-admin] .pp-motion-action {
+      transition: transform 160ms cubic-bezier(.22,1,.36,1), background-color 160ms ease-out;
+    }
+    html[data-admin] .pp-motion-action:hover:not(:disabled) { transform: translateY(-1px); }
+  }
+  html[data-admin] .pp-motion-action:active:not(:disabled) { transform: scale(.98); }
+}

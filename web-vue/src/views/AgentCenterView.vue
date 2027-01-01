@@ -294,7 +294,7 @@ onUnmounted(() => { stopped = true; if (timer) clearInterval(timer) })
     </header>
     <p v-if="error" role="alert" class="mb-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{{ error }}</p>
     <p v-if="loading" class="text-sm text-slate-500">Đang tải...</p>
-    <div v-else class="space-y-5">
+    <div v-else class="pp-motion-stagger space-y-5">
       <section v-if="canManageRuntime" class="rounded-2xl border border-emerald-200 bg-white p-5">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -372,7 +372,7 @@ onUnmounted(() => { stopped = true; if (timer) clearInterval(timer) })
         <p v-if="createCreative && !generativeAvailable" class="mt-1 text-xs text-slate-500">Quản trị viên cần bật dịch vụ sinh nội dung AI và cấu hình khóa API.</p>
         <router-link :to="{ name: 'guide', query: { topic: 'agent-media' } }" class="mt-2 inline-flex text-xs font-semibold text-emerald-700 hover:underline">Hướng dẫn tạo video bằng AI Agent</router-link>
         <p v-if="generative" class="mt-1 text-xs text-amber-800">Cho phép gửi ảnh sản phẩm đến Gemini và phát sinh phí cho tối đa một ảnh và một cảnh video mỗi chiến dịch. Cần duyệt lại hình ảnh trước khi đăng.</p>
-        <button :disabled="!write || !profile.enabled || !product || busy" class="mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" @click="create">Tạo chiến dịch bằng AI</button>
+        <button :disabled="!write || !profile.enabled || !product || busy" class="pp-motion-action mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" @click="create">Tạo chiến dịch bằng AI</button>
       </section>
       <div class="grid items-start gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
         <section class="rounded-2xl border border-slate-200 bg-white p-4">
@@ -463,7 +463,7 @@ onUnmounted(() => { stopped = true; if (timer) clearInterval(timer) })
             </div>
             <p class="text-xs text-slate-500">Ghi nhận theo phiên truy cập Facebook có UTM của chiến dịch từ lúc duyệt, tối đa theo thời gian lưu phiên (180 ngày). Không đo lượt hiển thị Facebook hoặc ROAS.</p>
             <p v-if="metricsError" class="text-sm text-rose-700">Không tải được báo cáo. Hãy thử lại.</p>
-            <div v-if="metrics" class="grid grid-cols-2 gap-3 md:grid-cols-3">
+            <div v-if="metrics" class="pp-motion-stagger grid grid-cols-2 gap-3 md:grid-cols-3">
               <div class="rounded-lg bg-slate-50 p-3"><p class="text-xs text-slate-600">Phiên truy cập</p><p class="text-xl font-bold">{{ metrics.visits }}</p></div>
               <div class="rounded-lg bg-slate-50 p-3"><p class="text-xs text-slate-600">Phiên thêm giỏ</p><p class="text-xl font-bold">{{ metrics.cart_sessions }}</p></div>
               <div class="rounded-lg bg-slate-50 p-3"><p class="text-xs text-slate-600">Tỷ lệ phiên đặt hàng</p><p class="text-xl font-bold">{{ conversion }}</p></div>
