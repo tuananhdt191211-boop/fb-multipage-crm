@@ -1,17 +1,18 @@
 <script setup lang="ts">
-import { Download, Puzzle } from 'lucide-vue-next'
+import { Download } from 'lucide-vue-next'
 import { useAuthStore } from '../stores/auth.stores'
 const auth = useAuthStore()
 </script>
 <template>
-  <main class="mx-auto max-w-4xl space-y-5 p-5 text-slate-900 md:p-10">
-    <RouterLink to="/" class="text-sm text-slate-600">← Tổng quan</RouterLink>
-    <section class="rounded-2xl bg-emerald-950 p-6 text-white">
-      <Puzzle class="mb-4 text-emerald-300"/>
-      <h1 class="text-2xl font-bold">Tiện ích Facebook</h1>
-      <p class="my-3 text-sm text-emerald-100">Duyệt một lần để đăng ảnh và video từ AI Agent vào nhiều nhóm theo lịch.</p>
-      <a class="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-3 text-sm font-bold text-emerald-900" download href="/PagePilot-Facebook.zip"><Download class="size-4"/>Tải tiện ích cho Chrome và Edge</a>
-    </section>
+  <main class="ext mx-auto max-w-4xl space-y-5 p-4 text-slate-900 sm:p-6 lg:py-8">
+    <RouterLink to="/" class="text-sm text-slate-600 lg:hidden">← Tổng quan</RouterLink>
+    <header class="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-emerald-800 p-6 text-white">
+      <div class="max-w-xl">
+      <h1 class="text-xl font-semibold">Tiện ích Facebook</h1>
+      <p class="mt-1 text-sm text-emerald-100">Duyệt một lần để đăng ảnh và video từ AI Agent vào nhiều nhóm theo lịch.</p>
+      </div>
+      <a class="inline-flex h-10 items-center gap-2 rounded-lg bg-white px-4 text-sm font-semibold text-emerald-900 transition-colors hover:bg-emerald-50" download href="/PagePilot-Facebook.zip"><Download class="size-4"/>Tải tiện ích cho Chrome và Edge</a>
+    </header>
     <section>
       <h2>Cài đặt một lần</h2>
       <ol class="list-decimal space-y-2 pl-5">
@@ -59,8 +60,10 @@ const auth = useAuthStore()
   </main>
 </template>
 <style scoped>
-section:not(:first-of-type),div section:first-of-type{background:white;border:1px solid #e2e8f0;border-radius:16px;padding:20px;font-size:14px;line-height:1.65}
-h2{font-size:17px;font-weight:700;margin-bottom:10px}
-p{margin-bottom:12px}
-div a{color:#047857;font-weight:700}
+.ext section { background: white; border: 1px solid var(--color-slate-200); border-radius: 12px; padding: 20px; font-size: 14px; line-height: 1.65; }
+.ext h2 { font-size: 16px; font-weight: 600; margin-bottom: 8px; }
+.ext section p { margin-bottom: 12px; color: var(--color-slate-700); max-width: 70ch; }
+.ext section p:last-child { margin-bottom: 0; }
+.ext section a { color: var(--color-emerald-700); font-weight: 600; }
+.ext code { background: var(--color-slate-100); border-radius: 4px; padding: 2px 5px; font-size: 13px; }
 </style>

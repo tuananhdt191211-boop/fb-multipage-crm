@@ -1,0 +1,107 @@
+/* Giao diện trang quản trị PagePilot (docs/admin-design.md).
+   Chỉ áp dụng khi <html data-admin> (router/index.ts đặt): web bán hàng của khách và trình chỉnh sửa web
+   dùng chung lớp Tailwind nhưng KHÔNG bị đổi màu.
+   Cách làm: đổi GIÁ TRỊ của thang màu / độ đậm / bo góc, các trang giữ nguyên tên lớp. */
+html[data-admin] {
+  /* Màu trung tính: xám rất nhẹ ánh xanh, chữ mờ nhất (400) vẫn đủ tương phản trên nền trắng */
+  --color-slate-50: #f6f7f6;
+  --color-slate-100: #eef0ee;
+  --color-slate-200: #e0e4e1;
+  --color-slate-300: #c9cfcb;
+  --color-slate-400: #6f7772;
+  --color-slate-500: #5d655f;
+  --color-slate-600: #4a514c;
+  --color-slate-700: #373d39;
+  --color-slate-800: #252a27;
+  --color-slate-900: #161a18;
+  --color-slate-950: #0c0f0d;
+
+  /* Xanh thương hiệu: đậm hơn để chữ trắng trên nút đạt tương phản AA */
+  --color-emerald-50: #edf6f1;
+  --color-emerald-100: #d8ece1;
+  --color-emerald-200: #b5d9c6;
+  --color-emerald-300: #85bfa3;
+  --color-emerald-400: #4a9f7a;
+  --color-emerald-500: #1f8560;
+  --color-emerald-600: #0d704d;
+  --color-emerald-700: #0a5a3e;
+  --color-emerald-800: #0a4832;
+  --color-emerald-900: #0a3a29;
+  --color-emerald-950: #062519;
+
+  /* Các trang cũ dùng lẫn teal / indigo cho cùng một loại nút: gom về một màu thương hiệu */
+  --color-teal-50: var(--color-emerald-50);
+  --color-teal-100: var(--color-emerald-100);
+  --color-teal-600: var(--color-emerald-600);
+  --color-teal-700: var(--color-emerald-700);
+  --color-indigo-50: var(--color-emerald-50);
+  --color-indigo-100: var(--color-emerald-100);
+  --color-indigo-200: var(--color-emerald-200);
+  --color-indigo-300: var(--color-emerald-300);
+  --color-indigo-400: var(--color-emerald-400);
+  --color-indigo-500: var(--color-emerald-500);
+  --color-indigo-600: var(--color-emerald-600);
+  --color-indigo-700: var(--color-emerald-700);
+  --color-indigo-800: var(--color-emerald-800);
+  --color-indigo-900: var(--color-emerald-900);
+
+  /* Thứ bậc bằng cỡ chữ và màu, không bằng chữ siêu đậm */
+  --font-weight-semibold: 500;
+  --font-weight-bold: 600;
+  --font-weight-extrabold: 600;
+  --font-weight-black: 600;
+  --tracking-tight: 0em;
+
+  /* Bo góc: điều khiển 8, thẻ 12, hộp thoại 16 */
+  --radius-lg: 7px;
+  --radius-xl: 8px;
+  --radius-2xl: 12px;
+  --radius-3xl: 16px;
+}
+
+html[data-admin] body {
+  background: var(--color-slate-50);
+}
+
+@layer base {
+  /* Tailwind v4 lấy màu chữ làm màu viền khi chỉ viết `border`: nhiều thẻ bị viền đen */
+  html[data-admin] *,
+  html[data-admin] ::before,
+  html[data-admin] ::after {
+    border-color: var(--color-slate-200);
+  }
+  html[data-admin] :is(h1, h2, h3) {
+    text-wrap: balance;
+  }
+}
+
+/* Chữ nhỏ 9-11px khó đọc cả ngày: nâng một bậc */
+html[data-admin] .text-\[9px\],
+html[data-admin] .text-\[10px\] {
+  font-size: 11px;
+}
+html[data-admin] .text-\[11px\] {
+  font-size: 12px;
+}
+
+/* Nhãn viết thường đúng chính tả; ô nhập mã vẫn in hoa */
+html[data-admin] .uppercase:not(input) {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* Thẻ phẳng: viền mảnh là đủ. Bóng đổ chỉ dành cho lớp nổi (shadow-lg trở lên) */
+html[data-admin] :is(.shadow-2xs, .shadow-xs, .shadow-sm, .shadow-md) {
+  --tw-shadow: 0 0 #0000;
+}
+
+/* Số trong bảng và thẻ thống kê thẳng cột */
+html[data-admin] :is(table, .text-2xl, .text-3xl) {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-admin] *:not(.animate-spin) {
+    transition-duration: 0.01ms !important;
+  }
+}

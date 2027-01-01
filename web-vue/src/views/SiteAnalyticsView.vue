@@ -403,7 +403,7 @@ const stepMeta: Record<string, { l: string; c: string }> = {
   browsing: { l: 'Đang xem trang', c: 'bg-slate-100 text-slate-700 ring-slate-200' },
   product: { l: 'Đang xem sản phẩm', c: 'bg-sky-50 text-sky-700 ring-sky-200' },
   cart: { l: 'Có hàng trong giỏ', c: 'bg-amber-50 text-amber-700 ring-amber-200' },
-  checkout: { l: 'Mở trang thanh toán', c: 'bg-indigo-50 text-indigo-700 ring-indigo-200' },
+  checkout: { l: 'Mở trang thanh toán', c: 'bg-blue-50 text-blue-700 ring-blue-200' },
   info: { l: 'Đang nhập thông tin giao hàng', c: 'bg-violet-50 text-violet-700 ring-violet-200' },
   info_done: { l: 'Đã điền đủ thông tin', c: 'bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-200' },
   payment: { l: 'Đang chọn thanh toán', c: 'bg-pink-50 text-pink-700 ring-pink-200' },
@@ -617,11 +617,11 @@ function onSpendChanged() {
         </section>
 
         <!-- ===================== AI NHẬN XÉT ===================== -->
-        <section class="rounded-2xl bg-gradient-to-br from-violet-50 to-white p-5 shadow-sm ring-1 ring-violet-200" data-testid="ai-insights">
+        <section class="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200" data-testid="ai-insights">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="flex items-center gap-2 text-sm font-extrabold"><Sparkles class="h-4 w-4 text-violet-600" /> Phân tích bằng AI</h2>
+            <h2 class="flex items-center gap-2 text-sm font-extrabold">Phân tích bằng AI</h2>
             <button
-              class="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-violet-700 disabled:opacity-50"
+              class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
               :disabled="insightsLoading || !hasData"
               data-testid="ai-insights-run"
               @click="runInsights(!!insights)"
@@ -659,7 +659,7 @@ function onSpendChanged() {
               <h3 class="text-[11px] font-bold uppercase tracking-wide text-slate-400">Việc nên làm</h3>
               <ol class="mt-2 space-y-2.5">
                 <li v-for="(a, i) in insights.actions" :key="i" class="flex gap-2.5 rounded-xl bg-white p-3 ring-1 ring-slate-200" data-testid="ai-action">
-                  <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-violet-100 text-[11px] font-extrabold text-violet-700">{{ i + 1 }}</span>
+                  <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-extrabold text-slate-700">{{ i + 1 }}</span>
                   <div class="min-w-0 flex-1">
                     <div class="flex flex-wrap items-center gap-2">
                       <b class="text-xs text-slate-900" data-i18n="skip">{{ a.title }}</b>
@@ -757,7 +757,7 @@ function onSpendChanged() {
         <section class="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200" data-testid="ads">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-sm font-extrabold">Quảng cáo & chiến dịch</h2>
-            <button class="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-violet-700" data-testid="ads-open-spend" @click="openSpend()">
+            <button class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700" data-testid="ads-open-spend" @click="openSpend()">
               <Wallet class="h-3.5 w-3.5" /> Nhập chi phí quảng cáo
             </button>
           </div>
@@ -810,7 +810,7 @@ function onSpendChanged() {
                   </td>
                   <td class="text-right">
                     <b v-if="r.has_spend" :title="adminMoneyTitle(r.spend)">{{ adminMoney(r.spend) }}</b>
-                    <button v-else class="rounded-lg border border-dashed border-violet-300 px-2 py-0.5 text-[11px] font-bold text-violet-700 hover:bg-violet-50" data-testid="ad-enter-spend" @click="openSpend(r)">Nhập chi phí</button>
+                    <button v-else class="rounded-lg border border-dashed border-slate-300 px-2 py-0.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50" data-testid="ad-enter-spend" @click="openSpend(r)">Nhập chi phí</button>
                   </td>
                   <td class="text-right">{{ nf(r.sessions) }}</td>
                   <td class="text-right">{{ nf(r.orders) }}</td>
@@ -818,7 +818,7 @@ function onSpendChanged() {
                   <td class="text-right">{{ pct(r.conversion_rate) }}</td>
                   <td class="text-right" :title="adminMoneyTitle(r.cpa)">{{ r.has_spend && r.cpa ? adminMoney(r.cpa) : '—' }}</td>
                   <td class="text-right font-bold" :class="r.has_spend && r.roas < 1 ? 'text-rose-600' : ''" data-testid="ad-roas">{{ r.has_spend ? roasText(r.roas) : '—' }}</td>
-                  <td class="pl-2 text-right"><button v-if="r.has_spend" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-violet-700" title="Nhập thêm chi phí" aria-label="Nhập thêm chi phí" @click="openSpend(r)"><Wallet class="h-3.5 w-3.5" /></button></td>
+                  <td class="pl-2 text-right"><button v-if="r.has_spend" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-900" title="Nhập thêm chi phí" aria-label="Nhập thêm chi phí" @click="openSpend(r)"><Wallet class="h-3.5 w-3.5" /></button></td>
                 </tr>
               </tbody>
             </table>
@@ -922,7 +922,7 @@ function onSpendChanged() {
             </div>
             <h2 class="mt-5 text-sm font-extrabold">Giờ khách truy cập nhiều</h2>
             <div class="mt-3 flex h-20 items-end gap-0.5" data-testid="hours">
-              <div v-for="(n, h) in data.hours" :key="h" class="group relative flex-1 rounded-t bg-violet-300 hover:bg-violet-500" :style="{ height: Math.max(n ? 6 : 1, (n / maxHour) * 100) + '%' }" :title="`${h}:00 — ${n}`" />
+              <div v-for="(n, h) in data.hours" :key="h" class="group relative flex-1 rounded-t bg-emerald-300 hover:bg-emerald-500" :style="{ height: Math.max(n ? 6 : 1, (n / maxHour) * 100) + '%' }" :title="`${h}:00 — ${n}`" />
             </div>
             <div class="mt-1 flex justify-between text-[10px] text-slate-400"><span>0h</span><span>6h</span><span>12h</span><span>18h</span><span>23h</span></div>
           </section>

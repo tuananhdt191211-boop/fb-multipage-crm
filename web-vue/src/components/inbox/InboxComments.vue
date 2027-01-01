@@ -231,7 +231,7 @@ const staffRestricted = computed(() => inboxMeta.me.role === 'staff' && inboxMet
       <ul class="mx-auto max-w-3xl space-y-3">
         <li v-for="c in comments" :key="c.id" class="rounded-2xl border bg-white p-4 shadow-sm" :class="c.status === 'new' ? 'border-emerald-300' : 'border-slate-200'" data-testid="comment">
           <div class="flex items-start gap-3">
-            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-sky-500 to-indigo-600 text-xs font-bold text-white" data-i18n="skip">{{ initials(c.from_name) }}</div>
+            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-200 text-xs font-bold text-slate-700" data-i18n="skip">{{ initials(c.from_name) }}</div>
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <b class="text-sm text-slate-900" data-i18n="skip">{{ c.from_name || 'Khách' }}</b>

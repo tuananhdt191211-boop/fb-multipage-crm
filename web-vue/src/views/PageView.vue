@@ -11,7 +11,6 @@ import {
   KeyRound,
   Layers,
   Loader2,
-  PauseCircle,
   Plus,
   Power,
   RefreshCw,
@@ -20,6 +19,7 @@ import {
   X
 } from 'lucide-vue-next'
 import { api } from '@/lib/api'
+import PageTag from '../components/PageTag.vue'
 import type { FacebookPageItem } from '@/types/page'
 
 const router = useRouter()
@@ -353,41 +353,21 @@ onMounted(fetchPages)
 
     <!-- Main Content -->
     <main class="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
-      <!-- 3 Thẻ thống kê -->
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div class="rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-slate-500">Tổng Page đã gộp</span>
-            <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-              <Layers class="h-4 w-4" />
-            </div>
-          </div>
-          <p class="mt-2.5 text-2xl font-extrabold !text-slate-900">{{ pages.length }}</p>
-          <p class="mt-1 text-xs text-slate-400">Tất cả Fanpage trong hệ thống</p>
+      <!-- Thống kê -->
+      <dl class="grid grid-cols-3 gap-px overflow-hidden rounded-2xl border border-slate-200 bg-slate-200 text-left">
+        <div class="bg-white px-4 py-3 sm:px-5 sm:py-4">
+          <dt class="text-[13px] text-slate-500">Tổng Page đã gộp</dt>
+          <dd class="mt-1 text-2xl font-semibold text-slate-900">{{ pages.length }}</dd>
         </div>
-
-        <div class="rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-slate-500">Đang hoạt động</span>
-            <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-50 text-teal-600">
-              <CheckCircle2 class="h-4 w-4" />
-            </div>
-          </div>
-          <p class="mt-2.5 text-2xl font-extrabold !text-emerald-700">{{ activeCount }}</p>
-          <p class="mt-1 text-xs text-slate-400">Đang đồng bộ tin nhắn & tự động CSKH</p>
+        <div class="bg-white px-4 py-3 sm:px-5 sm:py-4">
+          <dt class="text-[13px] text-slate-500">Đang hoạt động</dt>
+          <dd class="mt-1 text-2xl font-semibold text-slate-900">{{ activeCount }}</dd>
         </div>
-
-        <div class="rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-slate-500">Đang tạm ngưng</span>
-            <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
-              <PauseCircle class="h-4 w-4" />
-            </div>
-          </div>
-          <p class="mt-2.5 text-2xl font-extrabold !text-slate-700">{{ pausedCount }}</p>
-          <p class="mt-1 text-xs text-slate-400">Tạm tắt nhận tin nhắn mới</p>
+        <div class="bg-white px-4 py-3 sm:px-5 sm:py-4">
+          <dt class="text-[13px] text-slate-500">Đang tạm ngưng</dt>
+          <dd class="mt-1 text-2xl font-semibold text-slate-900">{{ pausedCount }}</dd>
         </div>
-      </div>
+      </dl>
 
       <!-- Thông báo -->
       <div
@@ -479,7 +459,7 @@ onMounted(fetchPages)
           class="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-emerald-300"
         >
           <div class="flex items-start gap-3.5">
-            <div class="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-100 bg-emerald-50 text-emerald-600">
+            <div class="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl">
               <img
                 v-if="page.avatar_url && !brokenAvatars[page.page_id]"
                 :src="page.avatar_url"
@@ -487,7 +467,7 @@ onMounted(fetchPages)
                 class="h-full w-full object-cover"
                 @error="brokenAvatars[page.page_id] = true"
               />
-              <Facebook v-else class="h-5 w-5" />
+              <PageTag v-else :page-id="page.page_id" :name="page.name" size="lg" />
             </div>
 
             <div class="min-w-0 flex-1">
@@ -521,7 +501,7 @@ onMounted(fetchPages)
               </button>
 
               <div class="mt-2">
-                <span class="inline-block rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                <span class="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
                   {{ page.category || 'Fanpage' }}
                 </span>
               </div>

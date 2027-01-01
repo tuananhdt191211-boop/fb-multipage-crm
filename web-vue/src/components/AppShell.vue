@@ -13,6 +13,7 @@ import {
   ChevronsRight,
   Clapperboard,
   Globe,
+  Inbox,
   Layers,
   LayoutDashboard,
   LogOut,
@@ -20,7 +21,9 @@ import {
   MessageSquare,
   Send,
   TrendingUp,
-  Users
+  Users,
+  Video,
+  Workflow
 } from 'lucide-vue-next'
 import { useAuthStore } from '../stores/auth.stores'
 import UiLangSwitcher from './UiLangSwitcher.vue'
@@ -63,17 +66,38 @@ const items = computed(() => {
     { label: 'Fanpage', path: '/pages', icon: Layers, feature: 'pages' }
   ]
   const list = all.filter((i) => !i.feature || auth.can(i.feature))
-  if (auth.isOwner && !auth.viewing && auth.can('inbox') && auth.can('broadcasts')) list.splice(2,0,{ label: 'Inbox Pro', path: '/inbox-pro', icon: Send })
+  if (auth.isOwner && !auth.viewing && auth.can('inbox') && auth.can('broadcasts')) list.splice(2,0,{ label: 'Inbox Pro', path: '/inbox-pro', icon: Inbox })
   if (auth.isOwner && auth.can('agents') && auth.can('ai') && auth.can('sites')) {
     list.push({ label: 'AI Agent', path: '/agents', icon: Bot })
-    if (auth.can('posts')) list.push({ label: 'Video Autopilot', path: '/agents/social-video', icon: Clapperboard })
-    list.push({ label: 'AI Business OS', path: '/agents/business', icon: LayoutDashboard })
+    if (auth.can('posts')) list.push({ label: 'Video Autopilot', path: '/agents/social-video', icon: Video })
+    list.push({ label: 'AI Business OS', path: '/agents/business', icon: Workflow })
   }
   if (auth.isOwner || auth.viewing) list.push({ label: 'Quảng cáo', path: '/ads', icon: Megaphone })
   if (auth.isAdmin && !auth.viewing) list.push({ label: 'Khách hàng', path: '/admin/customers', icon: Users })
   else if (auth.isOwner) list.push({ label: 'Nhân viên', path: '/team', icon: Users })
   list.push({ label: 'Hướng dẫn sử dụng', path: '/help', icon: BookOpen })
   return list
+})
+
+// Xếp menu theo việc: bán hàng và chăm khách, làm nội dung, AI, quản lý.
+// Mục chưa khai báo ở đây vẫn hiện trong nhóm "Quản lý".
+const groupDefs = [
+  { title: '', paths: ['/'] },
+  { title: 'Bán hàng', paths: ['/inbox', '/inbox-pro', '/broadcasts', '/sites', '/ads'] },
+  { title: 'Nội dung', paths: ['/posts', '/auto-content', '/quet-bai', '/video-studio', '/auto-post', '/competitors'] },
+  { title: 'Trợ lý AI', paths: ['/agents', '/agents/social-video', '/agents/business'] },
+  { title: 'Quản lý', paths: [] as string[] }
+]
+const groups = computed(() => {
+  const known = new Set(groupDefs.flatMap((g) => g.paths))
+  return groupDefs
+    .map((g) => ({
+      title: g.title,
+      items: g.paths.length
+        ? g.paths.flatMap((p) => items.value.filter((i) => i.path === p))
+        : items.value.filter((i) => !known.has(i.path))
+    }))
+    .filter((g) => g.items.length)
 })
 
 function isActive(path: string) {
@@ -98,66 +122,88 @@ async function logout() {
 <template>
   <div class="flex min-h-dvh">
     <aside
-      class="sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 lg:flex"
-      :class="collapsed ? 'w-[68px]' : 'w-60'"
+      class="sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-slate-200 bg-slate-100 lg:flex"
+      :class="collapsed ? 'w-16' : 'w-60'"
     >
       <!-- Thương hiệu -->
-      <router-link to="/" class="flex h-14 shrink-0 items-center gap-2.5 border-b border-slate-100 px-4">
-        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white">
-          <MessageSquare class="h-4 w-4" />
-        </span>
-        <span v-if="!collapsed" class="leading-none">
-          <span class="block text-sm font-extrabold tracking-tight text-slate-900">PagePilot</span>
-          <span class="mt-0.5 block text-[10px] font-bold uppercase tracking-wider text-emerald-600">Multi-Page CRM</span>
-        </span>
-      </router-link>
+      <div class="flex h-14 shrink-0 items-center" :class="collapsed ? 'justify-center' : 'justify-between pl-4 pr-2'">
+        <router-link to="/" class="flex items-center gap-2.5" aria-label="PagePilot">
+          <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white">
+            <MessageSquare class="h-4 w-4" />
+          </span>
+          <span v-if="!collapsed" class="text-base font-bold text-slate-900">PagePilot</span>
+        </router-link>
+        <button
+          v-if="!collapsed"
+          type="button"
+          class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900"
+          title="Thu gọn menu"
+          aria-label="Thu gọn menu"
+          @click="collapsed = true"
+        >
+          <ChevronsLeft class="h-4 w-4" />
+        </button>
+      </div>
 
       <!-- Menu -->
-      <nav class="flex-1 space-y-0.5 overflow-y-auto p-2.5">
-        <router-link
-          v-for="it in items"
-          :key="it.path"
-          :to="it.path"
-          :title="collapsed ? it.label : undefined"
-          class="group flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-semibold transition-colors"
-          :class="[
-            isActive(it.path) ? 'bg-emerald-50 text-emerald-800' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900',
-            collapsed ? 'justify-center px-0' : ''
-          ]"
-        >
-          <component :is="it.icon" class="h-[18px] w-[18px] shrink-0" :class="isActive(it.path) ? 'text-emerald-600' : 'text-slate-400 group-hover:text-slate-600'" />
-          <span v-if="!collapsed" class="truncate">{{ it.label }}</span>
-        </router-link>
+      <nav class="flex-1 overflow-y-auto px-2 pb-4">
+        <div v-for="(g, gi) in groups" :key="g.title" :class="gi ? (collapsed ? 'mt-2 border-t border-slate-200 pt-2' : 'mt-4') : ''">
+          <p v-if="g.title && !collapsed" class="px-2.5 pb-1 text-xs text-slate-500">{{ g.title }}</p>
+          <router-link
+            v-for="it in g.items"
+            :key="it.path"
+            :to="it.path"
+            :title="collapsed ? it.label : undefined"
+            :aria-label="collapsed ? it.label : undefined"
+            :aria-current="isActive(it.path) ? 'page' : undefined"
+            class="group flex h-8 items-center gap-2.5 rounded-lg border text-[13px] transition-colors"
+            :class="[
+              isActive(it.path)
+                ? 'border-slate-200 bg-white font-semibold text-slate-900'
+                : 'border-transparent text-slate-600 hover:bg-slate-200/70 hover:text-slate-900',
+              collapsed ? 'justify-center' : 'px-2.5'
+            ]"
+          >
+            <component
+              :is="it.icon"
+              class="h-4 w-4 shrink-0"
+              :class="isActive(it.path) ? 'text-emerald-600' : 'text-slate-500 group-hover:text-slate-700'"
+              :stroke-width="1.75"
+            />
+            <span v-if="!collapsed" class="truncate">{{ it.label }}</span>
+          </router-link>
+        </div>
       </nav>
 
       <!-- Tài khoản -->
-      <div class="shrink-0 space-y-1 border-t border-slate-100 p-2.5">
-        <div class="flex items-center gap-2.5 rounded-lg px-2 py-1.5" :class="collapsed ? 'justify-center px-0' : ''" :title="collapsed ? userName : undefined">
-          <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-[11px] font-bold text-white">{{ initials(userName) }}</span>
-          <span v-if="!collapsed" class="min-w-0 flex-1">
-            <span class="block truncate text-xs font-bold text-slate-900">{{ userName }}</span>
-            <span class="block truncate text-[11px] uppercase text-slate-400">{{ role }}</span>
-          </span>
-        </div>
+      <div class="shrink-0 border-t border-slate-200 p-2">
+        <button
+          v-if="collapsed"
+          type="button"
+          class="flex h-9 w-full items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900"
+          title="Mở rộng menu"
+          aria-label="Mở rộng menu"
+          @click="collapsed = false"
+        >
+          <ChevronsRight class="h-4 w-4" />
+        </button>
         <UiLangSwitcher variant="sidebar" :collapsed="collapsed" />
-        <button
-          class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-600"
-          :class="collapsed ? 'justify-center px-0' : ''"
-          :title="collapsed ? 'Đăng xuất' : undefined"
-          @click="logout"
-        >
-          <LogOut class="h-[18px] w-[18px] shrink-0" />
-          <span v-if="!collapsed">Đăng xuất</span>
-        </button>
-        <button
-          class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-semibold text-slate-400 hover:bg-slate-50 hover:text-slate-700"
-          :class="collapsed ? 'justify-center px-0' : ''"
-          :title="collapsed ? 'Mở rộng menu' : 'Thu gọn menu'"
-          @click="collapsed = !collapsed"
-        >
-          <component :is="collapsed ? ChevronsRight : ChevronsLeft" class="h-[18px] w-[18px] shrink-0" />
-          <span v-if="!collapsed">Thu gọn</span>
-        </button>
+        <div class="flex items-center gap-2.5" :class="collapsed ? 'flex-col pt-1' : 'py-1 pl-2.5'" :title="collapsed ? userName : undefined">
+          <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-800 text-[11px] font-semibold text-white">{{ initials(userName) }}</span>
+          <span v-if="!collapsed" class="min-w-0 flex-1">
+            <span class="block truncate text-[13px] font-semibold text-slate-900" data-i18n="skip">{{ userName }}</span>
+            <span class="block truncate text-xs text-slate-500">{{ role }}</span>
+          </span>
+          <button
+            type="button"
+            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-rose-50 hover:text-rose-600"
+            title="Đăng xuất"
+            aria-label="Đăng xuất"
+            @click="logout"
+          >
+            <LogOut class="h-4 w-4" />
+          </button>
+        </div>
       </div>
     </aside>
 

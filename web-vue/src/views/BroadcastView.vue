@@ -16,7 +16,6 @@ import {
   Send,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
   UserPlus,
   Users,
@@ -462,17 +461,13 @@ onUnmounted(() => {
     <!-- Main Content -->
     <main class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
       <!-- Intro Banner gọn gàng -->
-      <section class="rounded-2xl border border-emerald-200/70 bg-gradient-to-r from-emerald-800 via-emerald-700 to-teal-700 p-5 sm:p-6 text-white shadow-xs">
+      <section>
         <div class="flex flex-col justify-between gap-4 md:flex-row md:items-center">
           <div class="space-y-1 text-left">
-            <div class="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-100">
-              <Sparkles class="h-3 w-3" />
-              <span>Tự động hóa CSKH Meta Business</span>
-            </div>
-            <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight !text-white">
+            <h1 class="text-xl font-semibold text-slate-900">
               Nhắn tin chăm sóc lại toàn bộ khách hàng trong Page
             </h1>
-            <p class="text-xs sm:text-[13px] text-emerald-50/90">
+            <p class="max-w-3xl text-sm text-slate-600">
               Tự động quét danh sách khách đã nhắn tin trên Meta Business, xoay vòng mẫu câu cá nhân hóa tên khách và giãn cách nhịp gửi an toàn.
             </p>
           </div>

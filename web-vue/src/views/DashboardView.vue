@@ -3,25 +3,20 @@ import { Puzzle } from "lucide-vue-next"
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  ArrowUpRight,
-  Bell,
+  ArrowRight,
   BookOpen,
-  Rocket,
   CalendarClock,
-  CheckCircle2,
+  Check,
   Clapperboard,
-  Facebook,
   Layers,
   LayoutDashboard,
   LogOut,
   Megaphone,
-   Globe, 
+  Globe,
   Menu,
   MessageSquare,
   RefreshCw,
   Send,
-  ShieldCheck,
-  Sparkles,
   TrendingUp,
   Users,
   X
@@ -31,6 +26,8 @@ import { useAuthStore } from './../stores/auth.stores'
 import type { FacebookPageItem } from '../types/page'
 import type { Feature } from '../types/auth'
 import UiLangSwitcher from '../components/UiLangSwitcher.vue'
+import PageTag from '../components/PageTag.vue'
+import { pageColor } from '../lib/pageColor'
 
 interface ConversationSummary {
   id: number
@@ -42,6 +39,15 @@ interface ConversationSummary {
   unread_count: number
 }
 
+interface UpcomingPost {
+  id: number
+  content: string
+  page_ids_json: string
+  page_names_json: string
+  scheduled_at: string
+  status: string
+}
+
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
@@ -50,7 +56,9 @@ const deniedNotice = computed(() => route.query.denied === '1')
 
 const pages = ref<FacebookPageItem[]>([])
 const conversations = ref<ConversationSummary[]>([])
-const loadingStats = ref(false)
+const posts = ref<UpcomingPost[]>([])
+const loadFailed = ref(false)
+const loadingStats = ref(true)
 const syncingAll = ref(false)
 const toastMessage = ref('')
 const mobileMenuOpen = ref(false)
@@ -79,8 +87,72 @@ const totalUnreadCount = computed(() =>
   conversations.value.reduce((sum, item) => sum + (item.unread_count || 0), 0)
 )
 const recentUnreadConversations = computed(() =>
-  conversations.value.filter((c) => c.unread_count > 0).slice(0, 5)
+  conversations.value.filter((c) => c.unread_count > 0).slice(0, 6)
 )
+
+// Tin chờ trả lời chia theo Fanpage, nhiều nhất trước (thanh màu ở đầu khung "Khách chờ trả lời")
+const unreadByPage = computed(() => {
+  const by = new Map<string, { page_id: string; name: string; count: number }>()
+  for (const c of conversations.value) {
+    if (!c.unread_count) continue
+    const row = by.get(c.page_id) || { page_id: c.page_id, name: c.page_name, count: 0 }
+    row.count += c.unread_count
+    by.set(c.page_id, row)
+  }
+  return [...by.values()].sort((a, b) => b.count - a.count)
+})
+
+function parseList(json: string): string[] {
+  try {
+    const v = JSON.parse(json || '[]')
+    return Array.isArray(v) ? v.map(String) : []
+  } catch {
+    return []
+  }
+}
+const upcomingAll = computed(() =>
+  posts.value.filter((p) => p.status === 'pending').sort((a, b) => +new Date(a.scheduled_at) - +new Date(b.scheduled_at))
+)
+const upcomingPosts = computed(() =>
+  upcomingAll.value.slice(0, 4).map((p) => {
+    const names = parseList(p.page_names_json)
+    return { ...p, pages: parseList(p.page_ids_json).map((id, i) => ({ id, name: names[i] || id })) }
+  })
+)
+
+const pad = (n: number) => String(n).padStart(2, '0')
+function postTime(iso: string) {
+  const d = new Date(iso)
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+function postDay(iso: string) {
+  const d = new Date(iso)
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const diff = Math.round((day(d) - day(new Date())) / 86400000)
+  return diff === 0 ? 'Hôm nay' : diff === 1 ? 'Ngày mai' : `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`
+}
+function waited(iso: string) {
+  const min = Math.max(0, Math.floor((Date.now() - +new Date(iso)) / 60000))
+  if (min < 1) return 'Vừa xong'
+  if (min < 60) return `${min} phút`
+  if (min < 1440) return `${Math.floor(min / 60)} giờ`
+  return `${Math.floor(min / 1440)} ngày`
+}
+
+const kpis = computed(() => {
+  const list: { label: string; value: number; of?: number; alert?: boolean }[] = []
+  if (authStore.can('inbox')) {
+    list.push(
+      { label: 'Tin chưa đọc', value: totalUnreadCount.value, alert: totalUnreadCount.value > 0 },
+      { label: 'Tổng hội thoại', value: conversations.value.length }
+    )
+  }
+  if (authStore.can('pages') || authStore.can('inbox')) {
+    list.push({ label: 'Page hoạt động', value: activePagesCount.value, of: pages.value.length })
+  }
+  if (authStore.can('posts')) list.push({ label: 'Bài sắp đăng', value: upcomingAll.value.length })
+  return list
+})
 
 const navItems = computed(() => {
   const all = [
@@ -109,47 +181,37 @@ const featureModules = computed(() => {
   const items = [
     {
       title: 'Hộp thư chat gộp đa Page',
-      tag: 'Messenger Live',
       path: '/inbox',
       stat: totalUnreadCount.value > 0 ? `${totalUnreadCount.value} tin chưa đọc` : 'Đã phản hồi hết',
       icon: MessageSquare,
-      iconBg: 'bg-emerald-600 text-white',
       description: 'Tập trung toàn bộ tin nhắn Messenger từ nhiều Fanpage về một màn hình, hỗ trợ gửi ảnh và phân loại đơn.'
     },
     {
       title: 'Chăm sóc khách cũ tự động',
-      tag: 'Conversion',
       path: '/broadcasts',
       stat: `${conversations.value.length} khách tiềm năng`,
       icon: Send,
-      iconBg: 'bg-teal-600 text-white',
       description: 'Quét toàn bộ khách đã nhắn tin trên Meta Business và tự động nhắn lại theo kịch bản xoay vòng an toàn.'
     },
     {
       title: 'Phân tích đối thủ cạnh tranh',
-      tag: 'Competitor',
       path: '/competitors',
       stat: 'Theo dõi nội dung',
       icon: TrendingUp,
-      iconBg: 'bg-emerald-700 text-white',
       description: 'Giám sát tần suất đăng bài, nội dung tương tác cao và chiến lược truyền thông của các Fanpage đối thủ.'
     },
     {
       title: 'Lên lịch & Đăng bài đa Page',
-      tag: 'Auto Post',
       path: '/posts',
       stat: 'Tự động hóa nội dung',
       icon: CalendarClock,
-      iconBg: 'bg-teal-700 text-white',
       description: 'Soạn thảo bài viết, đính kèm hình ảnh và hẹn giờ xuất bản đồng loạt lên nhiều Fanpage cùng lúc.'
     },
     {
       title: 'Quản lý & Kết nối Fanpage',
-      tag: 'Pages Sync',
       path: '/pages',
       stat: `${activePagesCount.value}/${pages.value.length} Page bật`,
       icon: Layers,
-      iconBg: 'bg-emerald-600 text-white',
       description: 'Đồng bộ danh sách Fanpage từ Facebook, bật/tắt trạng thái kết nối và làm mới Page Access Token.'
     }
   ]
@@ -157,21 +219,17 @@ const featureModules = computed(() => {
   if (authStore.isAdmin && !authStore.viewing) {
     items.push({
       title: 'Quản lý khách hàng',
-      tag: 'Admin',
       path: '/admin/customers',
       stat: 'Theo dõi toàn bộ khách hàng',
       icon: Users,
-      iconBg: 'bg-slate-800 text-white',
       description: 'Xem số liệu từng khách hàng, bật / tắt trang được dùng, đặt giới hạn, khoá tài khoản hoặc xem như khách.'
     })
   } else if (authStore.isOwner) {
     items.push({
       title: 'Nhân viên của bạn',
-      tag: 'Team',
       path: '/team',
       stat: 'Tạo tài khoản nhân viên',
       icon: Users,
-      iconBg: 'bg-slate-800 text-white',
       description: 'Mời nhân viên làm việc chung trên dữ liệu của bạn và chọn trang mỗi người được dùng.'
     })
   }
@@ -199,10 +257,11 @@ async function fetchOverviewData() {
     // Chỉ tải dữ liệu của các trang tài khoản được dùng (trang không được cấp sẽ báo 403)
     const none = Promise.reject(new Error('no-access'))
     none.catch(() => {})
-    const [pagesRes, inboxRes, sitesRes] = await Promise.allSettled([
+    const [pagesRes, inboxRes, sitesRes, postsRes] = await Promise.allSettled([
       authStore.can('pages') || authStore.can('inbox') ? api.get<{ pages: FacebookPageItem[] }>('/pages') : none,
       authStore.can('inbox') ? api.get<{ conversations: ConversationSummary[] }>('/inbox/conversations') : none,
-      authStore.can('sites') ? api.get<{ sites: unknown[] }>('/storefront/sites') : none
+      authStore.can('sites') ? api.get<{ sites: unknown[] }>('/storefront/sites') : none,
+      authStore.can('posts') ? api.get<{ posts: UpcomingPost[] }>('/posts') : none
     ])
 
     if (pagesRes.status === 'fulfilled') {
@@ -214,6 +273,12 @@ async function fetchOverviewData() {
     if (sitesRes.status === 'fulfilled') {
       sitesCount.value = ((sitesRes.value as any).data.sites || []).length
     }
+    if (postsRes.status === 'fulfilled') {
+      posts.value = (postsRes.value as any).data.posts || []
+    }
+    loadFailed.value = [pagesRes, inboxRes, sitesRes, postsRes].some(
+      (r) => r.status === 'rejected' && (r.reason as Error)?.message !== 'no-access'
+    )
   } finally {
     loadingStats.value = false
   }
@@ -267,14 +332,7 @@ onMounted(fetchOverviewData)
           <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
             <MessageSquare class="h-4.5 w-4.5" />
           </div>
-          <div class="leading-none">
-            <span class="block text-[15px] font-extrabold tracking-tight !text-slate-900">
-              PagePilot
-            </span>
-            <span class="mt-1 block text-[10px] font-bold uppercase tracking-wider text-emerald-600">
-              Multi-Page CRM
-            </span>
-          </div>
+          <span class="text-base font-bold text-slate-900">PagePilot</span>
         </button>
 
         <button
@@ -287,10 +345,6 @@ onMounted(fetchOverviewData)
 
       <!-- Navigation List -->
       <div class="flex-1 overflow-y-auto px-3.5 py-5 space-y-1">
-        <p class="px-3 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-          Điều hướng chức năng
-        </p>
-
         <button
           v-for="item in navItems"
           :key="item.path"
@@ -298,7 +352,7 @@ onMounted(fetchOverviewData)
           class="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-[13px] font-semibold transition-all cursor-pointer"
           :class="
             item.active
-              ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/80'
+              ? 'bg-slate-100 text-slate-900'
               : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
           "
         >
@@ -349,304 +403,208 @@ onMounted(fetchOverviewData)
       </div>
     </aside>
 
-    <!-- Right Workspace Area -->
+    <!-- Nội dung -->
     <div class="flex min-w-0 flex-1 flex-col">
-      <!-- Clean Topbar -->
-      <header class="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200/70 bg-white/90 px-4 backdrop-blur-md sm:px-8">
-        <div class="flex items-center gap-3">
+      <header class="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
+        <div class="flex min-w-0 items-center gap-3">
           <button
+            type="button"
+            aria-label="Mở menu"
             @click="mobileMenuOpen = true"
-            class="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 lg:hidden"
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 lg:hidden"
           >
             <Menu class="h-5 w-5" />
           </button>
-          <div>
-            <h2 class="text-sm font-bold !text-slate-900">Tổng quan hệ thống</h2>
-            <p class="hidden sm:block text-[11px] text-slate-400">
-              Theo dõi hiệu suất Fanpage, hội thoại & chiến dịch chăm sóc khách hàng
-            </p>
-          </div>
+          <h1 class="truncate text-base font-semibold text-slate-900">Tổng quan</h1>
         </div>
 
-        <div class="flex items-center gap-2.5">
-          <router-link to="/help" aria-label="Hướng dẫn sử dụng" class="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-2 text-xs font-semibold text-slate-700 hover:border-emerald-300 hover:text-emerald-700 sm:px-3">
-            <BookOpen class="h-4 w-4 text-emerald-600" aria-hidden="true" /><span class="hidden sm:inline">Hướng dẫn sử dụng</span>
-          </router-link>
-          <span class="hidden md:inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/70">
-            <ShieldCheck class="h-3.5 w-3.5" />
-            <span>Hệ thống ổn định</span>
-          </span>
-
+        <div class="flex shrink-0 items-center gap-2">
           <button
             v-if="authStore.can('inbox') && !authStore.viewing"
+            type="button"
             @click="handleQuickSync"
             :disabled="syncingAll"
-            class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-60 cursor-pointer"
+            class="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60"
           >
-            <RefreshCw class="h-3.5 w-3.5 text-emerald-600" :class="{ 'animate-spin': syncingAll }" />
+            <RefreshCw class="h-4 w-4 text-slate-500" :class="{ 'animate-spin': syncingAll }" />
             <span>{{ syncingAll ? 'Đang đồng bộ...' : 'Đồng bộ tin mới' }}</span>
+          </button>
+          <button
+            v-if="authStore.can('inbox')"
+            type="button"
+            @click="goTo('/inbox')"
+            class="hidden h-9 items-center rounded-lg bg-emerald-600 px-4 text-[13px] font-semibold text-white transition-colors hover:bg-emerald-700 sm:inline-flex"
+          >
+            Mở Hộp thư
           </button>
         </div>
       </header>
 
-      <!-- Toast thông báo -->
       <div
         v-if="toastMessage"
-        class="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-center text-xs font-semibold text-emerald-800"
+        role="status"
+        class="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-center text-[13px] font-semibold text-emerald-800"
       >
         {{ toastMessage }}
       </div>
 
-      <!-- Main Dashboard Content -->
-      <main class="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 sm:px-8">
-        <p v-if="deniedNotice" data-testid="denied-notice" class="rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 ring-1 ring-amber-200">
+      <main class="mx-auto w-full max-w-7xl space-y-5 px-4 py-5 text-left sm:px-6 sm:py-6">
+        <p v-if="deniedNotice" data-testid="denied-notice" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           Tài khoản của bạn chưa được cấp quyền vào trang đó. Hãy liên hệ admin (hoặc chủ tài khoản) nếu bạn cần dùng.
         </p>
 
+        <div v-if="loadFailed" role="alert" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          <span>Chưa tải được hết dữ liệu nên số bên dưới có thể thiếu.</span>
+          <button type="button" class="h-8 rounded-lg border border-rose-200 bg-white px-3 text-[13px] font-semibold text-rose-700 hover:bg-rose-100" @click="fetchOverviewData">Thử lại</button>
+        </div>
+
         <!-- Khách hàng mới: nhập dữ liệu đầu tiên -->
-        <section v-if="showOnboarding" data-testid="onboarding" class="rounded-2xl border border-emerald-200 bg-white p-5 shadow-2xs">
-          <div class="flex items-center gap-2 text-sm font-extrabold text-emerald-800"><Rocket class="h-4 w-4" /> Bắt đầu với tài khoản mới của bạn</div>
-          <p class="mt-1 text-xs text-slate-500">Tài khoản của bạn là một không gian dữ liệu riêng và đang trống. Hãy nhập dữ liệu của bạn để bắt đầu:</p>
-          <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <button v-for="s in onboardingSteps" :key="s.key" type="button" class="flex items-start gap-3 rounded-xl border p-4 text-left transition hover:border-emerald-300 hover:shadow-sm" :class="s.done ? 'border-emerald-200 bg-emerald-50/50' : 'border-slate-200'" :data-step="s.key" @click="goTo(s.path)">
-              <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold" :class="s.done ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-500'">{{ s.done ? '✓' : '•' }}</span>
-              <span><span class="block text-sm font-bold text-slate-900">{{ s.title }}</span><span class="block text-xs text-slate-500">{{ s.desc }}</span></span>
+        <section v-if="showOnboarding" data-testid="onboarding" class="rounded-2xl border border-slate-200 bg-white p-5">
+          <h2 class="text-base font-semibold text-slate-900">Bắt đầu với tài khoản mới của bạn</h2>
+          <p class="mt-1 text-[13px] text-slate-500">Tài khoản của bạn là một không gian dữ liệu riêng và đang trống. Hãy nhập dữ liệu của bạn để bắt đầu:</p>
+          <div class="mt-4 divide-y divide-slate-100 border-t border-slate-100">
+            <button v-for="s in onboardingSteps" :key="s.key" type="button" class="group flex w-full items-center gap-3 py-3 text-left" :data-step="s.key" @click="goTo(s.path)">
+              <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border" :class="s.done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300'">
+                <Check v-if="s.done" class="h-3.5 w-3.5" />
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block text-sm font-semibold" :class="s.done ? 'text-slate-500' : 'text-slate-900'">{{ s.title }}</span>
+                <span v-if="!s.done" class="block text-[13px] text-slate-500">{{ s.desc }}</span>
+              </span>
+              <ArrowRight class="h-4 w-4 shrink-0 text-slate-400 group-hover:text-slate-700" />
             </button>
           </div>
         </section>
 
-        <!-- Compact & Balanced Hero Banner -->
-        <section class="relative overflow-hidden rounded-2xl bg-gradient-to-r from-emerald-800 via-emerald-700 to-teal-700 p-6 sm:p-7 text-white shadow-sm">
-          <div class="pointer-events-none absolute -right-10 -top-10 h-48 w-48 rounded-full bg-white/10 blur-2xl"></div>
-
-          <div class="relative z-10 flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
-            <div class="space-y-1.5 text-left">
-              <div class="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-100">
-                <Sparkles class="h-3 w-3" />
-                <span>Không gian làm việc đã sẵn sàng</span>
-              </div>
-              <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight !text-white">
-                Xin chào, {{ userName }}!
-              </h1>
-              <p class="max-w-xl text-xs sm:text-[13px] text-emerald-50/90 leading-relaxed">
-                Điều hành tập trung tin nhắn đa Fanpage, nhắn tin chăm sóc khách cũ tự động, theo dõi đối thủ và lên lịch đăng bài tại một nơi duy nhất.
-              </p>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-2.5 shrink-0">
-              <button
-                v-if="authStore.can('inbox')"
-                @click="goTo('/inbox')"
-                class="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-emerald-800 shadow-xs transition hover:bg-emerald-50 cursor-pointer"
-              >
-                <MessageSquare class="h-4 w-4 text-emerald-600" />
-                <span>Mở Hộp thư</span>
-              </button>
-
-              <button
-                v-if="authStore.can('broadcasts')"
-                @click="goTo('/broadcasts')"
-                class="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-950/35 px-4 py-2.5 text-xs font-semibold text-white ring-1 ring-white/25 transition hover:bg-emerald-950/50 cursor-pointer"
-              >
-                <Send class="h-4 w-4 text-emerald-200" />
-                <span>CSKH tự động</span>
-              </button>
-            </div>
+        <!-- Số liệu: một dải, không phải bốn thẻ rời -->
+        <dl class="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-slate-200 bg-slate-200 lg:grid-cols-4">
+          <div v-for="k in kpis" :key="k.label" class="bg-white px-5 py-4">
+            <dt class="text-[13px] text-slate-500">{{ k.label }}</dt>
+            <dd class="mt-1 text-2xl font-semibold" :class="k.alert ? 'text-amber-700' : 'text-slate-900'">
+              <span v-if="loadingStats" class="inline-block h-6 w-10 rounded bg-slate-100" aria-hidden="true" />
+              <template v-else>{{ k.value }}<span v-if="k.of" class="text-base font-normal text-slate-500">/{{ k.of }}</span></template>
+            </dd>
           </div>
-        </section>
+        </dl>
 
-        <!-- 4 KPI Cards (Căn trái chuẩn xác, sắc nét) -->
-        <section class="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <div class="rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-2xs">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold text-slate-500">Tổng Fanpage</span>
-              <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-                <Layers class="h-4 w-4" />
-              </div>
+        <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-3">
+          <!-- Khách chờ trả lời -->
+          <section v-if="authStore.can('inbox')" class="overflow-hidden rounded-2xl border border-slate-200 bg-white lg:col-span-2" data-testid="waiting">
+            <div class="flex items-center justify-between gap-3 px-5 pt-4">
+              <h2 class="text-base font-semibold text-slate-900">Khách chờ trả lời</h2>
+              <router-link to="/inbox" class="text-[13px] font-semibold text-emerald-700 hover:underline">Mở Hộp thư</router-link>
             </div>
-            <p class="mt-3 text-2xl font-extrabold tracking-tight !text-slate-900">
-              {{ loadingStats ? '...' : pages.length }}
+
+            <!-- Tin chờ nằm ở Page nào: mỗi Page một màu -->
+            <div v-if="unreadByPage.length" class="px-5 pt-4">
+              <div class="flex h-3 gap-0.5 overflow-hidden rounded" aria-hidden="true">
+                <span v-for="p in unreadByPage" :key="p.page_id" class="min-w-1.5" :style="{ flexGrow: p.count, background: pageColor(p.page_id).bar }" />
+              </div>
+              <ul class="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-[13px] text-slate-600">
+                <li v-for="p in unreadByPage.slice(0, 6)" :key="p.page_id" class="flex min-w-0 items-center gap-2">
+                  <span class="h-2.5 w-2.5 shrink-0 rounded-sm" :style="{ background: pageColor(p.page_id).bar }" aria-hidden="true" />
+                  <span class="truncate" data-i18n="skip">{{ p.name }}</span>
+                  <span class="font-semibold tabular-nums text-slate-900">{{ p.count }}</span>
+                </li>
+              </ul>
+            </div>
+
+            <div v-if="loadingStats" class="space-y-3 p-5" aria-hidden="true">
+              <div v-for="n in 4" :key="n" class="h-10 rounded-lg bg-slate-100" />
+            </div>
+            <p v-else-if="recentUnreadConversations.length === 0" class="px-5 py-10 text-center text-[13px] text-slate-500">
+              Không còn tin nào chờ trả lời.
             </p>
-            <p class="mt-1 text-[11px] text-slate-400">Đã kết nối qua Graph API</p>
-          </div>
-
-          <div class="rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-2xs">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold text-slate-500">Page hoạt động</span>
-              <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-50 text-teal-600">
-                <CheckCircle2 class="h-4 w-4" />
-              </div>
-            </div>
-            <p class="mt-3 text-2xl font-extrabold tracking-tight !text-emerald-700">
-              {{ loadingStats ? '...' : activePagesCount }}
-            </p>
-            <p class="mt-1 text-[11px] text-slate-400">Sẵn sàng nhận & gửi tin</p>
-          </div>
-
-          <div class="rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-2xs">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold text-slate-500">Tổng hội thoại</span>
-              <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-                <MessageSquare class="h-4 w-4" />
-              </div>
-            </div>
-            <p class="mt-3 text-2xl font-extrabold tracking-tight !text-slate-900">
-              {{ loadingStats ? '...' : conversations.length }}
-            </p>
-            <p class="mt-1 text-[11px] text-slate-400">Khách hàng trên hệ thống</p>
-          </div>
-
-          <div class="rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-2xs">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold text-slate-500">Tin chưa đọc</span>
-              <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-                <Bell class="h-4 w-4" />
-              </div>
-            </div>
-            <p class="mt-3 text-2xl font-extrabold tracking-tight" :class="totalUnreadCount > 0 ? '!text-amber-600' : '!text-slate-900'">
-              {{ loadingStats ? '...' : totalUnreadCount }}
-            </p>
-            <p class="mt-1 text-[11px] text-slate-400">Cần nhân viên phản hồi</p>
-          </div>
-        </section>
-
-        <!-- 6 Thẻ truy cập nhanh chức năng -->
-        <section class="space-y-3">
-          <div class="text-left">
-            <h2 class="text-sm font-extrabold uppercase tracking-wider !text-slate-700">
-              Truy cập nhanh chức năng
-            </h2>
-          </div>
-
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <button
-              v-for="mod in featureModules"
-              :key="mod.path"
-              @click="goTo(mod.path)"
-              class="group flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md cursor-pointer"
-            >
-              <div>
-                <div class="flex items-center justify-between gap-2">
-                  <div
-                    class="flex h-10 w-10 items-center justify-center rounded-xl shadow-2xs"
-                    :class="mod.iconBg"
-                  >
-                    <component :is="mod.icon" class="h-5 w-5" />
-                  </div>
-                  <span class="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-600">
-                    {{ mod.tag }}
-                  </span>
-                </div>
-
-                <h3 class="mt-4 text-[15px] font-bold !text-slate-900 group-hover:text-emerald-700 transition-colors">
-                  {{ mod.title }}
-                </h3>
-                <p class="mt-1.5 text-xs leading-relaxed text-slate-500">
-                  {{ mod.description }}
-                </p>
-              </div>
-
-              <div class="mt-5 flex items-center justify-between border-t border-slate-100 pt-3">
-                <span class="text-[11px] font-semibold text-slate-400">{{ mod.stat }}</span>
-                <span class="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
-                  <span>Mở tính năng</span>
-                  <ArrowUpRight class="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                </span>
-              </div>
-            </button>
-          </div>
-        </section>
-
-        <!-- 2 Cột dữ liệu thực tế bên dưới -->
-        <section class="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <!-- Danh sách Fanpage -->
-          <div class="rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-2xs lg:col-span-7">
-            <div class="flex items-center justify-between border-b border-slate-100 pb-3.5">
-              <div>
-                <h3 class="text-sm font-bold !text-slate-900">Fanpage đang kết nối</h3>
-                <p class="text-xs text-slate-500">Các trang đang đồng bộ vào PagePilot CRM</p>
-              </div>
-              <button
-                @click="goTo('/pages')"
-                class="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer"
-              >
-                Tất cả Page →
-              </button>
-            </div>
-
-            <div v-if="pages.length === 0" class="py-10 text-center text-xs text-slate-500">
-              Chưa có Fanpage nào được gộp. Bấm <strong>Gộp Fanpage</strong> để bắt đầu.
-            </div>
-
-            <div v-else class="mt-2 divide-y divide-slate-100">
-              <div
-                v-for="page in pages.slice(0, 5)"
-                :key="page.id"
-                class="flex items-center justify-between gap-3 py-3"
-              >
-                <div class="flex min-w-0 items-center gap-3">
-                  <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-                    <Facebook class="h-4 w-4" />
-                  </div>
-                  <div class="min-w-0">
-                    <p class="truncate text-xs font-bold !text-slate-900">{{ page.name }}</p>
-                    <p class="text-[11px] text-slate-400">ID: {{ page.page_id }}</p>
-                  </div>
-                </div>
-
-                <span
-                  class="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
-                  :class="
-                    page.is_connected
-                      ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
-                      : 'bg-slate-100 text-slate-500'
-                  "
-                >
-                  {{ page.is_connected ? 'Hoạt động' : 'Tạm ngưng' }}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Tin nhắn chưa đọc -->
-          <div class="rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-2xs lg:col-span-5">
-            <div class="flex items-center justify-between border-b border-slate-100 pb-3.5">
-              <div>
-                <h3 class="text-sm font-bold !text-slate-900">Khách hàng chờ phản hồi</h3>
-                <p class="text-xs text-slate-500">Hội thoại có tin nhắn chưa đọc</p>
-              </div>
-              <button
-                @click="goTo('/inbox')"
-                class="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer"
-              >
-                Mở hộp thư →
-              </button>
-            </div>
-
-            <div v-if="recentUnreadConversations.length === 0" class="py-10 text-center text-xs text-slate-500">
-              Tuyệt vời! Hiện không có tin nhắn nào bị bỏ sót.
-            </div>
-
-            <div v-else class="mt-2 divide-y divide-slate-100">
+            <div v-else class="mt-4 divide-y divide-slate-100 border-t border-slate-100">
               <button
                 v-for="conv in recentUnreadConversations"
                 :key="conv.id"
+                type="button"
                 @click="goTo('/inbox')"
-                class="flex w-full items-center justify-between gap-3 rounded-xl px-2 py-3 text-left transition hover:bg-emerald-50/60 cursor-pointer"
+                class="flex w-full items-center gap-3 px-5 py-3 text-left transition-colors hover:bg-slate-50"
               >
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-2">
-                    <p class="truncate text-xs font-bold !text-slate-900">{{ conv.customer_name }}</p>
-                    <span class="rounded-full bg-emerald-600 px-1.5 py-0.2 text-[10px] font-bold text-white">
-                      {{ conv.unread_count }}
-                    </span>
-                  </div>
-                  <p class="mt-0.5 truncate text-xs text-slate-600">{{ conv.last_message }}</p>
-                  <p class="mt-0.5 truncate text-[10px] font-medium text-emerald-700">{{ conv.page_name }}</p>
-                </div>
-                <ArrowUpRight class="h-4 w-4 shrink-0 text-slate-400" />
+                <PageTag :page-id="conv.page_id" :name="conv.page_name" />
+                <span class="min-w-0 flex-1">
+                  <span class="flex items-baseline gap-2">
+                    <span class="truncate text-sm font-semibold text-slate-900" data-i18n="skip">{{ conv.customer_name }}</span>
+                    <span class="hidden truncate text-xs text-slate-500 sm:inline" data-i18n="skip">{{ conv.page_name }}</span>
+                  </span>
+                  <span class="block truncate text-[13px] text-slate-600" data-i18n="skip">{{ conv.last_message }}</span>
+                </span>
+                <span class="shrink-0 text-right">
+                  <span class="block text-xs tabular-nums text-slate-500">{{ waited(conv.last_message_time) }}</span>
+                  <span class="mt-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-600 px-1.5 text-[11px] font-semibold tabular-nums text-white">{{ conv.unread_count }}</span>
+                </span>
               </button>
             </div>
+          </section>
+
+          <div class="space-y-5" :class="authStore.can('inbox') ? '' : 'lg:col-span-3'">
+            <!-- Bài sắp đăng -->
+            <section v-if="authStore.can('posts')" class="rounded-2xl border border-slate-200 bg-white" data-testid="upcoming">
+              <div class="flex items-center justify-between gap-3 px-5 pb-3 pt-4">
+                <h2 class="text-base font-semibold text-slate-900">Bài sắp đăng</h2>
+                <router-link to="/posts" class="text-[13px] font-semibold text-emerald-700 hover:underline">Lên lịch</router-link>
+              </div>
+              <p v-if="!loadingStats && upcomingPosts.length === 0" class="border-t border-slate-100 px-5 py-6 text-[13px] text-slate-500">
+                Chưa có bài nào hẹn giờ.
+              </p>
+              <ul v-else class="divide-y divide-slate-100 border-t border-slate-100">
+                <li v-for="p in upcomingPosts" :key="p.id" class="flex gap-4 px-5 py-3">
+                  <span class="w-16 shrink-0">
+                    <span class="block text-sm font-semibold tabular-nums text-slate-900">{{ postTime(p.scheduled_at) }}</span>
+                    <span class="block text-xs text-slate-500">{{ postDay(p.scheduled_at) }}</span>
+                  </span>
+                  <span class="min-w-0 flex-1">
+                    <span class="line-clamp-2 text-[13px] text-slate-700" data-i18n="skip">{{ p.content }}</span>
+                    <span class="mt-1.5 flex flex-wrap items-center gap-1">
+                      <PageTag v-for="pg in p.pages.slice(0, 6)" :key="pg.id" :page-id="pg.id" :name="pg.name" size="sm" />
+                      <span v-if="p.pages.length > 6" class="text-xs text-slate-500">+{{ p.pages.length - 6 }}</span>
+                    </span>
+                  </span>
+                </li>
+              </ul>
+            </section>
+
+            <!-- Fanpage -->
+            <section v-if="authStore.can('pages')" class="rounded-2xl border border-slate-200 bg-white">
+              <div class="flex items-center justify-between gap-3 px-5 pb-3 pt-4">
+                <h2 class="text-base font-semibold text-slate-900">Fanpage đang kết nối</h2>
+                <router-link to="/pages" class="text-[13px] font-semibold text-emerald-700 hover:underline">Tất cả Page</router-link>
+              </div>
+              <p v-if="!loadingStats && pages.length === 0" class="border-t border-slate-100 px-5 py-6 text-[13px] text-slate-500">
+                Chưa có Fanpage nào được gộp.
+              </p>
+              <ul v-else class="divide-y divide-slate-100 border-t border-slate-100">
+                <li v-for="page in pages.slice(0, 5)" :key="page.id" class="flex items-center gap-3 px-5 py-2.5">
+                  <PageTag :page-id="page.page_id" :name="page.name" size="sm" />
+                  <span class="min-w-0 flex-1 truncate text-[13px] text-slate-900" data-i18n="skip">{{ page.name }}</span>
+                  <span class="shrink-0 text-xs" :class="page.is_connected ? 'text-emerald-700' : 'text-slate-500'">{{ page.is_connected ? 'Hoạt động' : 'Tạm ngưng' }}</span>
+                </li>
+              </ul>
+            </section>
+          </div>
+        </div>
+
+        <!-- Lối tắt tới các chức năng -->
+        <section>
+          <h2 class="mb-3 text-base font-semibold text-slate-900">Truy cập nhanh chức năng</h2>
+          <div class="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <button
+              v-for="mod in featureModules"
+              :key="mod.path"
+              type="button"
+              @click="goTo(mod.path)"
+              class="group flex w-full items-center gap-4 px-5 py-3 text-left transition-colors hover:bg-slate-50"
+            >
+              <component :is="mod.icon" class="h-[18px] w-[18px] shrink-0 text-slate-500 group-hover:text-emerald-600" :stroke-width="1.75" />
+              <span class="min-w-0 flex-1 lg:flex lg:items-baseline lg:gap-4">
+                <span class="block shrink-0 text-sm font-semibold text-slate-900 lg:w-60">{{ mod.title }}</span>
+                <span class="block text-[13px] text-slate-500 lg:min-w-0 lg:flex-1 lg:truncate">{{ mod.description }}</span>
+              </span>
+              <span class="hidden shrink-0 text-xs text-slate-500 md:block">{{ mod.stat }}</span>
+              <ArrowRight class="h-4 w-4 shrink-0 text-slate-400 group-hover:text-slate-700" />
+            </button>
           </div>
         </section>
       </main>
