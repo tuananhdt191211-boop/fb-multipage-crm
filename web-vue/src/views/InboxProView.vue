@@ -145,23 +145,23 @@ async function submit(){
 </main>
 </template>
 <style scoped>
-.pro{max-width:1300px;margin:auto;padding:clamp(12px,3vw,36px);color:#162538;font-size:14px}
-h1{font-size:30px;font-weight:800;letter-spacing:-1px}h2{font-size:18px;font-weight:750;display:flex;align-items:center;gap:9px;margin-bottom:10px}
-a{color:#047857;font-weight:650}fieldset,.columns>*{min-width:0}
+.pro{max-width:1300px;margin:auto;padding:clamp(12px,3vw,36px);color:var(--color-slate-900);font-size:14px}
+h1{font-size:24px;font-weight:600}h2{font-size:16px;font-weight:600;display:flex;align-items:center;gap:9px;margin-bottom:10px}
+a{color:var(--color-emerald-600);font-weight:600}fieldset,.columns>*{min-width:0}
 header,.tools,.search,button,.contact{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header{justify-content:space-between}
 .tools{margin:12px 0}svg{width:17px;height:17px;flex-shrink:0}
-section,button,select,input:not([type=checkbox]),textarea,.search{border:1px solid #dce4e9;border-radius:10px;background:white;padding:10px;min-width:0;max-width:100%}
-button{font-weight:650;cursor:pointer;font-size:13px;justify-content:center}button:disabled{opacity:.48;cursor:default}
-button:hover:not(:disabled),.active,.success,.preview{background:#ecfdf5;border-color:#34d399;color:#065f46}
+section,button,select,input:not([type=checkbox]),textarea,.search{border:1px solid var(--color-slate-200);border-radius:8px;background:white;padding:10px;min-width:0;max-width:100%}
+button{font-weight:600;cursor:pointer;font-size:13px;justify-content:center}button:disabled{opacity:.48;cursor:default}
+button:hover:not(:disabled),.active,.success,.preview{background:var(--color-emerald-50);border-color:var(--color-emerald-300);color:var(--color-emerald-800)}
 .metrics,.columns{display:grid;gap:14px;margin:16px 0}.metrics{grid-template-columns:repeat(4,1fr)}.columns{grid-template-columns:1.45fr 1fr;align-items:start}
 .metrics button{display:grid;justify-content:start;text-align:left;padding:16px;font-weight:500}.metrics strong{font-size:26px;line-height:1}
-section{border-radius:18px;padding:20px}.search{flex:1;min-width:140px;flex-wrap:nowrap}.search input{padding:0;border:0;flex:1}
-.list{max-height:560px;overflow:auto}.contact{display:grid;grid-template-columns:auto 1fr auto;border-top:1px solid #eef2f6;padding:13px 0;cursor:pointer}
-.contact span{overflow-wrap:anywhere}small{display:block;color:#637488;font-size:12px}em{max-width:128px;background:#f1f5f9;color:#475569;border-radius:9px;font:600 11px/1.4 system-ui;padding:6px}.ok{background:#d1fae5;color:#065f46}
-input[type=checkbox]{accent-color:#047857;width:16px;height:16px;vertical-align:middle}
-section:last-child label{display:block;margin:12px 0 4px;font-weight:650}
+section{border-radius:12px;padding:20px}.search{flex:1;min-width:140px;flex-wrap:nowrap}.search input{padding:0;border:0;flex:1}
+.list{max-height:560px;overflow:auto}.contact{display:grid;grid-template-columns:auto 1fr auto;border-top:1px solid var(--color-slate-100);padding:13px 0;cursor:pointer}
+.contact span{overflow-wrap:anywhere}small{display:block;color:var(--color-slate-500);font-size:12px}em{max-width:128px;background:var(--color-slate-100);color:var(--color-slate-600);border-radius:9px;font-style:normal;font-weight:600;font-size:12px;line-height:1.4;padding:6px}.ok{background:var(--color-emerald-100);color:var(--color-emerald-800)}
+input[type=checkbox]{accent-color:var(--color-emerald-600);width:16px;height:16px;vertical-align:middle}
+section:last-child label{display:block;margin:12px 0 4px;font-weight:600}
 section:last-child input,section:last-child select,textarea{display:block;width:100%;margin:5px 0;font-weight:400}
 p,.preview{padding:12px;border-radius:12px;margin:10px 0}.preview div{white-space:pre-wrap;overflow-wrap:anywhere}
-[role=alert]{color:#92400e;background:#fffbeb}.primary{background:#047857;color:white;width:100%;margin:16px 0 6px;padding:13px}
+[role=alert]{color:#92400e;background:#fffbeb}.primary{background:var(--color-emerald-600);color:white;width:100%;margin:16px 0 6px;padding:13px}
 @media(max-width:850px){.columns{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.list{max-height:360px}}
 </style>

@@ -283,6 +283,12 @@ const router = createRouter({
   routes: onCustomDomain ? storeRoutes : appRoutes
 })
 
+// Giao diện quản trị (admin-theme.css) chỉ áp dụng cho trang của PagePilot, không đụng web bán hàng và trình chỉnh sửa web
+router.afterEach((to) => {
+  const name = String(to.name || '')
+  document.documentElement.toggleAttribute('data-admin', !onCustomDomain && !name.startsWith('public-') && name !== 'site-edit')
+})
+
 // Thống kê: mỗi lần khách mở một trang của web bán hàng
 router.afterEach((to) => {
   if (typeof to.name === 'string' && to.name.startsWith('public-')) trackPage(to.path)

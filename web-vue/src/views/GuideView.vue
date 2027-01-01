@@ -112,7 +112,7 @@ const links = computed(() => selected.value.links.filter(canOpen))
         </div>
 
         <article v-else :key="selected.id" class="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white" data-testid="guide-article">
-          <div class="border-b border-emerald-100 bg-gradient-to-br from-emerald-50 to-white px-5 py-6 sm:px-8 sm:py-8">
+          <div class="border-b border-slate-200 px-5 py-6 sm:px-8 sm:py-8">
             <div class="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-emerald-700 ring-1 ring-emerald-200">
               <component :is="icons[selected.id]" class="h-6 w-6" aria-hidden="true" />
             </div>

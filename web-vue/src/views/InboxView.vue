@@ -7,7 +7,6 @@ import {
   Check,
   CheckCircle2,
   CornerUpLeft,
-  Facebook,
   Hash,
   ImagePlus,
   KeyRound,
@@ -32,6 +31,7 @@ import {
   Zap
 } from 'lucide-vue-next'
 import { api } from '../lib/api'
+import { pageColor } from '../lib/pageColor'
 import { UI_LANGS, ui, uiLocaleTag } from '../lib/uiI18n'
 import { isTranslatable, translateTexts, type TrItem } from '../lib/inboxTranslate'
 import AIConfigModal from '../components/AIConfigModal.vue'
@@ -272,14 +272,8 @@ let pollTimer: number | null = null
 
 const brokenAvatars = ref<Record<string, boolean>>({})
 
-const avatarGradients = [
-  'from-emerald-500 to-teal-600',
-  'from-blue-500 to-indigo-600',
-  'from-amber-500 to-orange-600',
-  'from-rose-500 to-pink-600',
-  'from-purple-500 to-violet-600',
-  'from-cyan-500 to-sky-600'
-]
+// Ảnh đại diện khách để xám trung tính: màu dành cho Fanpage (lib/pageColor.ts)
+const avatarGradients = ['!bg-slate-200 !text-slate-700']
 
 function getAvatarGradient(name: string) {
   let hash = 0
@@ -1672,6 +1666,7 @@ onUnmounted(() => {
           @click="router.push('/')"
           class="lg:hidden inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-800 cursor-pointer"
           title="Về trang chủ"
+          aria-label="Về trang chủ"
         >
           <ArrowLeft class="h-3.5 w-3.5" />
           <span class="hidden sm:inline">Trang chủ</span>
@@ -1679,7 +1674,7 @@ onUnmounted(() => {
 
         <div class="hidden sm:block h-4 w-px shrink-0 bg-slate-200" />
 
-        <div class="flex items-center gap-2 min-w-0">
+        <div class="hidden min-w-0 items-center gap-2 sm:flex">
           <div class="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
             <MessageSquare class="h-4 w-4" />
           </div>
@@ -1704,7 +1699,7 @@ onUnmounted(() => {
             data-mode="messages"
             @click="mode = 'messages'"
           >
-            <MessageSquare class="h-3.5 w-3.5" /> <span>Tin nhắn</span>
+            <MessageSquare class="hidden h-3.5 w-3.5 sm:block" /> <span>Tin nhắn</span>
             <span v-if="totalUnread" class="rounded-full bg-emerald-600 px-1.5 text-[10px] font-bold text-white">{{ totalUnread }}</span>
           </button>
           <button
@@ -1714,7 +1709,7 @@ onUnmounted(() => {
             data-mode="comments"
             @click="mode = 'comments'"
           >
-            <MessageCircle class="h-3.5 w-3.5" /> <span>Bình luận</span>
+            <MessageCircle class="hidden h-3.5 w-3.5 sm:block" /> <span>Bình luận</span>
             <span v-if="commentsNew" class="rounded-full bg-rose-600 px-1.5 text-[10px] font-bold text-white" data-testid="comments-badge">{{ commentsNew }}</span>
           </button>
         </div>
@@ -1742,7 +1737,7 @@ onUnmounted(() => {
 
         <button
           @click="router.push('/pages')"
-          class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 cursor-pointer"
+          class="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 cursor-pointer"
           title="Quản lý Fanpage"
         >
           <Layers class="h-3.5 w-3.5 text-emerald-600" />
@@ -1752,11 +1747,12 @@ onUnmounted(() => {
         <button
           @click="handleSyncMessages"
           :disabled="syncing"
+          :aria-label="syncing ? 'Đang kéo tin...' : 'Kéo tin nhắn từ FB'"
           class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
         >
           <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': syncing }" />
           <span class="hidden sm:inline">{{ syncing ? 'Đang kéo tin...' : 'Kéo tin nhắn từ FB' }}</span>
-          <span class="sm:hidden">{{ syncing ? 'Đang kéo...' : 'Kéo tin' }}</span>
+          
         </button>
       </div>
     </header>
@@ -1960,7 +1956,7 @@ onUnmounted(() => {
               <div
                 v-else
                 :class="getAvatarGradient(conv.customer_name)"
-                class="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br text-xs font-bold text-white shadow-2xs"
+                class="flex h-11 w-11 items-center justify-center rounded-full text-xs font-bold text-white shadow-2xs"
               >
                 {{ getInitials(conv.customer_name) }}
               </div>
@@ -1975,9 +1971,9 @@ onUnmounted(() => {
               />
               <span
                 v-else
-                class="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full border-2 border-white bg-blue-600 text-white"
+                class="absolute -bottom-0.5 -right-0.5 h-4 w-4 rounded-full border-2 border-white"
+                :style="{ background: pageColor(conv.page_id).bar }"
               >
-                <Facebook class="h-2.5 w-2.5" />
               </span>
             </div>
 
@@ -2057,9 +2053,11 @@ onUnmounted(() => {
                     <span data-i18n="skip">{{ assigneeInitials(conv.assigned_user_id) }}</span>
                   </span>
 
-                  <span class="inline-flex max-w-[130px] items-center gap-1 truncate rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
-                    <Facebook class="h-2.5 w-2.5 shrink-0 text-blue-600" />
-                    <span class="truncate">{{ conv.page_name }}</span>
+                  <span
+                    class="inline-flex max-w-[130px] items-center truncate rounded-md px-1.5 py-0.5 text-[10px] font-medium"
+                    :style="{ background: pageColor(conv.page_id).bg, color: pageColor(conv.page_id).fg }"
+                  >
+                    <span class="truncate" data-i18n="skip">{{ conv.page_name }}</span>
                   </span>
                 </div>
 
@@ -2114,7 +2112,7 @@ onUnmounted(() => {
               <div
                 v-else
                 :class="getAvatarGradient(selectedConv.customer_name)"
-                class="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br text-xs font-bold text-white"
+                class="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
               >
                 {{ getInitials(selectedConv.customer_name) }}
               </div>
@@ -2132,8 +2130,8 @@ onUnmounted(() => {
                     {{ leadStatusMeta[crmForm.lead_status]?.label }}
                   </span>
                 </div>
-                <div class="flex items-center gap-1.5 text-[11px] text-emerald-700 font-medium">
-                  <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                <div class="flex items-center gap-1.5 text-[11px] text-slate-600 font-medium">
+                  <span class="h-2 w-2 shrink-0 rounded-sm" :style="{ background: pageColor(selectedConv.page_id).bar }" />
                   <span class="truncate">{{ selectedConv.page_name }}</span>
                 </div>
               </div>
@@ -2221,7 +2219,7 @@ onUnmounted(() => {
                 <div
                   v-else
                   :class="getAvatarGradient(selectedConv.customer_name)"
-                  class="mb-4 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br text-[10px] font-bold text-white"
+                  class="mb-4 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white"
                 >
                   {{ getInitials(selectedConv.customer_name) }}
                 </div>
@@ -2647,7 +2645,7 @@ onUnmounted(() => {
           <div class="flex items-center gap-2.5 min-w-0">
             <div
               :class="getAvatarGradient(selectedConv.customer_name)"
-              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br text-xs font-bold text-white"
+              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
             >
               {{ getInitials(selectedConv.customer_name) }}
             </div>
