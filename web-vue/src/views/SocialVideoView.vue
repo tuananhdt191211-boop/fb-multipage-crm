@@ -11,7 +11,7 @@ type Target = { direct?:boolean; channel: 'facebook'|'instagram'|'youtube'|'tikt
 type Plan = { studio_voice?:string; studio_narration?:boolean; revision: number; enabled: boolean; site_id: number; interval_hours: number; next_run_at: string; generative: boolean; youtube_privacy: string; last_error?: string; approved_at?: string }
 type Run = { studio_language?:string; studio_narration?:boolean; id: number; campaign_id: number; slot: string; product_name: string; status: string; caption?: string; video_url?: string; error_code?: string }
 type Delivery = { review_url?:string; visibility?:string; final_caption?:string; id: number; run_id: number; channel: Target['channel']; account_id: string; account_name: string; status: string; error_code?: string; external_id?: string }
-type Dashboard = { omnivoice_available?:boolean; studio_languages?:string[]; tts_available?:boolean; plan: Plan; targets: Target[]; product_ids: number[]; runs: Run[]; deliveries: Delivery[]; pages: FacebookPageItem[]; youtube: { channel_id: string; channel_name: string; version: string }; tiktok: {can_publish:boolean; can_upload:boolean; account_id: string; account_name: string; version: string}; youtube_available: boolean; tiktok_available: boolean; agent_enabled: boolean; publish_available: boolean; media_available: boolean; generative_available: boolean; daily_limit: number }
+type Dashboard = { mac_online?:boolean; omnivoice_available?:boolean; studio_languages?:string[]; tts_available?:boolean; plan: Plan; targets: Target[]; product_ids: number[]; runs: Run[]; deliveries: Delivery[]; pages: FacebookPageItem[]; youtube: { channel_id: string; channel_name: string; version: string }; tiktok: {can_publish:boolean; can_upload:boolean; account_id: string; account_name: string; version: string}; youtube_available: boolean; tiktok_available: boolean; agent_enabled: boolean; publish_available: boolean; media_available: boolean; generative_available: boolean; daily_limit: number }
 
 import AIConfigModal from '../components/AIConfigModal.vue'
 const showConfig=ref(false), voiceSource=ref('')
@@ -76,7 +76,22 @@ function setMode(){if(isTikTok.value)targets.value=targets.value.map(t=>t.channe
 function chooseTikTok(){const was=isTikTok.value;targets.value=targets.value.filter(t=>t.channel!=='tiktok');if(!was)targets.value.push(ttTarget.value);confirm.value=false}
 const eligibleProducts=computed(()=>products.value.filter(p=>p.is_active && p.stock!==0 && (p.image_url || p.media_count>0)))
 const ready=computed(()=>Boolean(dashboard.value?.publish_available&&dashboard.value?.agent_enabled&&dashboard.value?.media_available))
-const canSave=computed(()=>(!studio.value || (dashboard.value?.studio_languages && languages.value.length>0 && !generative.value && (!narration.value || (voiceSource.value?dashboard.value.omnivoice_available:dashboard.value.tts_available)))) && writable.value && ready.value && !busy.value && !!site.value && !!start.value && (allProducts.value||chosen.value.length>0) && targets.value.length>0&&targets.value.length<=8&&confirm.value&&(!isYoutube.value||(!!privacy.value&&cert.value)))
+const openMac=location.hash==='#mac'
+const macToken=ref('')
+const voiceReady=computed(()=>voiceSource.value.startsWith('mac-')?dashboard.value?.mac_online:voiceSource.value?dashboard.value?.omnivoice_available:dashboard.value?.tts_available)
+async function macPair(remove=false){
+ if(!writable.value || busy.value || !window.confirm('Mã ghép cũ sẽ hết hiệu lực và lượt tạo giọng trên Mac đang chạy sẽ dừng. Tiếp tục?'))return
+ busy.value=true
+ macToken.value=''
+ try{
+ const path='/agents/social-video/mac'
+ const result=remove?await api.delete(path):await api.post(path)
+ macToken.value=result.data.token||''
+ confirm.value=false
+ await refresh()
+ }catch(e){showError(e)}finally{busy.value=false}
+}
+const canSave=computed(()=>(!studio.value || (dashboard.value?.studio_languages && languages.value.length>0 && !generative.value && (!narration.value || voiceReady.value))) && writable.value && ready.value && !busy.value && !!site.value && !!start.value && (allProducts.value||chosen.value.length>0) && targets.value.length>0&&targets.value.length<=8&&confirm.value&&(!isYoutube.value||(!!privacy.value&&cert.value)))
 const counters=computed(()=>{const ds=dashboard.value?.deliveries||[];return {sent:ds.filter(d=>['submitted','published','draft_sent','processed'].includes(d.status)).length,pending:ds.filter(d=>['waiting','pending','sending','polling','review'].includes(d.status)).length,issues:ds.filter(d=>['failed','uncertain'].includes(d.status)).length}})
 function facebook(p:FacebookPageItem):Target{return {channel:'facebook',account_id:p.page_id,account_name:p.name,page_id:p.page_id}}
 function fromDashboard(d:Dashboard){
@@ -98,7 +113,7 @@ function fromDashboard(d:Dashboard){
  confirm.value=false;cert.value=false
 }
 async function refresh(initial=false){
- try{const {data}=await api.get<Dashboard>('/agents/social-video');dashboard.value=data;if(initial)fromDashboard(data)}
+ try{const {data}=await api.get<Dashboard>('/agents/social-video');dashboard.value=data;if(data.mac_online)macToken.value='';if(initial)fromDashboard(data)}
  catch(e){if(initial)showError(e)}
 }
 async function loadProducts(){const id=site.value;products.value=[];if(!id)return;productLoading.value=true;try{const{data}=await api.get('/storefront/sites/'+id+'/products',{params:{lite:1}});if(site.value===id)products.value=data.products||[]}catch(e){showError(e)}finally{productLoading.value=false}}
@@ -132,6 +147,20 @@ function statusClass(status:string){return ['published','submitted','draft_sent'
    <div><div class="flex items-center gap-3"><div class="rounded-xl bg-emerald-700 p-3 text-white"><Clapperboard class="h-6 w-6"/></div><h1 class="text-2xl font-bold text-slate-900 md:text-3xl">Video Autopilot</h1></div><p class="mt-2 text-sm text-slate-500">Tự tạo video sản phẩm, viết caption và gửi đa kênh theo lịch đã duyệt.</p></div>
    <div class="flex items-center gap-2"><span class="rounded-full px-3 py-1.5 text-sm font-semibold" :class="dashboard?.plan.enabled&&ready?'bg-emerald-100 text-emerald-800':'bg-slate-200 text-slate-600'">{{ dashboard?.plan.enabled&&ready?'Đang hoạt động':'Đang tắt' }}</span><button class="rounded-xl border bg-white p-2.5 text-slate-600" :disabled="busy" @click="refresh()"><RefreshCw class="h-5 w-5"/></button></div>
   </header>
+  <details v-if="dashboard && writable" id="mac" class="mb-4 rounded-2xl border bg-white p-4 text-sm text-slate-700" :open="openMac">
+   <summary class="cursor-pointer font-bold">OmniVoice · Mac <span class="ml-2 rounded-full px-2 py-1 text-xs" :class="dashboard.mac_online?'bg-emerald-100 text-emerald-800':'bg-slate-100 text-slate-700'">{{ dashboard.mac_online?'Đã kết nối':'Chưa kết nối' }}</span></summary>
+   <ol class="my-3 list-decimal space-y-2 pl-5">
+    <li><a class="font-semibold text-emerald-700 underline" href="/PagePilot-Mac.zip" download>Tải bộ cài cho Mac Apple Silicon</a> · Python 3.11 / 3.12</li>
+    <li>Giải nén và mở PagePilot.command. Lần đầu cần khoảng 8 GB trống.</li>
+    <li>Tạo mã ghép bên dưới và dán vào Terminal trên Mac của bạn. Giữ kín mã. Khi đã kết nối, chọn giọng OmniVoice Mac trong Video Studio hoặc kế hoạch.</li>
+   </ol>
+   <div class="flex flex-wrap gap-3">
+    <button type="button" class="rounded-lg bg-emerald-700 px-3 py-2 font-semibold text-white" data-testid="mac-pair" :disabled="busy" @click="macPair()">Tạo mã ghép Mac</button>
+    <button type="button" class="rounded-lg border px-3 py-2" :disabled="busy" @click="macPair(true)">Thu hồi mã và ngắt Mac</button>
+   </div>
+   <div v-if="macToken" class="mt-3 flex gap-2"><input type="text" readonly autocomplete="off" data-i18n="skip" class="min-w-0 grow rounded border p-2 font-mono" :value="macToken" @focus="($event.target as HTMLInputElement).select()"/><button type="button" @click="macToken=''">Ẩn mã</button></div>
+   <p class="mt-3 text-xs text-slate-500">Chỉ lời đọc và thông tin giọng được gửi tới Mac. Giữ máy thức và Terminal mở khi đến lịch. Nếu mất kết nối, lượt đăng dùng giọng Mac sẽ bị bỏ qua.</p>
+  </details>
   <div v-if="error" role="alert" class="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{{ error }}</div>
   <div v-if="success" role="status" class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{{ success }}</div>
   <p v-if="loading" class="py-8 text-slate-500">Đang tải...</p>
@@ -178,13 +207,15 @@ function statusClass(status:string){return ['published','submitted','draft_sent'
         <label class="block text-xs font-bold">Nguồn giọng đọc
          <select v-model="voiceSource" data-testid="studio-source" class="mt-1 block w-full rounded-lg border bg-white p-2 text-sm font-normal">
           <option value="">Dịch vụ giọng mặc định</option>
+          <option value="mac-female" :disabled="!dashboard.mac_online">OmniVoice Mac · Nữ</option>
+          <option value="mac-male" :disabled="!dashboard.mac_online">OmniVoice Mac · Nam</option>
           <option value="omni-female" :disabled="!dashboard.omnivoice_available">OmniVoice · Nữ</option>
           <option value="omni-male" :disabled="!dashboard.omnivoice_available">OmniVoice · Nam</option>
          </select>
         </label>
-        <p v-if="!dashboard.omnivoice_available" class="text-xs text-slate-500">OmniVoice chưa kết nối máy chủ giọng đọc riêng.</p>
-        <label class="flex items-center gap-2 text-sm font-semibold"><input v-model="narration" data-testid="studio-voice" type="checkbox" :disabled="!(voiceSource?dashboard.omnivoice_available:dashboard.tts_available)&&!narration"/>Thêm giọng đọc AI theo từng cảnh</label>
-        <p v-if="!(voiceSource?dashboard.omnivoice_available:dashboard.tts_available)" class="text-xs text-amber-800">Máy chủ chưa cấu hình giọng đọc. Bạn vẫn có thể dựng video chỉ có phụ đề.</p>
+        <p v-if="!dashboard.omnivoice_available&&!dashboard.mac_online" class="text-xs text-slate-500">OmniVoice chưa kết nối máy chủ giọng đọc riêng.</p>
+        <label class="flex items-center gap-2 text-sm font-semibold"><input v-model="narration" data-testid="studio-voice" type="checkbox" :disabled="!voiceReady&&!narration"/>Thêm giọng đọc AI theo từng cảnh</label>
+        <p v-if="!voiceReady" class="text-xs text-amber-800">Máy chủ chưa cấu hình giọng đọc. Bạn vẫn có thể dựng video chỉ có phụ đề.</p>
         <p v-if="narration" class="text-xs leading-5 text-slate-600">Mỗi video dùng tối đa 3 yêu cầu đọc có thể tính phí. Giọng cần hỗ trợ các ngôn ngữ đã chọn. Nếu tạo giọng lỗi, Agent bỏ qua lượt đăng.</p>
        </div>
       </div>
@@ -220,7 +251,7 @@ function statusClass(status:string){return ['published','submitted','draft_sent'
    <section class="rounded-2xl border border-emerald-200 bg-white p-5">
     <h2 class="flex gap-2 text-lg font-bold text-slate-900"><ShieldCheck class="h-6 w-6 text-emerald-700"/>3. Duyệt kế hoạch một lần</h2>
     <p class="mt-2 text-sm text-slate-500">Agent tự tạo video mới và gửi đến đúng kênh đã chọn mỗi lần đến lịch. Riêng TikTok Direct Post cần duyệt từng video. Sửa kế hoạch, đổi kênh hoặc bật lại phải xác nhận lại.</p>
-    <div v-if="studio" class="mt-3 rounded-lg bg-slate-50 p-3 text-sm"><strong>Video Studio</strong> · {{ narration?'Giọng AI và phụ đề':'Chỉ phụ đề' }}<span v-if="narration && voiceSource"> · {{ voiceSource==='omni-male'?'OmniVoice · Nam':'OmniVoice · Nữ' }}</span><p data-i18n="skip">{{ languageOrder }}</p></div>
+    <div v-if="studio" class="mt-3 rounded-lg bg-slate-50 p-3 text-sm"><strong>Video Studio</strong> · {{ narration?'Giọng AI và phụ đề':'Chỉ phụ đề' }}<span v-if="narration && voiceSource"> · {{ voiceSource==='mac-male'?'OmniVoice Mac · Nam':voiceSource==='mac-female'?'OmniVoice Mac · Nữ':voiceSource==='omni-male'?'OmniVoice · Nam':'OmniVoice · Nữ' }}</span><p data-i18n="skip">{{ languageOrder }}</p></div>
     <label class="mt-4 flex items-start gap-3 rounded-xl bg-emerald-50 p-3 text-sm font-medium text-emerald-900"><input v-model="confirm" type="checkbox" class="mt-1"/><span>Tôi có quyền sử dụng ảnh và nội dung sản phẩm; đồng ý để AI tạo video, sử dụng hạn mức AI và gửi/đăng thật đến các kênh được chọn theo lịch này. Tôi chịu trách nhiệm kiểm tra nội dung và có thể tạm dừng bất cứ lúc nào.</span></label>
     <div class="mt-4 flex flex-wrap gap-3"><button :disabled="!canSave" class="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-3 font-bold text-white disabled:opacity-45" @click="save"><PlayCircle class="h-5 w-5"/>{{ dashboard.plan.enabled?'Duyệt lại và cập nhật':'Duyệt và bật Autopilot' }}</button><button v-if="dashboard.plan.enabled" :disabled="busy||!writable" class="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-5 py-3 text-sm font-semibold" @click="pause"><PauseCircle class="h-5 w-5"/>Tạm dừng</button></div>
    </section>

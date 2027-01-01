@@ -427,21 +427,24 @@ const icon = 'rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacit
               <textarea v-model="spec.script" :class="field" rows="3" maxlength="600" placeholder="AI đề xuất lời đọc sau khi cắt ghép. Bạn cũng có thể nhập lời riêng." data-testid="voice-script"/>
               <div class="flex flex-wrap items-center gap-2 text-xs">
                 <template v-if="auth.isOwner && !auth.viewing">
+                  <router-link v-if="auth.can('agents')" class="text-emerald-700 underline" to="/agents/social-video#mac">Kết nối OmniVoice trên Mac</router-link>
                   <select v-model="speechSource" data-testid="manual-source" aria-label="Nguồn giọng đọc" :class="field" :disabled="!!busy">
                     <option value="">Dịch vụ giọng mặc định</option>
+                    <option value="mac-female" :disabled="!data.mac_online">OmniVoice Mac · Nữ</option>
+                    <option value="mac-male" :disabled="!data.mac_online">OmniVoice Mac · Nam</option>
                     <option value="omni-female" :disabled="!data.omnivoice_ready">OmniVoice · Nữ</option>
                     <option value="omni-male" :disabled="!data.omnivoice_ready">OmniVoice · Nam</option>
                   </select>
                   <select v-if="speechSource" v-model="speechLanguage" data-testid="manual-language" aria-label="Ngôn ngữ giọng đọc" :disabled="!!busy" :class="field" data-i18n="skip">
                     <option value="vi">Tiếng Việt</option><option value="en">English</option><option value="es">Español</option><option value="de">Deutsch</option><option value="fr">Français</option><option value="id">Bahasa Indonesia</option><option value="pt">Português</option>
                   </select>
-                  <p v-if="!data.omnivoice_ready" class="text-slate-500">OmniVoice chưa kết nối máy chủ giọng đọc riêng.</p>
+                  <p v-if="!data.omnivoice_ready && !data.mac_online" class="text-slate-500">OmniVoice chưa kết nối máy chủ giọng đọc riêng.</p>
                 </template>
-                <button v-if="(speechSource?data.omnivoice_ready:data.tts_ready) && auth.isOwner && !auth.viewing" :class="btn" data-testid="generate-voice" :disabled="!spec.script?.trim()||!!busy" @click="generateVoice"><Sparkles class="size-4"/> Tạo giọng AI</button>
+                <button v-if="(speechSource.startsWith('mac-')?data.mac_online:speechSource?data.omnivoice_ready:data.tts_ready) && auth.isOwner && !auth.viewing" :class="btn" data-testid="generate-voice" :disabled="!spec.script?.trim()||!!busy" @click="generateVoice"><Sparkles class="size-4"/> Tạo giọng AI</button>
                 <label class="cursor-pointer font-bold text-emerald-700">Tải giọng đọc<input class="hidden" type="file" accept=".wav,.m4a,.mp3" @change="uploadFiles($event,'voice')"/></label>
                 <span class="ml-auto">{{spec.script?.length||0}} / 600</span>
               </div>
-              <p v-if="(data.tts_ready||data.omnivoice_ready) && auth.isOwner" class="text-xs text-slate-500">Tối đa 10 yêu cầu tạo giọng mỗi 24 giờ, kể cả khi dịch vụ báo lỗi.</p>
+              <p v-if="(data.tts_ready||data.omnivoice_ready||data.mac_online) && auth.isOwner" class="text-xs text-slate-500">Tối đa 10 yêu cầu tạo giọng mỗi 24 giờ, kể cả khi dịch vụ báo lỗi.</p>
               <p v-if="!data.tts_ready && !speechSource" class="text-xs text-amber-800">Chưa cấu hình giọng AI. Có thể dùng tệp giọng đọc của bạn.</p>
               <select v-model.number="spec.voice_id" :class="field" data-testid="voice" aria-label="Tệp giọng đọc">
                 <option :value="0">Không có giọng đọc</option>
